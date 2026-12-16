@@ -1,0 +1,26 @@
+# Keeps the Render free-tier API awake so verification, sign-in and password-
+# reset codes aren't delayed by a cold start (the free plan sleeps after ~15
+# minutes idle, and waking it adds ~50s to the request that sends the code).
+#
+# Override the target in the repo's Settings -> Secrets and variables ->
+# Actions -> Variables with KEEPALIVE_URL if your API URL differs.
+# For production, the proper fix is an always-on (paid) instance; this is a
+# zero-cost pilot measure. A dedicated uptime monitor (e.g. UptimeRobot, every
+# 5 min) is more reliable than GitHub's scheduler, which can run late.
+name: Keep API warm
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # every 10 minutes
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping health endpoint
+        run: |
+          URL="${{ vars.KEEPALIVE_URL || 'https://fiyox-api.onrender.com/api/health' }}"
+          echo "Pinging $URL"
+          curl -fsS --max-time 90 "$URL" && echo "" && echo "ok" \
+            || echo "ping did not succeed (the service may be waking up)"
