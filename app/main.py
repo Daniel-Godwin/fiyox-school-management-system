@@ -1,4 +1,5 @@
 """FastAPI application entrypoint."""
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +8,8 @@ from app.core.database import engine
 from app.models import Base
 from app.api import api_router
 
+logger = logging.getLogger("fiyox")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -14,6 +17,16 @@ async def lifespan(app: FastAPI):
     if settings.is_sqlite:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    # Email deliverability guard: many hosts (Render included) block outbound
+    # SMTP ports, so a prod deployment configured with SMTP but no Resend key
+    # will silently fail or hang when sending verification / sign-in / reset
+    # codes. Warn loudly at startup so it's caught before users are.
+    if settings.ENV == "prod" and settings.SMTP_HOST and not settings.RESEND_API_KEY:
+        logger.warning(
+            "Email is configured via SMTP (%s) but RESEND_API_KEY is not set. "
+            "Many hosts block outbound SMTP, which delays or drops verification "
+            "and sign-in codes. Set RESEND_API_KEY to send over HTTPS instead.",
+            settings.SMTP_HOST)
     yield
 
 

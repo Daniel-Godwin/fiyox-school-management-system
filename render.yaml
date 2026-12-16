@@ -23,3 +23,10 @@ services:
         sync: false                  # optional until you enable online payments
       - key: TERMII_API_KEY
         sync: false                  # optional until you enable SMS
+      # Email: Render blocks outbound SMTP ports, so verification / sign-in /
+      # reset codes must go over Resend's HTTPS API, not Gmail SMTP. Set these
+      # two and leave SMTP_* unset in production.
+      - key: RESEND_API_KEY
+        sync: false                  # from resend.com — enables real email on Render
+      - key: RESEND_FROM
+        sync: false                  # e.g. no-reply@fiyox.app (verify the domain in Resend)

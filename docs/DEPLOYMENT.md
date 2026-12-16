@@ -87,3 +87,30 @@ each layer needs a value from the previous one.
 - School admin logs in → creates a teacher via **Users** → teacher enters
   scores → admin computes + publishes → parent account sees the report
 - CI stays the release gate: only push to `main` when the badge is green
+
+## 6. Email delivery & latency (verification / sign-in / reset codes)
+
+Codes are emailed from inside the request that asks for them. Two things make
+them arrive late; both are addressed here.
+
+**Cold starts (Render free tier).** The free plan sleeps after ~15 minutes of
+inactivity, and waking it adds ~50s to the first request — so the code is only
+sent after the server wakes. The `.github/workflows/keepalive.yml` workflow
+pings `/api/health` every 10 minutes to keep it warm (override the URL with a
+`KEEPALIVE_URL` Actions variable). GitHub's scheduler can run late, so for a
+real pilot add a dedicated uptime monitor (UptimeRobot, every 5 min) as well,
+and move to an always-on (paid) instance for production.
+
+**SMTP is blocked on Render.** Outbound SMTP ports are blocked, so Gmail/SMTP
+sends hang (20s timeout) and fail. Send over Resend's HTTPS API instead:
+
+1. Create an API key at resend.com.
+2. In Render → `fiyox-api` → **Environment**, set `RESEND_API_KEY` and
+   `RESEND_FROM` (e.g. `no-reply@fiyox.app`). Leave the `SMTP_*` vars unset.
+3. **Verify the sending domain** in Resend (add its SPF/DKIM DNS records at
+   your registrar) so Gmail delivers instantly instead of delaying or
+   spam-filtering. Until the domain is verified, Resend only sends from its
+   shared `onboarding@resend.dev` sender, which is rate-limited and spam-prone.
+
+The app logs a startup warning if it finds `SMTP_HOST` set without
+`RESEND_API_KEY` in production, to catch this misconfiguration early.
