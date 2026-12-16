@@ -74,7 +74,8 @@ def build_report_pdf(data: dict) -> bytes:
     addr = " - ".join(x for x in [school.get("address"), school.get("state")] if x)
     if addr:
         head_text.append(Paragraph(addr, s_addr))
-    head_text.append(Paragraph("STUDENT REPORT CARD", s_band))
+    show_positions = data.get("show_positions", True)
+    head_text.append(Paragraph(data.get("title_label", "STUDENT REPORT CARD"), s_band))
 
     if logo:
         head = Table([[logo, head_text]], colWidths=[24 * mm, 158 * mm])
@@ -112,22 +113,30 @@ def build_report_pdf(data: dict) -> bytes:
 
     # subject grid
     comps = [c["name"] for c in data["components"]]
-    header = ["Subject"] + [f"{c['name']}\n/{c['max']}" for c in data["components"]] + [
-        "Total\n/100", "Grade", "Class\nAvg.", "High", "Low", "Pos.", "Remark"]
+    tail_head = ["Total\n/100", "Grade", "Class\nAvg.", "High", "Low"]
+    if show_positions:
+        tail_head.append("Pos.")
+    tail_head.append("Remark")
+    header = ["Subject"] + [f"{c['name']}\n/{c['max']}" for c in data["components"]] + tail_head
     rows = [header]
     for r in data["subjects"]:
         bd = r["breakdown"] or {}
-        rows.append([
+        row = [
             r["subject"],
             *[str(bd.get(c, "-")) for c in comps],
             str(r["total"]), r["grade"], str(r["class_average"]),
             str(r.get("class_highest", "-")), str(r.get("class_lowest", "-")),
-            str(r["position"]), r["remark"],
-        ])
+        ]
+        if show_positions:
+            row.append(str(r["position"]))
+        row.append(r["remark"])
+        rows.append(row)
 
     n_comp = len(comps)
-    widths = [36 * mm] + [12 * mm] * n_comp + [12 * mm, 11 * mm, 13 * mm,
-                                               11 * mm, 11 * mm, 10 * mm]
+    tail_widths = [12 * mm, 11 * mm, 13 * mm, 11 * mm, 11 * mm]
+    if show_positions:
+        tail_widths.append(10 * mm)
+    widths = [36 * mm] + [12 * mm] * n_comp + tail_widths
     widths.append(max(18 * mm, 182 * mm - sum(widths)))
 
     grid = Table(rows, colWidths=widths, repeatRows=1)
@@ -160,14 +169,20 @@ def build_report_pdf(data: dict) -> bytes:
     else:
         stand = "at the class average"
 
-    cards = [[
+    row_cards = [
         Paragraph(f"<b>Total</b><br/>{summ['grand_total']}", small),
         Paragraph(f"<b>Average</b><br/>{summ['average']}%", small),
         Paragraph(f"<b>Class average</b><br/>{class_avg}%", small),
-        Paragraph(f"<b>Position</b><br/>{summ['position']} of {summ['class_size']}", small),
-        Paragraph(f"<b>Standing</b><br/>{stand}", small),
-    ]]
-    ct = Table(cards, colWidths=[28 * mm, 30 * mm, 34 * mm, 36 * mm, 54 * mm])
+    ]
+    card_widths = [28 * mm, 30 * mm, 34 * mm]
+    if show_positions:
+        row_cards.append(
+            Paragraph(f"<b>Position</b><br/>{summ['position']} of {summ['class_size']}", small))
+        card_widths.append(36 * mm)
+    row_cards.append(Paragraph(f"<b>Standing</b><br/>{stand}", small))
+    card_widths.append(54 * mm if show_positions else 90 * mm)
+    cards = [row_cards]
+    ct = Table(cards, colWidths=card_widths)
     ct.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.6, brand),
         ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.lightgrey),
@@ -211,11 +226,14 @@ def build_report_pdf(data: dict) -> bytes:
         story.append(Paragraph(
             f"<b>Cumulative result — {cum.get('session', '')} session</b>", small))
         story.append(Spacer(1, 3))
-        head = [t["term"] for t in cum["per_term"]] + ["Cumulative\nAverage", "Position"]
+        head = [t["term"] for t in cum["per_term"]] + ["Cumulative\nAverage"]
+        if show_positions:
+            head.append("Position")
         vals = [(f"{t['average']}%" if t["average"] is not None else "-")
                 for t in cum["per_term"]]
-        vals += [f"{cum['cumulative_average']}%",
-                 f"{cum['cumulative_position']} of {cum['class_size']}"]
+        vals.append(f"{cum['cumulative_average']}%")
+        if show_positions:
+            vals.append(f"{cum['cumulative_position']} of {cum['class_size']}")
         n = len(head)
         cw = [min(40 * mm, 182 * mm / n)] * n
         cumt = Table([head, vals], colWidths=cw)

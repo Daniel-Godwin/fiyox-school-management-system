@@ -107,6 +107,10 @@ class School(Base, UUIDMixin, TimestampMixin):
     # or a fee payment is recorded. On by default; a school can switch it off
     # (e.g. to control SMS cost) from settings.
     parent_notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # whether nursery & primary report cards show competitive class positions.
+    # On by default (unchanged behaviour); a school can switch it off so young
+    # pupils' report cards carry grades and remarks without ranking.
+    rank_nursery_primary: Mapped[bool] = mapped_column(Boolean, default=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

@@ -168,7 +168,17 @@ async def build_report_data(db: AsyncSession, school_id: str,
         "percentage": round(present_like / days * 100, 1) if days else None,
     }
 
+    cat = str(getattr(klass, "category", None) or "").split(".")[-1].lower()
+    is_lower = cat in ("nursery", "primary")
+    # nursery/primary report cards can omit competitive positions when the
+    # school prefers not to rank young pupils
+    show_positions = not (is_lower and not school.rank_nursery_primary)
+    title_label = {"nursery": "NURSERY REPORT CARD",
+                   "primary": "PRIMARY REPORT CARD"}.get(cat, "STUDENT REPORT CARD")
+
     return {
+        "show_positions": show_positions,
+        "title_label": title_label,
         "school": {"name": school.name, "address": school.address,
                    "state": school.state, "color": school.primary_color,
                    "logo_url": school.logo_url,
