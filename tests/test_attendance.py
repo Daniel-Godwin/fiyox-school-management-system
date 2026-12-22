@@ -33,7 +33,9 @@ async def test_remark_is_upsert_and_audited(ctx):
     ah = await headers(client, "admin@gss-ikeja.ng", "admin123")
     logs = (await client.get("/api/audit-logs", headers=ah,
             params={"table_name": "attendance"})).json()
-    assert logs[0]["changes"]["status"] == {"old": "absent", "new": "present"}
+    # a single-status correction now moves both sessions absent -> present
+    assert logs[0]["changes"]["morning_status"] == {"old": "absent", "new": "present"}
+    assert logs[0]["changes"]["afternoon_status"] == {"old": "absent", "new": "present"}
 
 
 async def test_summary_counts(ctx):
@@ -45,8 +47,43 @@ async def test_summary_counts(ctx):
 
     s = (await client.get("/api/attendance/summary", headers=h,
          params={"student_id": ids["student_ids"][0]})).json()
+    # legacy day counts
     assert s["days_recorded"] == 3
     assert s["present"] == 1 and s["absent"] == 1 and s["late"] == 1
+    # session counts (two per day): present+late days = 4 present sessions,
+    # absent day = 2 absent sessions; 6 sessions opened total
+    assert s["sessions_opened"] == 6
+    assert s["sessions_present"] == 4 and s["sessions_absent"] == 2
+
+
+async def test_split_sessions_and_holiday(ctx):
+    """A split day (morning present, afternoon absent) and a holiday that is
+    excluded from Times School Opened."""
+    client, ids = ctx
+    h = await headers(client, "teacher@gss-ikeja.ng", "teach123")
+    sid = ids["student_ids"][0]
+
+    # day 1: morning present, afternoon absent (left early)
+    await client.post("/api/attendance/mark", headers=h, json={
+        "arm_id": ids["arm_id"], "date": "2026-07-06",
+        "records": [{"student_id": sid, "morning_status": "present",
+                     "afternoon_status": "absent"}]})
+    # day 2: whole day holiday — excluded from the opened count
+    await client.post("/api/attendance/mark", headers=h, json={
+        "arm_id": ids["arm_id"], "date": "2026-07-07",
+        "records": [{"student_id": sid, "morning_status": "holiday",
+                     "afternoon_status": "holiday"}]})
+
+    reg = (await client.get("/api/attendance/register", headers=h,
+           params={"arm_id": ids["arm_id"], "date": "2026-07-06"})).json()
+    row = next(r for r in reg if r["student_id"] == sid)
+    assert row["morning_status"] == "present" and row["afternoon_status"] == "absent"
+
+    s = (await client.get("/api/attendance/summary", headers=h,
+         params={"student_id": sid})).json()
+    # only day 1's two sessions count; the holiday day is excluded
+    assert s["sessions_opened"] == 2
+    assert s["sessions_present"] == 1 and s["sessions_absent"] == 1
 
 
 async def test_parent_sees_own_ward_only(ctx):

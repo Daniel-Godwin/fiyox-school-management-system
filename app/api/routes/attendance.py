@@ -1,6 +1,9 @@
 """Attendance endpoints.
 
 - Staff mark a whole arm for a day in one call (upsert; corrections audited).
+- Each day holds a morning and an afternoon session. A record may send a single
+  `status` (applied to both sessions — the current single-call UI) or explicit
+  `morning_status`/`afternoon_status`.
 - The daily register and per-student summary are staff-readable; a parent can
   read the summary of their own ward only.
 """
@@ -11,11 +14,40 @@ from sqlalchemy import select
 from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
 from app.models.school import User, Role
 from app.models.student import Student, Guardian
-from app.models.attendance import Attendance, AttendanceStatus
+from app.models.attendance import (
+    Attendance, AttendanceStatus, SessionStatus, PRESENT_LIKE,
+)
 from app.schemas import MarkAttendanceIn, AttendanceRow, AttendanceSummary
+from app.schemas.attendance import MarkRecord
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/api/attendance", tags=["attendance"])
+
+
+def _resolve_sessions(rec: MarkRecord) -> tuple[SessionStatus, SessionStatus]:
+    """Work out the morning/afternoon session statuses for one record.
+
+    Per-session fields win; otherwise the legacy whole-day `status` is applied
+    to both sessions (so the single-call UI maps to a full day)."""
+    base = SessionStatus(rec.status.value) if rec.status else None
+    am = rec.morning_status or base or SessionStatus.PRESENT
+    pm = rec.afternoon_status or base or am
+    return am, pm
+
+
+def _legacy_status(rec: MarkRecord, am: SessionStatus) -> AttendanceStatus | None:
+    """Keep the legacy whole-day column in sync for consumers still reading it."""
+    if rec.status:
+        return rec.status
+    mapping = {
+        SessionStatus.PRESENT: AttendanceStatus.PRESENT,
+        SessionStatus.LATE: AttendanceStatus.LATE,
+        SessionStatus.EXCUSED: AttendanceStatus.EXCUSED,
+        SessionStatus.ABSENT: AttendanceStatus.ABSENT,
+        SessionStatus.SICK: AttendanceStatus.ABSENT,
+        SessionStatus.HOLIDAY: None,
+    }
+    return mapping.get(am)
 
 
 @router.post("/mark")
@@ -28,18 +60,26 @@ async def mark_attendance(
     created = updated = unchanged = 0
 
     for rec in payload.records:
+        am, pm = _resolve_sessions(rec)
+        legacy = _legacy_status(rec, am)
         existing = (await db.execute(select(Attendance).where(
             Attendance.school_id == school_id,
             Attendance.student_id == rec.student_id,
             Attendance.date == payload.date))).scalars().first()
         if existing:
-            if existing.status != rec.status:
+            changes = {}
+            if existing.morning_status != am:
+                changes["morning_status"] = {"old": existing.morning_status, "new": am.value}
+            if existing.afternoon_status != pm:
+                changes["afternoon_status"] = {"old": existing.afternoon_status, "new": pm.value}
+            if changes:
                 await record_audit(
                     db, school_id=school_id, user_id=user.id, action="update",
                     table_name="attendance", record_id=existing.id,
-                    changes={"status": {"old": existing.status, "new": rec.status}},
-                    ip_address=ip)
-                existing.status = rec.status
+                    changes=changes, ip_address=ip)
+                existing.morning_status = am
+                existing.afternoon_status = pm
+                existing.status = legacy
                 existing.remark = rec.remark
                 existing.updated_by = user.id
                 updated += 1
@@ -48,7 +88,8 @@ async def mark_attendance(
         else:
             db.add(Attendance(
                 school_id=school_id, student_id=rec.student_id,
-                arm_id=payload.arm_id, date=payload.date, status=rec.status,
+                arm_id=payload.arm_id, date=payload.date,
+                status=legacy, morning_status=am, afternoon_status=pm,
                 remark=rec.remark, recorded_by=user.id, created_by=user.id))
             created += 1
 
@@ -69,8 +110,15 @@ async def daily_register(
         Attendance.school_id == school_id,
         Attendance.arm_id == arm_id,
         Attendance.date == date))).scalars().all()
-    return [AttendanceRow(student_id=r.student_id, date=r.date,
-                          status=r.status, remark=r.remark) for r in rows]
+    return [AttendanceRow(
+        student_id=r.student_id, date=r.date, status=r.status,
+        morning_status=SessionStatus(_sv(r.morning_status)),
+        afternoon_status=SessionStatus(_sv(r.afternoon_status)),
+        remark=r.remark) for r in rows]
+
+
+def _sv(v) -> str:
+    return v.value if hasattr(v, "value") else str(v)
 
 
 @router.get("/summary", response_model=AttendanceSummary)
@@ -103,12 +151,31 @@ async def student_summary(
         stmt = stmt.where(Attendance.date <= date_to)
     rows = (await db.execute(stmt)).scalars().all()
 
-    counts = {s: 0 for s in AttendanceStatus}
+    # legacy day-based counts (fall back to the morning session if a row predates
+    # or skips the legacy column) — kept for existing consumers
+    day_counts = {s: 0 for s in AttendanceStatus}
+    sessions_opened = sessions_present = sessions_absent = 0
     for r in rows:
-        counts[AttendanceStatus(r.status)] += 1
+        legacy = r.status or _legacy_status(MarkRecord(student_id=student_id),
+                                             SessionStatus(_sv(r.morning_status)))
+        if legacy:
+            day_counts[AttendanceStatus(_sv(legacy))] += 1
+        for st in (r.morning_status, r.afternoon_status):
+            v = _sv(st)
+            if v == SessionStatus.HOLIDAY.value:
+                continue
+            sessions_opened += 1
+            if v in PRESENT_LIKE:
+                sessions_present += 1
+            else:
+                sessions_absent += 1
+
     return AttendanceSummary(
         student_id=student_id, days_recorded=len(rows),
-        present=counts[AttendanceStatus.PRESENT],
-        absent=counts[AttendanceStatus.ABSENT],
-        late=counts[AttendanceStatus.LATE],
-        excused=counts[AttendanceStatus.EXCUSED])
+        present=day_counts[AttendanceStatus.PRESENT],
+        absent=day_counts[AttendanceStatus.ABSENT],
+        late=day_counts[AttendanceStatus.LATE],
+        excused=day_counts[AttendanceStatus.EXCUSED],
+        sessions_opened=sessions_opened,
+        sessions_present=sessions_present,
+        sessions_absent=sessions_absent)
