@@ -98,6 +98,11 @@ async def compute_term(db: AsyncSession, school_id: str, arm_id: str, term_id: s
     # remember any human-written comments before wiping — recomputing a term
     # must never destroy what a form teacher or principal actually wrote
     previous_comments: dict[str, tuple[str, str]] = {}
+    # character (affective) and skills (psychomotor) ratings are entered by hand
+    # and are NOT derived from scores, so a recompute must carry them over —
+    # otherwise the report card silently loses them until they are re-rated.
+    previous_affective: dict[str, dict] = {}
+    previous_psychomotor: dict[str, dict] = {}
     existing_trs = (await db.execute(
         select(TermResult).where(TermResult.school_id == school_id,
                                  TermResult.arm_id == arm_id,
@@ -108,6 +113,10 @@ async def compute_term(db: AsyncSession, school_id: str, arm_id: str, term_id: s
         if tr.comments_edited:
             previous_comments[tr.student_id] = (tr.form_teacher_comment,
                                                 tr.principal_comment)
+        if tr.affective:
+            previous_affective[tr.student_id] = tr.affective
+        if tr.psychomotor:
+            previous_psychomotor[tr.student_id] = tr.psychomotor
         # keep a rejection visible across the recompute the teacher just did to
         # fix it, so they still see it was returned and why — until they resubmit
         if tr.approval_status == "rejected":
@@ -153,6 +162,9 @@ async def compute_term(db: AsyncSession, school_id: str, arm_id: str, term_id: s
             average=round(gt / subj_count, 2) if subj_count else 0.0,
             subjects_count=subj_count, class_size=len(grand),
             overall_position=overall_positions.get(sid, 0),
+            # carry over hand-entered character & skills ratings across recompute
+            affective=previous_affective.get(sid, {}),
+            psychomotor=previous_psychomotor.get(sid, {}),
         )
         if sid in previous_rejection:
             term_results[sid].approval_status = "rejected"
