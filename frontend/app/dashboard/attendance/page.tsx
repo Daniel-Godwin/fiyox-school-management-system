@@ -10,28 +10,44 @@ import NavIcon from "@/components/NavIcons";
 type Arm = { id: string; label: string };
 type Student = {
   id: string; admission_number: string; first_name: string; last_name: string;
-  current_arm_id: string | null;
+  gender: "male" | "female"; current_arm_id: string | null;
 };
-type RegisterRow = { student_id: string; status: Status };
-type Status = "present" | "absent" | "late" | "excused";
+type Session = "present" | "absent" | "late" | "sick" | "excused" | "holiday";
+type Mark = { am: Session; pm: Session };
+type RegisterRow = {
+  student_id: string; morning_status: Session; afternoon_status: Session;
+};
+type Mode = "full_day" | "split";
 
-const STATUSES: { value: Status; label: string; on: string }[] = [
-  { value: "present", label: "Present", on: "bg-ledger text-white border-ledger" },
-  { value: "absent",  label: "Absent",  on: "bg-sanction text-white border-sanction" },
-  { value: "late",    label: "Late",    on: "bg-brass text-ink border-brass" },
-  { value: "excused", label: "Excused", on: "bg-ink text-white border-ink" },
+// per-row selectable statuses (holiday is a whole-register action, not a pill)
+const STATUSES: { value: Session; label: string; short: string; on: string }[] = [
+  { value: "present", label: "Present", short: "P", on: "bg-ledger text-white border-ledger" },
+  { value: "absent",  label: "Absent",  short: "A", on: "bg-sanction text-white border-sanction" },
+  { value: "late",    label: "Late",    short: "L", on: "bg-brass text-ink border-brass" },
+  { value: "sick",    label: "Sick",    short: "S", on: "bg-ink-soft text-white border-ink-soft" },
+  { value: "excused", label: "Excused", short: "E", on: "bg-ink text-white border-ink" },
 ];
-
+const PRESENT_LIKE = new Set<Session>(["present", "late"]);
 const today = () => new Date().toISOString().slice(0, 10);
+const fullName = (s: Student) => `${s.last_name} ${s.first_name}`.trim();
 
 export default function AttendancePage() {
   const [arms, setArms] = useState<Arm[]>([]);
   const [armId, setArmId] = useState("");
   const [date, setDate] = useState(today());
   const [students, setStudents] = useState<Student[]>([]);
-  const [marks, setMarks] = useState<Record<string, Status>>({});
+  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const [mode, setMode] = useState<Mode>("full_day");
+  const [sortByAdmission, setSortByAdmission] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // the school's configured default roll-call mode
+  useEffect(() => {
+    cachedGet<{ attendance_mode?: Mode }>("/api/schools/me")
+      .then((r) => { if (r.data.attendance_mode) setMode(r.data.attendance_mode); })
+      .catch(() => { /* fall back to full_day */ });
+  }, []);
 
   useEffect(() => {
     cachedGet<Arm[]>("/api/academics/arms")
@@ -48,11 +64,9 @@ export default function AttendancePage() {
         cachedGet<Student[]>("/api/students"),
         cachedGet<RegisterRow[]>(registerPath),
       ]);
-      setStudents(
-        all.data.filter((s) => s.current_arm_id === armId)
-           .sort((a, b) => a.admission_number.localeCompare(b.admission_number)),
-      );
-      setMarks(Object.fromEntries(register.data.map((r) => [r.student_id, r.status])));
+      setStudents(all.data.filter((s) => s.current_arm_id === armId));
+      setMarks(Object.fromEntries(register.data.map((r) =>
+        [r.student_id, { am: r.morning_status, pm: r.afternoon_status }])));
       if (all.stale || register.stale) {
         setNotice({ kind: "ok", text: "You're offline — showing the last saved copy. Marks you take will sync automatically." });
       }
@@ -63,14 +77,66 @@ export default function AttendancePage() {
 
   useEffect(() => { load(); }, [load]);
 
-  function allPresent() {
-    setMarks(Object.fromEntries(students.map((s) => [s.id, "present" as Status])));
+  // BOYS then GIRLS, each A–Z by name (or by admission number when toggled)
+  const groups = useMemo(() => {
+    const cmp = (a: Student, b: Student) => sortByAdmission
+      ? a.admission_number.localeCompare(b.admission_number)
+      : fullName(a).localeCompare(fullName(b));
+    const boys = students.filter((s) => s.gender === "male").sort(cmp);
+    const girls = students.filter((s) => s.gender === "female").sort(cmp);
+    return [
+      { key: "boys", label: "Boys", rows: boys },
+      { key: "girls", label: "Girls", rows: girls },
+    ].filter((g) => g.rows.length > 0);
+  }, [students, sortByAdmission]);
+
+  function setMark(id: string, m: Mark) { setMarks((p) => ({ ...p, [id]: m })); }
+  function setBoth(id: string, s: Session) { setMark(id, { am: s, pm: s }); }
+  function markAll(s: Session) {
+    setMarks(Object.fromEntries(students.map((st) => [st.id, { am: s, pm: s }])));
   }
 
+  const marked = Object.keys(marks).length;
+  const allHoliday = students.length > 0 &&
+    students.every((s) => marks[s.id]?.am === "holiday" && marks[s.id]?.pm === "holiday");
+
+  // gendered day summary + session-based attendance %
+  const summary = useMemo(() => {
+    const per = (list: Student[]) => {
+      let present = 0, absent = 0;
+      list.forEach((s) => {
+        const m = marks[s.id];
+        if (!m) return;
+        const amP = PRESENT_LIKE.has(m.am), pmP = PRESENT_LIKE.has(m.pm);
+        const amH = m.am === "holiday", pmH = m.pm === "holiday";
+        if (amH && pmH) return;            // holiday — not counted
+        if (amP && pmP) present += 1;
+        else if (!amP && !pmP) absent += 1;
+        else present += 1;                  // partial day still counts as attended
+      });
+      return { present, absent, total: list.length };
+    };
+    let opened = 0, attended = 0;
+    students.forEach((s) => {
+      const m = marks[s.id];
+      if (!m) return;
+      [m.am, m.pm].forEach((v) => {
+        if (v === "holiday") return;
+        opened += 1;
+        if (PRESENT_LIKE.has(v)) attended += 1;
+      });
+    });
+    const boys = per(students.filter((s) => s.gender === "male"));
+    const girls = per(students.filter((s) => s.gender === "female"));
+    return { boys, girls, rate: opened ? Math.round((attended / opened) * 100) : 0, opened };
+  }, [students, marks]);
+
   async function save() {
-    const records = students
-      .filter((s) => marks[s.id])
-      .map((s) => ({ student_id: s.id, status: marks[s.id] }));
+    const records = students.filter((s) => marks[s.id]).map((s) => ({
+      student_id: s.id,
+      morning_status: marks[s.id].am,
+      afternoon_status: marks[s.id].pm,
+    }));
     if (records.length === 0) {
       setNotice({ kind: "err", text: "Mark at least one student first." });
       return;
@@ -79,16 +145,11 @@ export default function AttendancePage() {
     try {
       const label = `Attendance — ${arms.find((a) => a.id === armId)?.label ?? "class"}, ${date}`;
       const r = await queuedPost<{ created: number; updated: number; unchanged: number }>(
-        "/api/attendance/mark",
-        { arm_id: armId, date, records },
-        label,
-      );
+        "/api/attendance/mark", { arm_id: armId, date, records }, label);
       if (r.queued) {
-        // keep the marks in the offline cache so reopening this day shows them
-        void putCache(
-          `/api/attendance/register?arm_id=${armId}&date=${date}`,
-          records.map((rec) => ({ student_id: rec.student_id, status: rec.status })),
-        );
+        void putCache(`/api/attendance/register?arm_id=${armId}&date=${date}`,
+          records.map((rec) => ({ student_id: rec.student_id,
+            morning_status: rec.morning_status, afternoon_status: rec.afternoon_status })));
         setNotice({ kind: "ok", text: "Saved on this device — it will sync automatically when you're back online." });
       } else {
         const res = r.result ?? { created: 0, updated: 0, unchanged: 0 };
@@ -96,45 +157,20 @@ export default function AttendancePage() {
         if (res.created) parts.push(`${res.created} marked`);
         if (res.updated) parts.push(`${res.updated} corrected`);
         if (res.unchanged) parts.push(`${res.unchanged} unchanged`);
-        setNotice({ kind: "ok", text: `Register saved — ${parts.join(", ")}.` });
+        setNotice({ kind: "ok", text: `Register saved — ${parts.join(", ") || "no changes"}.` });
       }
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Save failed. Check your connection and try again." });
     } finally { setSaving(false); }
   }
 
-  const marked = Object.keys(marks).length;
-
-  const summary = useMemo(() => {
-    const c: Record<Status, number> = { present: 0, absent: 0, late: 0, excused: 0 };
-    students.forEach((s) => { const m = marks[s.id]; if (m) c[m] += 1; });
-    const total = students.length || 1;
-    const seen = c.present + c.absent + c.late + c.excused;
-    return {
-      ...c, seen,
-      rate: seen ? Math.round((c.present / seen) * 100) : 0,
-      segs: [
-        { key: "present", color: C.ledger, pct: (c.present / total) * 100 },
-        { key: "late", color: C.brass, pct: (c.late / total) * 100 },
-        { key: "excused", color: C.ink, pct: (c.excused / total) * 100 },
-        { key: "absent", color: C.sanction, pct: (c.absent / total) * 100 },
-      ],
-    };
-  }, [students, marks]);
-
-  const chips: { label: string; key: Status; color: string }[] = [
-    { label: "Present", key: "present", color: C.ledger },
-    { label: "Absent", key: "absent", color: C.sanction },
-    { label: "Late", key: "late", color: C.brass },
-    { label: "Excused", key: "excused", color: C.ink },
-  ];
-
   return (
     <div className="space-y-5">
       <PageHeader icon={<NavIcon name="attendance" className="h-5 w-5" />}
         title="Attendance"
-        subtitle="Take the daily register. Re-saving a day corrects it — every correction is recorded in the audit trail." />
+        subtitle="Two sessions a day — morning (\) and afternoon (/). Re-saving a day corrects it; every correction is recorded in the audit trail." />
 
+      {/* top control bar */}
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">
           <span className="block text-xs font-medium text-ink-soft mb-1">Class</span>
@@ -150,82 +186,107 @@ export default function AttendancePage() {
                  onChange={(e) => setDate(e.target.value)}
                  className="rounded-md border border-line bg-white px-3 py-2 text-sm" />
         </label>
+
+        {/* roll-call mode segmented toggle */}
+        <div className="block">
+          <span className="block text-xs font-medium text-ink-soft mb-1">Roll call</span>
+          <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
+            {([["full_day", "Full day (AM+PM)"], ["split", "Split (AM / PM)"]] as const).map(([v, lbl]) => (
+              <button key={v} onClick={() => setMode(v)}
+                      className={`rounded px-3 py-1.5 font-medium transition-colors ${
+                        mode === v ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {students.length > 0 && (
-          <button onClick={allPresent}
-                  className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
-            Mark all present
-          </button>
-        )}
-        {notice && (
-          <span role="status"
-                className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-            {notice.text}
-          </span>
+          <div className="flex items-end gap-2">
+            <button onClick={() => markAll("present")}
+                    className="rounded-md border border-ledger text-ledger px-3 py-2 text-sm font-medium hover:bg-ledger hover:text-white transition-colors">
+              Mark all present
+            </button>
+            <button onClick={() => markAll("holiday")}
+                    className="rounded-md border border-line text-ink-soft px-3 py-2 text-sm font-medium hover:border-ink hover:text-ink transition-colors">
+              Mark holiday
+            </button>
+          </div>
         )}
       </div>
+
+      {notice && (
+        <p role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
+          {notice.text}
+        </p>
+      )}
 
       {!armId && (
         <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6 max-w-xl">
           The register appears once a class is selected.
         </p>
       )}
-
       {armId && students.length === 0 && (
         <p className="text-sm text-ink-soft">No students in this class yet.</p>
       )}
 
       {students.length > 0 && (
         <>
-          {/* live register summary — updates as you mark */}
+          {allHoliday && (
+            <div className="rounded-lg border border-brass/50 bg-brass/10 px-4 py-2.5 text-sm text-ink">
+              Marked as a <strong>non-school day</strong> — these sessions are excluded from Times School Opened. Use “Mark all present” to undo.
+            </div>
+          )}
+
+          {/* live gendered summary strip */}
           <div className="rounded-xl border border-line bg-card p-4 fiyox-rise">
-            <div className="flex items-center justify-between gap-3 mb-2.5">
+            <div className="flex items-center justify-between gap-3 mb-3">
               <p className="text-xs uppercase tracking-wide text-ink-soft">Today&apos;s register</p>
               <p className="text-sm">
-                <span className="display text-xl font-bold tabular"
-                      style={{ color: summary.seen === 0 ? C.inkSoft : summary.rate >= 90 ? C.ledger : summary.rate >= 75 ? C.brass : C.sanction }}>
-                  {summary.seen === 0 ? "—" : `${summary.rate}%`}
+                <span className="text-xl font-bold tabular-nums"
+                      style={{ color: summary.opened === 0 ? C.inkSoft : summary.rate >= 90 ? C.ledger : summary.rate >= 75 ? C.brass : C.sanction }}>
+                  {summary.opened === 0 ? "—" : `${summary.rate}%`}
                 </span>
                 <span className="text-ink-soft"> present</span>
               </p>
             </div>
-            <div className="h-2.5 rounded-full bg-paper overflow-hidden flex">
-              {summary.segs.map((s) => s.pct > 0 && (
-                <span key={s.key} style={{ width: `${s.pct}%`, background: s.color, transition: "width .3s ease" }} />
+            <div className="grid grid-cols-2 gap-3">
+              {([["Boys", summary.boys], ["Girls", summary.girls]] as const).map(([lbl, g]) => (
+                <div key={lbl} className="rounded-lg bg-paper px-3 py-2">
+                  <div className="flex items-center justify-between text-xs text-ink-soft">
+                    <span className="font-medium text-ink">{lbl}</span>
+                    <span>{g.total} enrolled</span>
+                  </div>
+                  <div className="mt-1 flex gap-4 text-sm">
+                    <span><span className="font-semibold tabular-nums" style={{ color: C.ledger }}>{g.present}</span> <span className="text-ink-soft">present</span></span>
+                    <span><span className="font-semibold tabular-nums" style={{ color: C.sanction }}>{g.absent}</span> <span className="text-ink-soft">absent</span></span>
+                  </div>
+                </div>
               ))}
             </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 text-xs">
-              {chips.map((ch) => (
-                <span key={ch.key} className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: ch.color }} />
-                  <span className="text-ink-soft">{ch.label}</span>
-                  <span className="tabular font-medium">{summary[ch.key]}</span>
-                </span>
-              ))}
-              <span className="ml-auto text-ink-soft">{summary.seen} of {students.length} marked</span>
+            <div className="flex items-center justify-between mt-3 text-xs text-ink-soft">
+              <button onClick={() => setSortByAdmission((v) => !v)}
+                      className="underline decoration-dotted hover:text-ink">
+                Sort by {sortByAdmission ? "name (A–Z)" : "admission no."}
+              </button>
+              <span>{marked} of {students.length} marked</span>
             </div>
           </div>
 
-          <div className="rounded-lg border border-line bg-card divide-y divide-line">
-            {students.map((s) => (
-              <div key={s.id}
-                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <span className="text-sm whitespace-nowrap">
-                  <span className="tabular text-ink-soft mr-2">{s.admission_number}</span>
-                  {s.first_name} {s.last_name}
-                </span>
-                <div className="flex gap-1.5" role="radiogroup"
-                     aria-label={`${s.first_name} ${s.last_name} attendance`}>
-                  {STATUSES.map((st) => {
-                    const active = marks[s.id] === st.value;
-                    return (
-                      <button key={st.value} role="radio" aria-checked={active}
-                              onClick={() => setMarks((p) => ({ ...p, [s.id]: st.value }))}
-                              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                                active ? st.on : "border-line bg-white text-ink-soft hover:border-ink"}`}>
-                        {st.label}
-                      </button>
-                    );
-                  })}
+          {/* register, grouped BOYS then GIRLS */}
+          <div className="space-y-4">
+            {groups.map((grp) => (
+              <div key={grp.key} className="rounded-lg border border-line bg-card overflow-hidden">
+                <div className="bg-paper px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                  {grp.label} <span className="font-normal">({grp.rows.length})</span>
+                </div>
+                <div className="divide-y divide-line">
+                  {grp.rows.map((s) => (
+                    <StudentRow key={s.id} student={s} mode={mode}
+                                mark={marks[s.id]}
+                                onBoth={(v) => setBoth(s.id, v)}
+                                onSplit={(am, pm) => setMark(s.id, { am, pm })} />
+                  ))}
                 </div>
               </div>
             ))}
@@ -233,12 +294,91 @@ export default function AttendancePage() {
 
           <div className="flex items-center gap-4">
             <button onClick={save} disabled={saving || marked === 0}
-                    className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50 transition-colors">
               {saving ? "Saving…" : `Save register (${marked}/${students.length})`}
             </button>
           </div>
         </>
       )}
     </div>
+  );
+}
+
+/* ---- a single student's row ------------------------------------------- */
+function StudentRow({ student, mode, mark, onBoth, onSplit }: {
+  student: Student; mode: Mode; mark?: Mark;
+  onBoth: (s: Session) => void; onSplit: (am: Session, pm: Session) => void;
+}) {
+  const [override, setOverride] = useState(false);
+  const am = mark?.am, pm = mark?.pm;
+  const split = !!mark && am !== pm;
+  const showSplit = mode === "split" || split || override;
+
+  return (
+    <div className="px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm whitespace-nowrap">
+          <span className="tabular-nums text-ink-soft mr-2">{student.admission_number}</span>
+          {student.last_name} {student.first_name}
+          {mark?.am === "holiday" && mark?.pm === "holiday" && (
+            <span className="ml-2 text-xs text-brass">Holiday</span>
+          )}
+        </span>
+
+        {mode === "full_day" && !showSplit && (
+          <div className="flex items-center gap-1.5">
+            <div className="flex gap-1.5" role="radiogroup" aria-label={`${student.first_name} attendance`}>
+              {STATUSES.map((st) => (
+                <Pill key={st.value} active={am === st.value && pm === st.value}
+                      on={st.on} onClick={() => onBoth(st.value)}>{st.label}</Pill>
+              ))}
+            </div>
+            <button onClick={() => setOverride(true)} title="Split this student's morning / afternoon"
+                    className="rounded-md border border-line px-2 py-1 text-xs text-ink-soft hover:border-ink hover:text-ink transition-colors">
+              AM/PM
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* split view: morning (\) and afternoon (/) side by side */}
+      {showSplit && (
+        <div className="mt-2 grid sm:grid-cols-2 gap-2">
+          {([["Morning \\", am, (v: Session) => onSplit(v, pm ?? v)],
+             ["Afternoon /", pm, (v: Session) => onSplit(am ?? v, v)]] as const).map(([lbl, cur, set]) => (
+            <div key={lbl} className="rounded-md bg-paper px-2.5 py-1.5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-medium text-ink-soft">{lbl}</span>
+                {mode === "full_day" && lbl.startsWith("Afternoon") && (
+                  <button onClick={() => { setOverride(false); onBoth(am ?? "present"); }}
+                          className="text-[11px] text-ink-soft underline decoration-dotted hover:text-ink">
+                    use full day
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={`${student.first_name} ${lbl}`}>
+                {STATUSES.map((st) => (
+                  <Pill key={st.value} compact active={cur === st.value} on={st.on}
+                        onClick={() => set(st.value)}>{st.short}</Pill>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Pill({ active, on, onClick, compact, children }: {
+  active: boolean; on: string; onClick: () => void; compact?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <button role="radio" aria-checked={active} onClick={onClick}
+            className={`rounded-full border font-medium transition-colors ${
+              compact ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-xs"} ${
+              active ? on : "border-line bg-white text-ink-soft hover:border-ink"}`}>
+      {children}
+    </button>
   );
 }
