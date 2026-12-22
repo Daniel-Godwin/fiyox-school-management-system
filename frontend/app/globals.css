@@ -45,7 +45,9 @@ html {
    (min-width:auto is the classic culprit that stops them). */
 html, body {
   max-width: 100%;
-  overflow-x: hidden;
+  /* `clip` (not `hidden`) stops horizontal scroll without turning the body
+     into a scroll container — which would break `position: sticky` headers. */
+  overflow-x: clip;
 }
 * { min-width: 0; }
 /* Keep media responsive, but do it in @layer base so Tailwind height/width
@@ -196,6 +198,13 @@ button:disabled {
 }
 .fiyox-rise { animation: fiyox-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
+/* content swap (report-card toggle, form confirmation) */
+@keyframes fiyox-swap {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.fiyox-swap { animation: fiyox-swap 0.26s ease-out both; }
+
 /* staggered hero entrance */
 @keyframes fiyox-rise-in {
   from { opacity: 0; transform: translateY(16px); }
@@ -218,6 +227,7 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .fiyox-arc { animation-duration: 2.2s; animation-timing-function: linear; }
   .fiyox-breathe { animation: none; opacity: 1; }
+  .fiyox-swap { animation: none; opacity: 1; }
   .fiyox-rise, .fiyox-in { animation: none; opacity: 1; }
   .fiyox-float { animation: none; }
 }
