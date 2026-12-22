@@ -256,13 +256,17 @@ async def enter_scores(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=("Couldn't save — some of the selected data is out of date on "
                     "your device. Please reload the page and try again."))
-    out = {"scores_written": written}
+    received = sum(len(row.scores) for row in payload.rows)
+    out = {"scores_written": written, "received": received}
     if locked_skipped:
         out["locked_skipped"] = locked_skipped
         out["note"] = ("Some results are already approved and were not changed. "
                        "Ask the admin to return them for revision first.")
     if stale_skipped:
         out["stale_skipped"] = stale_skipped
+        out["note"] = ("Some rows on your sheet are out of date on this device "
+                       "(the class or columns were changed since). Reload the page "
+                       "and try again.")
     return out
 
 

@@ -161,7 +161,10 @@ export default function ScoreEntryPage() {
         return;
       }
       const label = `Scores — ${arms.find((a) => a.id === armId)?.label ?? "class"}, ${subjects.find((s) => s.id === subjectId)?.name ?? "subject"}`;
-      const r = await queuedPost<{ scores_written: number }>(
+      const r = await queuedPost<{
+        scores_written: number; received?: number;
+        locked_skipped?: number; stale_skipped?: number; note?: string;
+      }>(
         "/api/scores",
         { subject_id: subjectId, arm_id: armId, term_id: termId, rows },
         label,
@@ -178,11 +181,25 @@ export default function ScoreEntryPage() {
         void putCache(`/api/scores?arm_id=${armId}&subject_id=${subjectId}&term_id=${termId}`, cache);
         setNotice({ kind: "ok", text: "Saved on this device — it will sync automatically when you're back online." });
       } else {
-        const n = r.result?.scores_written ?? 0;
-        // re-read from the server so the grid shows the confirmed, persisted
-        // values — not just the local echo — which also surfaces any discrepancy
-        await loadGrid();
-        setNotice({ kind: "ok", text: `Saved ${n} score${n === 1 ? "" : "s"}. These are now stored on the server.` });
+        const res = r.result ?? { scores_written: 0 };
+        const n = res.scores_written ?? 0;
+        if (n > 0) {
+          // re-read from the server so the grid shows the confirmed, persisted
+          // values — not just the local echo — which also surfaces any discrepancy
+          await loadGrid();
+          const extra = res.note ? ` ${res.note}` : "";
+          setNotice({ kind: "ok", text: `Saved ${n} score${n === 1 ? "" : "s"}. These are now stored on the server.${extra}` });
+        } else if (res.stale_skipped) {
+          // the sheet carried ids that no longer exist on the server — refresh it
+          // to the live data (keeps the teacher from re-saving a stale sheet)
+          await loadGrid();
+          setNotice({ kind: "err", text: "Nothing saved — your score sheet was out of date, so it has been refreshed with the current class and columns. Please enter the scores again." });
+        } else if (res.locked_skipped || res.note) {
+          // keep the entered values so the teacher can see them; explain why
+          setNotice({ kind: "err", text: res.note ?? "Nothing saved — these results are already approved. Ask your admin to return them for revision." });
+        } else {
+          setNotice({ kind: "err", text: `Nothing saved (the server received ${res.received ?? 0} value${(res.received ?? 0) === 1 ? "" : "s"}). Please check your entries and try again.` });
+        }
       }
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Save failed. Check your connection and try again." });
