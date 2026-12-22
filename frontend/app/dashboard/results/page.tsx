@@ -144,6 +144,28 @@ export default function ResultsPage() {
     } finally { setBusy(null); }
   }
 
+  async function reopenForRevision() {
+    const reason = window.prompt(
+      "Reopen these approved/published results for revision. This unpublishes "
+      + "them from parents until re-approved. Reason (kept on the audit trail):");
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setNotice({ kind: "err", text: "A reason is required to reopen approved results." });
+      return;
+    }
+    setBusy("reopen");
+    setNotice(null);
+    try {
+      const res = await api<{ reopened: number; note: string }>(
+        `/api/results/reopen?arm_id=${armId}&term_id=${termId}`,
+        { method: "POST", body: JSON.stringify({ form_teacher_comment: reason }) });
+      setNotice({ kind: "ok", text: res.note });
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not reopen the results." });
+    } finally { setBusy(null); }
+  }
+
   async function publishAll() {
     setBusy("publish");
     setNotice(null);
@@ -284,6 +306,11 @@ export default function ResultsPage() {
   const anySubmitted = rows?.some((r) => r.approval_status === "submitted") ?? false;
   const anyApprovedUnpublished =
     rows?.some((r) => r.approval_status === "approved" && !r.is_published) ?? false;
+  // approved or published results are locked to teachers — only an admin or
+  // principal can deliberately reopen them for revision
+  const anyApprovedOrPublished =
+    rows?.some((r) => r.approval_status === "approved" || r.is_published) ?? false;
+  const canReopen = isAdmin || user?.role === "principal";
   const returnNote = rows?.find((r) => r.approval_status === "rejected" && r.approval_note)?.approval_note ?? "";
 
   // class performance summary from the computed rows
@@ -401,6 +428,13 @@ export default function ResultsPage() {
               <button onClick={publishAll} disabled={busy !== null}
                       className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
                 {busy === "publish" ? "Publishing…" : `Publish to parents${unpublished ? ` (${unpublished})` : ""}`}
+              </button>
+            )}
+            {approvalOn && canReopen && hasRows && anyApprovedOrPublished && (
+              <button onClick={reopenForRevision} disabled={busy !== null}
+                      title="Unlock approved/published results so a teacher can correct scores"
+                      className="rounded-md border border-sanction text-sanction px-4 py-2 text-sm font-medium hover:bg-sanction hover:text-white disabled:opacity-40">
+                {busy === "reopen" ? "Reopening…" : "Reopen for revision"}
               </button>
             )}
 
