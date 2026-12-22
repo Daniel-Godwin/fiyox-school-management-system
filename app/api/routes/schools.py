@@ -114,8 +114,18 @@ class SchoolSettingsIn(BaseModel):
     online_payments_enabled: bool | None = None
     parent_notifications_enabled: bool | None = None
     rank_nursery_primary: bool | None = None
+    attendance_mode: str | None = None
     admission_prefix: str | None = Field(None, max_length=12)
     admission_pad: int | None = Field(None, ge=2, le=6)
+
+    @field_validator("attendance_mode")
+    @classmethod
+    def _check_mode(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v not in ("full_day", "split"):
+            raise ValueError("attendance_mode must be 'full_day' or 'split'")
+        return v
 
     @field_validator("admission_prefix")
     @classmethod
@@ -149,6 +159,7 @@ async def my_school(
         "online_payments_enabled": school.online_payments_enabled,
         "parent_notifications_enabled": school.parent_notifications_enabled,
         "rank_nursery_primary": school.rank_nursery_primary,
+        "attendance_mode": school.attendance_mode,
         "admission_prefix": school.admission_prefix,
         "admission_pad": school.admission_pad,
         "admission_number_preview": admission_preview(school),
@@ -196,6 +207,7 @@ async def update_my_school(
         "online_payments_enabled": school.online_payments_enabled,
         "parent_notifications_enabled": school.parent_notifications_enabled,
         "rank_nursery_primary": school.rank_nursery_primary,
+        "attendance_mode": school.attendance_mode,
         "updated": list(changes.keys()),
     }
 

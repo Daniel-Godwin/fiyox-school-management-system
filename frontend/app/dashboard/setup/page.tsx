@@ -24,6 +24,7 @@ type SchoolSettings = {
   online_payments_enabled: boolean;
   parent_notifications_enabled: boolean;
   rank_nursery_primary: boolean;
+  attendance_mode: "full_day" | "split";
   affective_traits: string[];
   psychomotor_traits: string[];
   admission_prefix: string | null;
@@ -469,6 +470,25 @@ export default function SetupPage() {
         text: next
           ? "Nursery & primary report cards will show class positions."
           : "Nursery & primary report cards will show grades and remarks without class positions.",
+      });
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not change the setting." });
+    } finally { setBusy(null); }
+  }
+
+  async function setAttendanceMode(next: "full_day" | "split") {
+    setBusy("attmode"); setNotice(null);
+    try {
+      await api("/api/schools/me", {
+        method: "PATCH",
+        body: JSON.stringify({ attendance_mode: next }),
+      });
+      setNotice({
+        kind: "ok",
+        text: next === "split"
+          ? "The register opens in Split mode — separate morning and afternoon roll calls."
+          : "The register opens in Full day mode — one call marks both sessions.",
       });
       await load();
     } catch (e) {
@@ -944,6 +964,25 @@ export default function SetupPage() {
               Nursery &amp; primary report cards omit class positions.
             </p>
           )}
+
+          <div className="mt-4 pt-4 border-t border-line">
+            <p className="text-sm">Default roll-call mode</p>
+            <p className="text-xs text-ink-soft mt-0.5 mb-2">
+              How the attendance register opens. Full day marks both the morning and
+              afternoon session in one tap; Split takes two separate roll calls. Teachers
+              can still switch mode on the register for a given day.
+            </p>
+            <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
+              {([["full_day", "Full day (AM+PM)"], ["split", "Split (AM / PM)"]] as const).map(([v, lbl]) => (
+                <button key={v} disabled={busy !== null}
+                        onClick={() => school.attendance_mode !== v && setAttendanceMode(v)}
+                        className={`rounded px-3 py-1.5 font-medium transition-colors disabled:opacity-60 ${
+                          school.attendance_mode === v ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
       )}
 

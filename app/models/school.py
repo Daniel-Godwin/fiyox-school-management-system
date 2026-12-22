@@ -111,6 +111,10 @@ class School(Base, UUIDMixin, TimestampMixin):
     # On by default (unchanged behaviour); a school can switch it off so young
     # pupils' report cards carry grades and remarks without ranking.
     rank_nursery_primary: Mapped[bool] = mapped_column(Boolean, default=True)
+    # default roll-call mode for the attendance register: "full_day" (one call
+    # sets both AM+PM sessions) or "split" (separate morning/afternoon calls).
+    attendance_mode: Mapped[str] = mapped_column(
+        String(10), default="full_day", server_default="full_day")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
