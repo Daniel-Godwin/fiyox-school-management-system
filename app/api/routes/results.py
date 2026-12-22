@@ -465,6 +465,52 @@ async def return_results(
     return {"returned": returned, "note": "Returned to the form teacher for revision."}
 
 
+@router.post("/results/reopen", tags=["results"])
+async def reopen_results(
+    payload: TermResultUpdate, request: Request, db: DbDep,
+    user: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN, Role.PRINCIPAL))],
+    arm_id: str = Query(...), term_id: str = Query(...),
+):
+    """Admin/principal reopens already-approved or published results for revision.
+
+    Approved and published results are otherwise locked against score changes, so
+    a parent-visible result can never shift under them. This is the single,
+    audited exception: a reason is required, the results return to an editable
+    state (so the teacher can correct scores), and they are unpublished from
+    parents until they are re-approved and re-published.
+    """
+    school_id = tenant_scope(user)
+    ip = request.client.host if request.client else None
+    reason = (payload.form_teacher_comment or "").strip()[:300]
+    if not reason:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please give a reason for reopening these results.")
+    results = await _arm_term_results(db, school_id, arm_id, term_id)
+    reopened = 0
+    for tr in results:
+        if tr.approval_status == "approved" or tr.is_published:
+            tr.approval_status = "rejected"   # editable again; teacher resubmits
+            tr.is_published = False           # pull from parents until re-approved
+            tr.approval_note = f"Reopened for revision: {reason}"
+            tr.updated_by = user.id
+            reopened += 1
+    if not reopened:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=("Nothing to reopen — no approved or published results for this "
+                    "class and term."))
+    await record_audit(db, school_id=school_id, user_id=user.id, action="update",
+                       table_name="term_results", record_id=arm_id,
+                       changes={"reopened_for_revision": {"old": None, "new": reason}},
+                       ip_address=ip)
+    await db.commit()
+    return {"reopened": reopened,
+            "note": ("Reopened for revision. The teacher can now correct scores; "
+                     "these results are hidden from parents until they are "
+                     "re-approved and re-published.")}
+
+
 # ---------- Bulk publish (school admin) — only approved results ----------
 @router.post("/results/publish", tags=["results"])
 async def publish_results(
