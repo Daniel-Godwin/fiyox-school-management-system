@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from io import BytesIO
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
 from app.models.school import User, Role
 from app.models.student import Student, Guardian
@@ -22,7 +23,7 @@ from app.services.annual_pdf import build_annual_pdf
 from app.services.broadsheet import build_term_broadsheet
 from app.services.broadsheet_pdf import build_broadsheet_pdf
 from app.services.parent_notify import notify_result_published
-from app.models.academics import Term
+from app.models.academics import Term, Subject, ClassArm
 from app.services.audit import record_audit
 from app.services.teaching import assert_may_touch_scores
 
@@ -157,6 +158,36 @@ async def enter_scores(
                                   payload.subject_id, payload.arm_id)
     ip = request.client.host if request.client else None
 
+    # STALE-CLIENT GUARD. The entry grid is served from an offline cache, so it
+    # can carry IDs that no longer exist — most often component_ids from before
+    # the school's assessment components were (re)created during setup. In
+    # Postgres a stale id raises a foreign-key error on insert (surfacing as an
+    # opaque 500), while SELECTs never touch it, so the grid still loads. Fail
+    # fast with an actionable message, and only write rows whose ids are real.
+    subject = await db.get(Subject, payload.subject_id)
+    arm = await db.get(ClassArm, payload.arm_id)
+    term = await db.get(Term, payload.term_id)
+    if (not subject or subject.school_id != school_id
+            or not arm or arm.school_id != school_id
+            or not term or term.school_id != school_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=("This class, subject or term is out of date on your device. "
+                    "Please reload the page and try again."))
+    valid_components = set((await db.execute(select(AssessmentComponent.id).where(
+        AssessmentComponent.school_id == school_id,
+        AssessmentComponent.deleted_at.is_(None)))).scalars().all())
+    valid_students = set((await db.execute(select(Student.id).where(
+        Student.school_id == school_id,
+        Student.deleted_at.is_(None)))).scalars().all())
+    sent_components = {cid for row in payload.rows for cid in row.scores}
+    if sent_components and not (sent_components & valid_components):
+        # every column the grid sent is unknown here → the grid itself is stale
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=("Your score sheet is out of date on this device. "
+                    "Please reload the page and try again."))
+
     # POST-APPROVAL LOCK: when the school runs the approval gate, a teacher may
     # not change a mark once that student's result for this term is approved or
     # already published. The admin can still correct (e.g. return then fix).
@@ -170,12 +201,18 @@ async def enter_scores(
                 TermResult.term_id == payload.term_id))).scalars().all()
                 if tr.approval_status == "approved" or tr.is_published}
 
-    written = locked_skipped = 0
+    written = locked_skipped = stale_skipped = 0
     for row in payload.rows:
         if row.student_id in locked:
             locked_skipped += 1
             continue
+        if row.student_id not in valid_students:
+            stale_skipped += 1
+            continue
         for component_id, score in row.scores.items():
+            if component_id not in valid_components:
+                stale_skipped += 1
+                continue
             existing = (await db.execute(select(ScoreEntry).where(
                 ScoreEntry.school_id == school_id,
                 ScoreEntry.student_id == row.student_id,
@@ -209,12 +246,23 @@ async def enter_scores(
                     table_name="score_entries", record_id=entry.id,
                     changes={"score": {"old": None, "new": score}}, ip_address=ip)
             written += 1
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # last-resort safety net: a referenced row vanished between validation and
+        # commit (or some other stale reference). Never surface this as a 500.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=("Couldn't save — some of the selected data is out of date on "
+                    "your device. Please reload the page and try again."))
     out = {"scores_written": written}
     if locked_skipped:
         out["locked_skipped"] = locked_skipped
         out["note"] = ("Some results are already approved and were not changed. "
                        "Ask the admin to return them for revision first.")
+    if stale_skipped:
+        out["stale_skipped"] = stale_skipped
     return out
 
 
