@@ -8,6 +8,12 @@ import Reveal from "@/components/Reveal";
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "";
 const CONTACT_PHONE = process.env.NEXT_PUBLIC_CONTACT_PHONE ?? "";
 
+// photos the school supplied, used for the gallery carousel
+const GALLERY = [
+  "/Photo5.jpeg", "/Photo7.jpeg", "/Photo8.jpeg", "/Photo2.jpeg",
+  "/Photo11.jpeg", "/Photo10.jpeg", "/Photo6.jpeg", "/Photo4.jpeg",
+];
+
 const FEATURES: { title: string; body: string; icon: React.ReactNode }[] = [
   {
     title: "Results & report cards",
@@ -71,10 +77,10 @@ export default function Landing() {
           <img src="/fiyox-logo-white.png" alt="Fiyox"
                style={{ height: "clamp(40px, 5vw, 56px)", width: "auto" }} />
           <nav className="flex items-center gap-5 text-sm">
-            <a href="#features" className="hidden sm:inline text-white/75 hover:text-white transition-colors">What it does</a>
-            <a href="#demo" className="hidden sm:inline text-white/75 hover:text-white transition-colors">Request a demo</a>
+            <a href="#features" className="hidden sm:inline text-white/75 hover:text-white transition-colors duration-150 ease-out">What it does</a>
+            <a href="#demo" className="hidden sm:inline text-white/75 hover:text-white transition-colors duration-150 ease-out">Request a demo</a>
             <Link href={signedIn ? "/dashboard" : "/login"}
-                  className="rounded-md border border-brass/70 text-brass px-3.5 py-1.5 font-medium hover:bg-brass hover:text-ink transition-colors">
+                  className="rounded-md border border-brass/70 text-brass px-3.5 py-1.5 font-medium hover:bg-brass hover:text-ink active:scale-95 transition-all duration-200 ease-out">
               {signedIn ? "Go to dashboard" : "Sign in"}
             </Link>
           </nav>
@@ -82,7 +88,14 @@ export default function Landing() {
       </header>
 
       {/* hero */}
-      <section className="relative bg-ink text-white overflow-hidden">
+      <section className="relative text-white overflow-hidden">
+        {/* background photo + navy overlay */}
+        <div aria-hidden className="absolute inset-0">
+          <img src="/Photo3.jpeg" alt="" className="h-full w-full object-cover object-center" />
+          {/* navy tint + left-weighted darkening so the copy stays crisp */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0F2137]/97 via-[#0F2137]/88 to-[#132A46]/70" />
+          <div className="absolute inset-0 bg-[#0F2137]/35" />
+        </div>
         {/* drifting brand glows */}
         <div aria-hidden className="pointer-events-none absolute inset-0">
           <div className="fiyox-float absolute -top-24 -left-20 h-80 w-80 rounded-full bg-brass/20 blur-3xl" />
@@ -91,23 +104,23 @@ export default function Landing() {
         <div className="relative mx-auto max-w-6xl grid lg:grid-cols-[1.05fr_0.95fr] gap-10 px-5 pt-14 pb-16 lg:pt-20 lg:pb-24 items-center">
           <div>
             <span className="fiyox-in fiyox-in-1 inline-block rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs tracking-wide text-brass">
-              School management for Nigerian secondary schools
+              School management for Nigerian schools
             </span>
             <h1 className="fiyox-in fiyox-in-2 mt-5 text-4xl sm:text-5xl font-extrabold leading-[1.08] tracking-tight">
               The whole school, in one place your staff can actually run.
             </h1>
             <p className="fiyox-in fiyox-in-3 mt-5 text-base sm:text-lg text-white/80 max-w-xl leading-relaxed">
               Fiyox keeps results, fees, attendance and parent communication together —
-              built for the way Nigerian secondary schools really work, from continuous
+              built for the way Nigerian schools really work, from continuous
               assessment to WAEC-style grades and term report cards.
             </p>
             <div className="fiyox-in fiyox-in-4 mt-8 flex flex-wrap gap-3">
               <a href="#demo"
-                 className="rounded-md bg-brass text-ink px-5 py-3 text-sm font-semibold shadow-lg shadow-brass/20 hover:brightness-105 hover:-translate-y-0.5 transition-all">
+                 className="rounded-md bg-brass text-ink px-5 py-3 text-sm font-semibold shadow-lg shadow-brass/20 hover:brightness-105 hover:-translate-y-0.5 active:scale-95 transition-all duration-200 ease-out">
                 Request a demo
               </a>
               <Link href="/login"
-                    className="rounded-md border border-white/25 px-5 py-3 text-sm font-semibold text-white hover:bg-white/10 transition-colors">
+                    className="rounded-md border border-white/25 px-5 py-3 text-sm font-semibold text-white hover:bg-white/10 hover:border-white/50 active:scale-95 transition-all duration-200 ease-out">
                 Sign in
               </Link>
             </div>
@@ -120,7 +133,7 @@ export default function Landing() {
           <div className="fiyox-in fiyox-in-4 relative">
             <div className="absolute -inset-3 rounded-2xl bg-brass/10 blur-xl" aria-hidden />
             <div className="relative rounded-xl bg-white text-ink shadow-2xl ring-1 ring-black/5 overflow-hidden
-                            transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_30px_60px_-15px_rgba(0,0,0,0.4)]">
+                            transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_30px_60px_-15px_rgba(0,0,0,0.4)]">
               <div className="bg-ink text-white px-5 py-3 flex items-center gap-3">
                 <span className="grid h-9 w-9 place-items-center rounded-full bg-brass text-ink font-bold">GS</span>
                 <div className="leading-tight">
@@ -170,18 +183,34 @@ export default function Landing() {
 
       {/* features */}
       <section id="features" className="mx-auto max-w-6xl px-5 py-16 lg:py-20">
-        <Reveal>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
-            Everything a term asks of your office, handled in one system.
-          </h2>
-        </Reveal>
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <Reveal>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
+              Everything a term asks of your office, handled in one system.
+            </h2>
+          </Reveal>
+          <Reveal delay={100}>
+            {/* Results accent — a teacher recording scores */}
+            <div className="shrink-0 w-full lg:w-72 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
+                            transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
+              <img src="/Photo1.jpeg" alt="A teacher recording scores by hand"
+                   className="w-full h-40 lg:h-36 object-cover object-center" />
+            </div>
+          </Reveal>
+        </div>
         <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {FEATURES.map((f, i) => (
             <Reveal key={f.title} delay={(i % 3) * 80}>
               <div className="group h-full rounded-xl border border-line bg-card p-5
-                              transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:border-brass/40">
+                              transition-all duration-200 ease-out
+                              hover:-translate-y-1.5 hover:shadow-xl hover:shadow-ink/5 hover:border-brass/50
+                              active:scale-[0.98] active:shadow-md">
                 <span className="grid h-11 w-11 place-items-center rounded-lg bg-brass/10 text-brass
-                                 transition-colors group-hover:bg-brass group-hover:text-ink">
+                                 ring-1 ring-transparent
+                                 transition-all duration-200 ease-out
+                                 group-hover:bg-brass group-hover:text-ink group-hover:scale-110
+                                 group-hover:ring-brass/40 group-hover:shadow-lg group-hover:shadow-brass/30
+                                 group-active:scale-95">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
                        strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
                     {f.icon}
@@ -195,13 +224,39 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* gallery carousel */}
+      <section className="bg-paper">
+        <div className="mx-auto max-w-6xl px-5 pb-16 lg:pb-20">
+          <Reveal>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
+              One system, every kind of Nigerian school.
+            </h2>
+            <p className="mt-3 text-ink-soft max-w-xl leading-relaxed">
+              Nursery, primary and secondary — Fiyox fits the classrooms you already have.
+            </p>
+          </Reveal>
+          <Reveal delay={100}>
+            <div className="mt-8"><Carousel images={GALLERY} /></div>
+          </Reveal>
+        </div>
+      </section>
+
       {/* trust band */}
-      <section className="bg-ink text-white">
-        <div className="mx-auto max-w-6xl px-5 py-14 grid sm:grid-cols-3 gap-8">
+      <section className="relative bg-ink text-white overflow-hidden">
+        <div aria-hidden className="absolute inset-0">
+          <img src="/Photo8.jpeg" alt="" className="h-full w-full object-cover object-center opacity-[0.14]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-ink via-ink/95 to-ink" />
+        </div>
+        <div className="relative mx-auto max-w-6xl px-5 py-14 grid sm:grid-cols-3 gap-8">
           {TRUST.map((t, i) => (
             <Reveal key={t.title} delay={i * 90}>
-              <div>
-                <span className="grid h-11 w-11 place-items-center rounded-lg bg-brass/15 text-brass">
+              <div className="group">
+                <span className="grid h-11 w-11 place-items-center rounded-lg bg-brass/15 text-brass
+                                 ring-1 ring-transparent
+                                 transition-all duration-200 ease-out
+                                 group-hover:bg-brass group-hover:text-ink group-hover:scale-110
+                                 group-hover:ring-brass/40 group-hover:shadow-lg group-hover:shadow-brass/30
+                                 group-active:scale-95">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
                        strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
                     {t.icon}
@@ -231,6 +286,10 @@ export default function Landing() {
                 {CONTACT_EMAIL && <p>Email: <span className="text-ink font-medium">{CONTACT_EMAIL}</span></p>}
               </div>
             )}
+            <div className="mt-8 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm max-w-sm
+                            transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
+              <img src="/Photo9.jpeg" alt="Students learning with Fiyox" className="w-full h-56 object-cover object-center" />
+            </div>
           </div>
         </Reveal>
         <Reveal delay={120}><DemoForm /></Reveal>
@@ -240,10 +299,54 @@ export default function Landing() {
       <footer className="bg-ink text-white/70">
         <div className="mx-auto max-w-6xl px-5 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
           <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 34, width: "auto" }} />
-          <span>School management for Nigerian secondary schools.</span>
-          <Link href="/login" className="text-brass hover:underline">Sign in</Link>
+          <span>School management for Nigerian schools.</span>
+          <Link href="/login" className="text-brass hover:underline transition-colors duration-150 ease-out">Sign in</Link>
         </div>
       </footer>
+    </div>
+  );
+}
+
+function Carousel({ images }: { images: string[] }) {
+  const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const go = (n: number) => setI((p) => (p + n + images.length) % images.length);
+
+  useEffect(() => {
+    if (paused) return;
+    const t = setInterval(() => setI((p) => (p + 1) % images.length), 4500);
+    return () => clearInterval(t);
+  }, [paused, images.length]);
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl ring-1 ring-ink/10 shadow-lg bg-ink"
+         onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div className="flex transition-transform duration-500 ease-out"
+           style={{ transform: `translateX(-${i * 100}%)` }}>
+        {images.map((src, idx) => (
+          <div key={src} className="aspect-[16/9]" style={{ flex: "0 0 100%" }}>
+            <img src={src} alt="" loading={idx === 0 ? "eager" : "lazy"}
+                 className="h-full w-full object-cover object-center" />
+          </div>
+        ))}
+      </div>
+
+      <button aria-label="Previous slide" onClick={() => go(-1)}
+              className="absolute left-3 top-1/2 -translate-y-1/2 grid h-10 w-10 place-items-center rounded-full
+                         bg-ink/55 text-white text-xl backdrop-blur hover:bg-ink active:scale-90
+                         transition-all duration-200 ease-out">‹</button>
+      <button aria-label="Next slide" onClick={() => go(1)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 grid h-10 w-10 place-items-center rounded-full
+                         bg-ink/55 text-white text-xl backdrop-blur hover:bg-ink active:scale-90
+                         transition-all duration-200 ease-out">›</button>
+
+      <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-2">
+        {images.map((_, idx) => (
+          <button key={idx} aria-label={`Go to slide ${idx + 1}`} onClick={() => setI(idx)}
+                  className={`h-2 rounded-full transition-all duration-200 ease-out ${
+                    idx === i ? "w-6 bg-brass" : "w-2 bg-white/60 hover:bg-white"}`} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -295,12 +398,15 @@ function DemoForm() {
       <label className="block">
         <span className="block text-xs font-medium text-ink-soft mb-1">Anything you&apos;d like us to know (optional)</span>
         <textarea value={form.message} onChange={set("message")} rows={3}
-                  className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm focus:border-ledger outline-none"
+                  className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm outline-none
+                             focus:border-ledger focus:ring-2 focus:ring-ledger/20 transition-all duration-150 ease-out"
                   placeholder="Number of students, when your term starts, questions…" />
       </label>
       {error && <p className="text-sm text-sanction">{error}</p>}
       <button type="submit" disabled={busy}
-              className="w-full rounded-md bg-ledger text-white px-4 py-3 text-sm font-semibold hover:brightness-110 disabled:opacity-50 transition-all">
+              className="w-full rounded-md bg-ledger text-white px-4 py-3 text-sm font-semibold
+                         hover:brightness-110 hover:-translate-y-0.5 active:scale-[0.98] disabled:opacity-50
+                         transition-all duration-200 ease-out">
         {busy ? "Sending…" : "Request a demo"}
       </button>
       <p className="text-xs text-ink-soft text-center">We use your details only to contact you about Fiyox.</p>
@@ -317,7 +423,8 @@ function Field({ label, value, onChange, placeholder, type = "text" }: {
       <span className="block text-xs font-medium text-ink-soft mb-1">{label}</span>
       <input type={type} value={value} onChange={onChange} placeholder={placeholder}
              autoCapitalize={type === "email" ? "none" : undefined}
-             className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm focus:border-ledger outline-none" />
+             className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm outline-none
+                        focus:border-ledger focus:ring-2 focus:ring-ledger/20 transition-all duration-150 ease-out" />
     </label>
   );
 }
