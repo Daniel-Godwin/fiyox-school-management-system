@@ -11,6 +11,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 from datetime import date
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -112,6 +113,17 @@ async def ctx():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    # Enforce foreign keys like Postgres (production) does. SQLite leaves FK
+    # checks off by default, which hides stale/invalid-reference bugs that only
+    # blow up in production — e.g. saving a score against a component_id the
+    # client cached before the component was recreated.
+    @event.listens_for(engine.sync_engine, "connect")
+    def _enable_sqlite_fks(dbapi_conn, _record):  # noqa: ANN001
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
     TestSession = async_sessionmaker(engine, expire_on_commit=False)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
