@@ -5,7 +5,7 @@ from app.models.academics import (
     ClassCategory, TermName,
 )
 from app.models.student import (
-    Student, Enrollment, Guardian, TeachingAssignment, Gender,
+    Student, Enrollment, Guardian, TeachingAssignment, AssignmentKind, Gender,
 )
 from app.models.results import (
     AssessmentComponent, ScoreEntry, SubjectResult, TermResult,
@@ -42,7 +42,7 @@ __all__ = [
     "Base", "School", "User", "Role", "DEFAULT_GRADING",
     "AcademicSession", "Term", "SchoolClass", "ClassArm", "Subject",
     "ClassCategory", "TermName",
-    "Student", "Enrollment", "Guardian", "TeachingAssignment", "Gender",
+    "Student", "Enrollment", "Guardian", "TeachingAssignment", "AssignmentKind", "Gender",
     "AssessmentComponent", "ScoreEntry", "SubjectResult", "TermResult",
     "AuditLog",
     "FeeCategory", "FeeStructure", "Invoice", "Payment",

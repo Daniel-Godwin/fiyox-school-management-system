@@ -15,24 +15,59 @@ This is deliberately *deny by default*: a teacher with no assignments can do
 nothing until the admin assigns them, rather than quietly having access to
 everything (which was the old behaviour).
 """
+from datetime import date
+
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import Select
 
 from app.models.school import Role, User
-from app.models.student import TeachingAssignment
-from app.models.academics import ClassArm
+from app.models.student import TeachingAssignment, AssignmentKind
+from app.models.academics import ClassArm, AcademicSession
+
+
+async def current_session_id(db: AsyncSession, school_id: str) -> str | None:
+    """The school's current academic session, or None if none is marked."""
+    return (await db.execute(select(AcademicSession.id).where(
+        AcademicSession.school_id == school_id,
+        AcademicSession.is_current.is_(True),
+        AcademicSession.deleted_at.is_(None)).order_by(
+            AcademicSession.created_at.desc()))).scalars().first()
+
+
+def _active(stmt: "Select", cur_session: str | None) -> "Select":
+    """Narrow a TeachingAssignment select to rows that grant access *now*:
+    not soft-deleted, in the current session (legacy rows with no session still
+    count, so nothing breaks before sessions are backfilled), and within any
+    effective-date window.
+
+    When the school has no current session (``cur_session`` is None) the session
+    predicate is skipped — we never lock a school out for not having set one.
+    """
+    today = date.today()
+    stmt = stmt.where(TeachingAssignment.deleted_at.is_(None))
+    if cur_session is not None:
+        stmt = stmt.where(or_(TeachingAssignment.session_id.is_(None),
+                              TeachingAssignment.session_id == cur_session))
+    stmt = stmt.where(
+        or_(TeachingAssignment.starts_on.is_(None),
+            TeachingAssignment.starts_on <= today),
+        or_(TeachingAssignment.ends_on.is_(None),
+            TeachingAssignment.ends_on >= today))
+    return stmt
 
 
 async def teaches(db: AsyncSession, school_id: str, teacher_id: str,
                   subject_id: str, arm_id: str) -> bool:
-    row = (await db.execute(select(TeachingAssignment).where(
+    cur = await current_session_id(db, school_id)
+    stmt = _active(select(TeachingAssignment.id).where(
         TeachingAssignment.school_id == school_id,
         TeachingAssignment.teacher_id == teacher_id,
         TeachingAssignment.subject_id == subject_id,
         TeachingAssignment.arm_id == arm_id,
-        TeachingAssignment.deleted_at.is_(None)))).scalars().first()
-    return row is not None
+        TeachingAssignment.kind == AssignmentKind.SUBJECT_TEACHER.value), cur)
+    return (await db.execute(stmt)).scalars().first() is not None
 
 
 async def assert_may_touch_scores(db: AsyncSession, user: User, school_id: str,
@@ -57,10 +92,12 @@ async def assert_may_touch_scores(db: AsyncSession, user: User, school_id: str,
 
 async def assignments_for(db: AsyncSession, school_id: str,
                           teacher_id: str) -> list[TeachingAssignment]:
-    return list((await db.execute(select(TeachingAssignment).where(
+    """All currently-active assignments (subject + form-master) for a teacher."""
+    cur = await current_session_id(db, school_id)
+    stmt = _active(select(TeachingAssignment).where(
         TeachingAssignment.school_id == school_id,
-        TeachingAssignment.teacher_id == teacher_id,
-        TeachingAssignment.deleted_at.is_(None)))).scalars().all())
+        TeachingAssignment.teacher_id == teacher_id), cur)
+    return list((await db.execute(stmt)).scalars().all())
 
 
 # --------------------------------------------------------------------------
@@ -70,17 +107,29 @@ async def assignments_for(db: AsyncSession, school_id: str,
 # --------------------------------------------------------------------------
 async def teaches_arm(db: AsyncSession, school_id: str, teacher_id: str,
                       arm_id: str) -> bool:
-    """True if the teacher teaches ANY subject in this arm."""
-    row = (await db.execute(select(TeachingAssignment.id).where(
+    """True if the teacher teaches ANY subject in this arm (active, this session)."""
+    cur = await current_session_id(db, school_id)
+    stmt = _active(select(TeachingAssignment.id).where(
         TeachingAssignment.school_id == school_id,
         TeachingAssignment.teacher_id == teacher_id,
         TeachingAssignment.arm_id == arm_id,
-        TeachingAssignment.deleted_at.is_(None)))).scalars().first()
-    return row is not None
+        TeachingAssignment.kind == AssignmentKind.SUBJECT_TEACHER.value), cur)
+    return (await db.execute(stmt)).scalars().first() is not None
 
 
 async def is_form_master(db: AsyncSession, school_id: str, teacher_id: str,
                          arm_id: str) -> bool:
+    """Form master of an arm, by either source of truth: an active
+    ``kind=form_master`` assignment row (the model), or the legacy
+    ``class_arms.form_teacher_id`` pointer (kept in sync, back-compat)."""
+    cur = await current_session_id(db, school_id)
+    stmt = _active(select(TeachingAssignment.id).where(
+        TeachingAssignment.school_id == school_id,
+        TeachingAssignment.teacher_id == teacher_id,
+        TeachingAssignment.arm_id == arm_id,
+        TeachingAssignment.kind == AssignmentKind.FORM_MASTER.value), cur)
+    if (await db.execute(stmt)).scalars().first() is not None:
+        return True
     arm = await db.get(ClassArm, arm_id)
     return bool(arm and arm.school_id == school_id
                 and arm.form_teacher_id == teacher_id)
@@ -115,13 +164,14 @@ async def assert_may_mark_attendance(db: AsyncSession, user: User,
 # --------------------------------------------------------------------------
 async def teaches_subject(db: AsyncSession, school_id: str, teacher_id: str,
                           subject_id: str) -> bool:
-    """True if the teacher teaches this subject in ANY arm."""
-    row = (await db.execute(select(TeachingAssignment.id).where(
+    """True if the teacher teaches this subject in ANY arm (active, this session)."""
+    cur = await current_session_id(db, school_id)
+    stmt = _active(select(TeachingAssignment.id).where(
         TeachingAssignment.school_id == school_id,
         TeachingAssignment.teacher_id == teacher_id,
         TeachingAssignment.subject_id == subject_id,
-        TeachingAssignment.deleted_at.is_(None)))).scalars().first()
-    return row is not None
+        TeachingAssignment.kind == AssignmentKind.SUBJECT_TEACHER.value), cur)
+    return (await db.execute(stmt)).scalars().first() is not None
 
 
 async def assert_teaches_subject(db: AsyncSession, user: User, school_id: str,

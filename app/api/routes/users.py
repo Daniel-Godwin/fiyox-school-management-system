@@ -455,11 +455,16 @@ async def assign_teacher(
     if not arm or arm.school_id != school_id:
         raise HTTPException(status_code=404, detail="Class not found")
 
-    # everyone who currently owns this (subject, arm) score sheet
+    from app.models.student import AssignmentKind
+    from app.services.teaching import current_session_id
+    session_id = await current_session_id(db, school_id)
+
+    # everyone who currently owns this (subject, arm) score sheet in this session
     holders = (await db.execute(select(TeachingAssignment).where(
         TeachingAssignment.school_id == school_id,
         TeachingAssignment.subject_id == payload.subject_id,
         TeachingAssignment.arm_id == payload.arm_id,
+        TeachingAssignment.kind == AssignmentKind.SUBJECT_TEACHER.value,
         TeachingAssignment.deleted_at.is_(None)))).scalars().all()
 
     if any(h.teacher_id == payload.teacher_id for h in holders):
@@ -481,7 +486,8 @@ async def assign_teacher(
 
     ta = TeachingAssignment(school_id=school_id, teacher_id=payload.teacher_id,
                             subject_id=payload.subject_id, arm_id=payload.arm_id,
-                            created_by=admin.id)
+                            kind=AssignmentKind.SUBJECT_TEACHER.value,
+                            session_id=session_id, created_by=admin.id)
     db.add(ta)
     await db.flush()
     await record_audit(db, school_id=school_id, user_id=admin.id, action="create",
