@@ -27,6 +27,13 @@ async def lifespan(app: FastAPI):
             "Many hosts block outbound SMTP, which delays or drops verification "
             "and sign-in codes. Set RESEND_API_KEY to send over HTTPS instead.",
             settings.SMTP_HOST)
+    # Auth-integrity guard: the JWT signing key must never be the built-in
+    # default in production, or anyone could forge a token for any user/school.
+    if settings.ENV == "prod" and settings.SECRET_KEY == "change-me-in-prod":
+        logger.error(
+            "SECRET_KEY is still the built-in default in production. Set a strong, "
+            "secret SECRET_KEY immediately and rotate it — tokens are forgeable "
+            "until you do.")
     yield
 
 

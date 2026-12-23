@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
 from app.models.school import User, Role
-from app.models.student import Student, Guardian
+from app.models.student import Student, Guardian, TeachingAssignment
 from app.models.results import (
     AssessmentComponent, ScoreEntry, TermResult, CommentBankEntry,
 )
@@ -612,8 +612,25 @@ async def update_term_result(
 
 # ---------- View a report card (scoped by who's asking) ----------
 async def _can_view(db, user: User, student: Student) -> bool:
-    if user.role in (Role.SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.PRINCIPAL, Role.TEACHER, Role.BURSAR):
+    # admin/principal: full oversight within the tenant
+    if user.role in (Role.SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.PRINCIPAL):
         return True
+    # teacher: only for a student in a class they teach (any subject) or are the
+    # form master of — not every student in the school
+    if user.role == Role.TEACHER:
+        arm_id = student.current_arm_id
+        if not arm_id:
+            return False
+        teaches_arm = (await db.execute(select(TeachingAssignment).where(
+            TeachingAssignment.school_id == student.school_id,
+            TeachingAssignment.teacher_id == user.id,
+            TeachingAssignment.arm_id == arm_id,
+            TeachingAssignment.deleted_at.is_(None)))).scalars().first()
+        if teaches_arm:
+            return True
+        arm = await db.get(ClassArm, arm_id)
+        return bool(arm and arm.form_teacher_id == user.id)
+    # bursar has no academic-report access
     if user.role == Role.STUDENT:
         return student.user_id == user.id
     if user.role == Role.PARENT:

@@ -33,7 +33,11 @@ async def create_student(
 
 
 @router.get("", response_model=list[StudentOut])
-async def list_students(db: DbDep, user: CurrentUser):
+async def list_students(db: DbDep, user: Annotated[User, Depends(require_roles(
+        Role.SCHOOL_ADMIN, Role.PRINCIPAL, Role.TEACHER, Role.BURSAR))]):
+    # staff only: students and parents must not be able to enumerate the whole
+    # roster. (Per-teacher class scoping follows in phase 2 with the central
+    # authorize() helper, which is form-master aware.)
     school_id = tenant_scope(user)
     # tenant isolation + soft-delete: only this school's non-deleted students
     result = await db.execute(select(Student).where(

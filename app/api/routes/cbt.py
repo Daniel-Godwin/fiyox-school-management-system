@@ -297,7 +297,7 @@ async def delete_exam(exam_id: str, db: DbDep, user: Annotated[User, AuthorRoles
 
 # ---------- questions ----------
 @router.post("/exams/{exam_id}/questions", response_model=QuestionOut, status_code=201)
-async def add_question(exam_id: str, payload: QuestionIn, db: DbDep,
+async def add_question(exam_id: str, payload: QuestionIn, request: Request, db: DbDep,
                        user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
@@ -317,13 +317,22 @@ async def add_question(exam_id: str, payload: QuestionIn, db: DbDep,
                     type=payload.type, text=payload.text, options=payload.options,
                     correct=payload.correct, marks=payload.marks, sequence=seq)
     db.add(q)
+    await db.flush()
+    await record_audit(
+        db, school_id=school_id, user_id=user.id, action="create",
+        table_name="cbt_questions", record_id=q.id,
+        changes={"text": {"old": None, "new": q.text},
+                 "correct": {"old": None, "new": q.correct},
+                 "marks": {"old": None, "new": q.marks}},
+        ip_address=request.client.host if request.client else None)
     await db.commit()
     await db.refresh(q)
     return q
 
 
 @router.patch("/exams/{exam_id}/questions/{qid}", response_model=QuestionOut)
-async def update_question(exam_id: str, qid: str, payload: QuestionIn, db: DbDep,
+async def update_question(exam_id: str, qid: str, payload: QuestionIn,
+                          request: Request, db: DbDep,
                           user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
@@ -334,18 +343,27 @@ async def update_question(exam_id: str, qid: str, payload: QuestionIn, db: DbDep
     if q is None or q.exam_id != exam_id or q.school_id != school_id or q.deleted_at:
         raise HTTPException(404, "Question not found")
     _validate_question(payload)
+    before = {"text": q.text, "correct": q.correct, "marks": q.marks}
     q.type, q.text, q.options = payload.type, payload.text, payload.options
     q.correct, q.marks = payload.correct, payload.marks
     if payload.sequence:
         q.sequence = payload.sequence
     q.updated_by = user.id
+    # exam-integrity change (incl. the answer key) — keep it on the audit trail
+    await record_audit(
+        db, school_id=school_id, user_id=user.id, action="update",
+        table_name="cbt_questions", record_id=q.id,
+        changes={"text": {"old": before["text"], "new": q.text},
+                 "correct": {"old": before["correct"], "new": q.correct},
+                 "marks": {"old": before["marks"], "new": q.marks}},
+        ip_address=request.client.host if request.client else None)
     await db.commit()
     await db.refresh(q)
     return q
 
 
 @router.delete("/exams/{exam_id}/questions/{qid}", status_code=204)
-async def delete_question(exam_id: str, qid: str, db: DbDep,
+async def delete_question(exam_id: str, qid: str, request: Request, db: DbDep,
                           user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
@@ -356,6 +374,11 @@ async def delete_question(exam_id: str, qid: str, db: DbDep,
     if q is None or q.exam_id != exam_id or q.school_id != school_id or q.deleted_at:
         raise HTTPException(404, "Question not found")
     q.deleted_at = _now()
+    await record_audit(
+        db, school_id=school_id, user_id=user.id, action="delete",
+        table_name="cbt_questions", record_id=q.id,
+        changes={"deleted": {"old": False, "new": True}},
+        ip_address=request.client.host if request.client else None)
     await db.commit()
 
 
