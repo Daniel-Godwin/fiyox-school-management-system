@@ -30,6 +30,8 @@ const NAV: NavItem[] = [
     roles: ["super_admin", "school_admin", "principal"] },
   { href: "/dashboard/users", label: "Users", icon: "users", group: "People",
     roles: ["super_admin", "school_admin"] },
+  { href: "/dashboard/assignments", label: "Assignments", icon: "assignments", group: "People",
+    roles: ["super_admin", "school_admin"] },
 
   { href: "/dashboard/scores", label: "Score entry", icon: "scores", group: "Academics",
     roles: ["super_admin", "school_admin", "teacher"] },
