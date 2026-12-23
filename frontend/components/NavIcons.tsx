@@ -25,6 +25,7 @@ const PATHS: Record<string, React.ReactNode> = {
   delivery: <>{P("M22 2L11 13")}{P("M22 2l-7 20-4-9-9-4z")}</>,
   endterm: <>{P("M22 10L12 5 2 10l10 5 10-5z")}{P("M6 12v5c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-5")}{P("M22 10v6")}</>,
   users: <>{P("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2")}<circle cx="9" cy="7" r="4" /><circle cx="18" cy="8" r="2.5" />{P("M22 19a3.5 3.5 0 0 0-5-3.2")}</>,
+  assignments: <>{P("M9 11l3 3L22 4")}{P("M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11")}</>,
   account: <>{P("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2")}<circle cx="12" cy="7" r="4" /></>,
   wards: <>{P("M9 21v-6a3 3 0 0 1 6 0v6")}<circle cx="12" cy="6" r="3" />{P("M4 21v-4M20 21v-4")}</>,
 };

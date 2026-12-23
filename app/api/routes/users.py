@@ -421,21 +421,36 @@ async def unlink_ward(
 This is what stops the Maths teacher from altering the English teacher's marks:
 score entry is denied unless the teacher holds the matching assignment.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pydantic import BaseModel
-from app.models.academics import ClassArm, SchoolClass, Subject
-from app.models.student import TeachingAssignment
+from app.models.academics import ClassArm, SchoolClass, Subject, AcademicSession
+from app.models.student import TeachingAssignment, AssignmentKind
+from app.services.teaching import current_session_id
 
 
 class AssignmentIn(BaseModel):
     teacher_id: str
-    subject_id: str
+    # "subject_teacher" (needs subject_id) or "form_master" (whole arm, no subject).
+    kind: str = AssignmentKind.SUBJECT_TEACHER.value
+    subject_id: str | None = None
     arm_id: str
+    # Optional effective-date window (ISO yyyy-mm-dd); open-ended when omitted.
+    starts_on: str | None = None
+    ends_on: str | None = None
     # A subject in a class normally has exactly one owner — that is what makes
     # "who entered this mark?" answerable. A second assignment is therefore
     # refused (409) unless the admin deliberately says yes, which covers real
     # cases like co-teaching or a stand-in during leave.
     allow_co_teacher: bool = False
+
+
+def _parse_date(s: str | None) -> date | None:
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Invalid date: {s}")
 
 
 @router.post("/assignments", status_code=status.HTTP_201_CREATED)
@@ -448,16 +463,60 @@ async def assign_teacher(
     teacher = await db.get(User, payload.teacher_id)
     if not teacher or teacher.school_id != school_id or teacher.role != Role.TEACHER:
         raise HTTPException(status_code=404, detail="Teacher not found")
-    subject = await db.get(Subject, payload.subject_id)
-    if not subject or subject.school_id != school_id:
-        raise HTTPException(status_code=404, detail="Subject not found")
     arm = await db.get(ClassArm, payload.arm_id)
     if not arm or arm.school_id != school_id:
         raise HTTPException(status_code=404, detail="Class not found")
 
-    from app.models.student import AssignmentKind
-    from app.services.teaching import current_session_id
+    starts_on = _parse_date(payload.starts_on)
+    ends_on = _parse_date(payload.ends_on)
     session_id = await current_session_id(db, school_id)
+
+    # ---- Form master: pastoral charge of a whole arm (one per arm+session) ----
+    if payload.kind == AssignmentKind.FORM_MASTER.value:
+        existing = (await db.execute(select(TeachingAssignment).where(
+            TeachingAssignment.school_id == school_id,
+            TeachingAssignment.arm_id == payload.arm_id,
+            TeachingAssignment.kind == AssignmentKind.FORM_MASTER.value,
+            TeachingAssignment.session_id == session_id,
+            TeachingAssignment.deleted_at.is_(None)))).scalars().first()
+        if existing:
+            if existing.teacher_id == payload.teacher_id:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This teacher is already the form master of this class.")
+            held = await db.get(User, existing.teacher_id)
+            who = f"{held.first_name} {held.last_name}" if held else "another teacher"
+            raise HTTPException(
+                status_code=409,
+                detail=(f"This class already has a form master ({who}). "
+                        "Remove them first to assign a new one."))
+        ta = TeachingAssignment(
+            school_id=school_id, teacher_id=payload.teacher_id, subject_id=None,
+            arm_id=payload.arm_id, kind=AssignmentKind.FORM_MASTER.value,
+            session_id=session_id, starts_on=starts_on, ends_on=ends_on,
+            created_by=admin.id)
+        db.add(ta)
+        # keep the legacy pointer in sync so older code paths still see the FM
+        arm.form_teacher_id = payload.teacher_id
+        arm.updated_by = admin.id
+        await db.flush()
+        await record_audit(db, school_id=school_id, user_id=admin.id, action="create",
+                           table_name="teaching_assignments", record_id=ta.id,
+                           changes={"kind": {"old": None, "new": "form_master"},
+                                    "teacher": {"old": None, "new": teacher.email},
+                                    "arm": {"old": None, "new": arm.id}},
+                           ip_address=request.client.host if request.client else None)
+        await db.commit()
+        return {"id": ta.id, "teacher_id": ta.teacher_id, "kind": "form_master",
+                "arm_id": ta.arm_id, "co_teachers": 0}
+
+    # ---- Subject teacher ----
+    if not payload.subject_id:
+        raise HTTPException(status_code=422,
+                            detail="A subject is required for a subject-teacher assignment.")
+    subject = await db.get(Subject, payload.subject_id)
+    if not subject or subject.school_id != school_id:
+        raise HTTPException(status_code=404, detail="Subject not found")
 
     # everyone who currently owns this (subject, arm) score sheet in this session
     holders = (await db.execute(select(TeachingAssignment).where(
@@ -487,7 +546,8 @@ async def assign_teacher(
     ta = TeachingAssignment(school_id=school_id, teacher_id=payload.teacher_id,
                             subject_id=payload.subject_id, arm_id=payload.arm_id,
                             kind=AssignmentKind.SUBJECT_TEACHER.value,
-                            session_id=session_id, created_by=admin.id)
+                            session_id=session_id, starts_on=starts_on,
+                            ends_on=ends_on, created_by=admin.id)
     db.add(ta)
     await db.flush()
     await record_audit(db, school_id=school_id, user_id=admin.id, action="create",
@@ -507,8 +567,15 @@ async def list_assignments(
     db: DbDep,
     user: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN, Role.TEACHER))],
     teacher_id: str | None = Query(None),
+    arm_id: str | None = Query(None),
+    session_id: str | None = Query(None),
+    kind: str | None = Query(None),
 ):
-    """Admins see everything; a teacher sees only their own assignments."""
+    """Admins see everything; a teacher sees only their own assignments.
+
+    Optional filters: ``teacher_id``, ``arm_id``, ``session_id`` (pass
+    ``current`` for the school's current session), ``kind``.
+    """
     school_id = tenant_scope(user)
     stmt = select(TeachingAssignment).where(
         TeachingAssignment.school_id == school_id,
@@ -517,6 +584,14 @@ async def list_assignments(
         stmt = stmt.where(TeachingAssignment.teacher_id == user.id)
     elif teacher_id:
         stmt = stmt.where(TeachingAssignment.teacher_id == teacher_id)
+    if arm_id:
+        stmt = stmt.where(TeachingAssignment.arm_id == arm_id)
+    if kind:
+        stmt = stmt.where(TeachingAssignment.kind == kind)
+    if session_id == "current":
+        session_id = await current_session_id(db, school_id)
+    if session_id:
+        stmt = stmt.where(TeachingAssignment.session_id == session_id)
 
     rows = (await db.execute(stmt)).scalars().all()
 
@@ -529,21 +604,31 @@ async def list_assignments(
     teachers = {u.id: f"{u.first_name} {u.last_name}"
                 for u in (await db.execute(select(User).where(
                     User.school_id == school_id))).scalars().all()}
+    sessions = {s.id: s.name for s in (await db.execute(select(AcademicSession).where(
+        AcademicSession.school_id == school_id))).scalars().all()}
 
     out = []
     for ta in rows:
         arm = arms.get(ta.arm_id)
+        is_fm = ta.kind == AssignmentKind.FORM_MASTER.value
         out.append({
             "id": ta.id,
+            "kind": ta.kind,
             "teacher_id": ta.teacher_id,
             "teacher_name": teachers.get(ta.teacher_id, "?"),
             "subject_id": ta.subject_id,
-            "subject_name": subjects.get(ta.subject_id, "?"),
+            "subject_name": ("Form master" if is_fm
+                             else subjects.get(ta.subject_id, "?")),
             "arm_id": ta.arm_id,
             "class_label": (f"{classes.get(arm.class_id, '')} {arm.name}".strip()
                             if arm else "?"),
+            "session_id": ta.session_id,
+            "session_name": sessions.get(ta.session_id) if ta.session_id else None,
+            "starts_on": ta.starts_on.isoformat() if ta.starts_on else None,
+            "ends_on": ta.ends_on.isoformat() if ta.ends_on else None,
         })
-    return sorted(out, key=lambda x: (x["teacher_name"], x["class_label"]))
+    return sorted(out, key=lambda x: (x["teacher_name"], x["class_label"],
+                                      x["subject_name"]))
 
 
 @router.delete("/assignments/{assignment_id}")
@@ -557,10 +642,19 @@ async def unassign_teacher(
         raise HTTPException(status_code=404, detail="Assignment not found")
     ta.deleted_at = datetime.now(timezone.utc)
     ta.updated_by = admin.id
+    is_fm = ta.kind == AssignmentKind.FORM_MASTER.value
+    # removing a form master clears the legacy pointer so the two stay in step
+    if is_fm:
+        arm = await db.get(ClassArm, ta.arm_id)
+        if arm and arm.form_teacher_id == ta.teacher_id:
+            arm.form_teacher_id = None
+            arm.updated_by = admin.id
     await record_audit(db, school_id=school_id, user_id=admin.id, action="delete",
                        table_name="teaching_assignments", record_id=ta.id,
                        changes={"teacher_id": {"old": ta.teacher_id, "new": None}},
                        ip_address=request.client.host if request.client else None)
     await db.commit()
     return {"removed": True,
-            "note": "This teacher can no longer enter scores for that subject and class."}
+            "note": ("This teacher is no longer the form master of that class."
+                     if is_fm else
+                     "This teacher can no longer enter scores for that subject and class.")}
