@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
+from app.services.teaching import assert_may_mark_attendance, may_access_arm
 from app.models.school import User, Role
 from app.models.student import Student, Guardian
 from app.models.attendance import (
@@ -56,6 +57,9 @@ async def mark_attendance(
     user: Annotated[User, Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN))],
 ):
     school_id = tenant_scope(user)
+    # per-class authorisation: only the form master or a subject teacher of this
+    # arm (or an admin) may take its register
+    await assert_may_mark_attendance(db, user, school_id, payload.arm_id)
     ip = request.client.host if request.client else None
     created = updated = unchanged = 0
 
@@ -106,6 +110,7 @@ async def daily_register(
     date: date_type = Query(...),
 ):
     school_id = tenant_scope(user)
+    await assert_may_mark_attendance(db, user, school_id, arm_id)
     rows = (await db.execute(select(Attendance).where(
         Attendance.school_id == school_id,
         Attendance.arm_id == arm_id,
@@ -133,7 +138,8 @@ async def student_summary(
     if not student or student.school_id != school_id:
         raise HTTPException(status_code=404, detail="Student not found")
 
-    # access: staff always; parent only for their own ward; student only for self
+    # access: admin/principal always; a teacher only for a class they teach or
+    # form-master; parent only for their ward; student only for self
     if user.role == Role.PARENT:
         link = (await db.execute(select(Guardian).where(
             Guardian.parent_user_id == user.id,
@@ -142,6 +148,11 @@ async def student_summary(
             raise HTTPException(status_code=403, detail="Not your ward")
     elif user.role == Role.STUDENT and student.user_id != user.id:
         raise HTTPException(status_code=403, detail="Not allowed")
+    elif user.role == Role.TEACHER:
+        if not student.current_arm_id or not await may_access_arm(
+                db, user, school_id, student.current_arm_id):
+            raise HTTPException(status_code=403,
+                                detail="Not a student in a class you teach")
 
     stmt = select(Attendance).where(Attendance.school_id == school_id,
                                     Attendance.student_id == student_id)

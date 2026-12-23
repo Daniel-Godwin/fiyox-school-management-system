@@ -40,7 +40,7 @@ from app.services.cbt_import import parse_document
 from app.services.cbt import (
     grade, student_view, bank_can_fill, difficulty_counts, select_balanced,
 )
-from app.services.teaching import teaches
+from app.services.teaching import teaches, assert_teaches_subject
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/api/cbt", tags=["cbt"])
@@ -506,6 +506,7 @@ async def add_bank_question(payload: BankQuestionIn, db: DbDep,
                             user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     await _assert_subject(db, school_id, payload.subject_id)
+    await assert_teaches_subject(db, user, school_id, payload.subject_id)
     if payload.difficulty not in DIFFICULTIES:
         raise HTTPException(422, "Difficulty must be easy, medium or hard")
     _validate_question(payload)  # same per-type option/key checks as exam questions
@@ -612,6 +613,7 @@ async def update_bank_question(qid: str, payload: BankQuestionPatch, db: DbDep,
                                user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     q = await _bank_question(db, school_id, qid)
+    await assert_teaches_subject(db, user, school_id, q.subject_id)
     data = payload.model_dump(exclude_unset=True)
     if data.get("difficulty") and data["difficulty"] not in DIFFICULTIES:
         raise HTTPException(422, "Difficulty must be easy, medium or hard")
@@ -629,6 +631,7 @@ async def delete_bank_question(qid: str, db: DbDep,
                                user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     q = await _bank_question(db, school_id, qid)
+    await assert_teaches_subject(db, user, school_id, q.subject_id)
     q.deleted_at = _now()
     q.updated_by = user.id
     await db.commit()
