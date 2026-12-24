@@ -66,7 +66,7 @@ export default function CBTResults() {
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line bg-card">
-          <table className="w-full text-sm">
+          <table className="table-premium w-full text-sm">
             <thead>
               <tr className="bg-ink text-white text-left">
                 <th className="px-4 py-2.5 font-medium">Student</th>

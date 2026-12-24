@@ -14,7 +14,7 @@ export function PageHeader({
     <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex items-start gap-3 min-w-0">
         {icon && (
-          <span className="mt-0.5 hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink/5 text-ink">
+          <span className="mt-0.5 hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-ink/[0.08] to-ink/[0.03] ring-1 ring-ink/5 text-ink">
             {icon}
           </span>
         )}
@@ -48,11 +48,11 @@ export function Badge({
 }
 
 /* ---------- StatTile: a KPI with an icon ---------- */
-const TILE_TONE: Record<string, { text: string; chip: string }> = {
-  ink: { text: "text-ink", chip: "bg-ink/5 text-ink" },
-  ledger: { text: "text-ledger", chip: "bg-ledger/10 text-ledger" },
-  brass: { text: "text-brass-ink", chip: "bg-brass/15 text-brass-ink" },
-  sanction: { text: "text-sanction", chip: "bg-sanction/10 text-sanction" },
+const TILE_TONE: Record<string, { text: string; chip: string; glow: string }> = {
+  ink: { text: "text-ink", chip: "bg-ink/5 text-ink", glow: "rgba(11,31,58,0.14)" },
+  ledger: { text: "text-ledger", chip: "bg-ledger/10 text-ledger", glow: "rgba(30,122,79,0.18)" },
+  brass: { text: "text-brass-ink", chip: "bg-brass/15 text-brass-ink", glow: "rgba(200,162,75,0.22)" },
+  sanction: { text: "text-sanction", chip: "bg-sanction/10 text-sanction", glow: "rgba(180,35,42,0.16)" },
 };
 export function StatTile({
   label, value, hint, icon, tone = "ink", href,
@@ -63,18 +63,21 @@ export function StatTile({
   const t = TILE_TONE[tone];
   const inner = (
     <>
-      <div className="flex items-start justify-between gap-2">
+      {/* soft accent glow in the corner — premium depth without heaviness */}
+      <span aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full blur-2xl opacity-60"
+            style={{ background: t.glow }} />
+      <div className="relative flex items-start justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
         {icon && <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${t.chip}`}>{icon}</span>}
       </div>
-      <p className={`display text-3xl font-bold mt-2 tabular ${t.text}`}>{value}</p>
-      {hint && <p className="mt-1.5 text-sm text-ink-soft">{hint}</p>}
+      <p className={`relative display text-3xl font-bold mt-2 tabular ${t.text}`}>{value}</p>
+      {hint && <p className="relative mt-1.5 text-sm text-ink-soft">{hint}</p>}
     </>
   );
-  const cls = "block bg-card border border-line rounded-xl p-5 card";
+  const cls = "relative overflow-hidden block bg-card border border-line rounded-xl p-5 card";
   return href
     ? <Link href={href} className={`${cls} card-interactive`}>{inner}</Link>
-    : <div className={cls}>{inner}</div>;
+    : <div className={`${cls} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg`}>{inner}</div>;
 }
 
 /* ---------- EmptyState ---------- */

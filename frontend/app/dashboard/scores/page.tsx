@@ -324,7 +324,7 @@ export default function ScoreEntryPage() {
 
           {/* tablet / desktop: the full sheet as a table */}
           <div className="hidden md:block overflow-x-auto rounded-lg border border-line bg-card">
-            <table className="min-w-full text-sm">
+            <table className="table-premium min-w-full text-sm">
               <thead>
                 <tr className="bg-ink text-white text-left">
                   <th className="px-3 py-2 font-medium">Student</th>
@@ -450,7 +450,7 @@ export default function ScoreEntryPage() {
                 no mark has been entered yet. Check totals and fill any gaps before results are sent for approval.
               </p>
               <div className="overflow-x-auto rounded-lg border border-line bg-card">
-                <table className="min-w-full text-sm">
+                <table className="table-premium min-w-full text-sm">
                   <thead>
                     <tr className="bg-ink text-white text-left">
                       <th className="px-3 py-2 font-medium">Student</th>

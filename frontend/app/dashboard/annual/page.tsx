@@ -137,7 +137,7 @@ export default function AnnualReportsPage() {
 
               {/* desktop: the broadsheet */}
               <div className="hidden md:block overflow-x-auto rounded-lg border border-line bg-card">
-                <table className="w-full text-sm">
+                <table className="table-premium w-full text-sm">
                   <thead>
                     <tr className="bg-ink text-white text-left">
                       <th className="px-3 py-2 font-medium">Pos.</th>

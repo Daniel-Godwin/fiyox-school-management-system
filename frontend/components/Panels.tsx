@@ -11,15 +11,18 @@ export function Kpi({
 }: { label: string; value: string; hint?: string; accent?: string; href?: string }) {
   const inner = (
     <>
-      <span className="absolute left-0 top-0 h-full w-1" style={{ background: accent }} />
-      <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <p className="display text-2xl font-bold mt-1 tabular" style={{ color: accent }}>{value}</p>
-      {hint && <p className="text-xs text-ink-soft mt-1">{hint}</p>}
+      <span className="absolute left-0 top-0 h-full w-1.5"
+            style={{ backgroundImage: `linear-gradient(180deg, ${accent}, ${accent}66)` }} />
+      <span aria-hidden className="pointer-events-none absolute -right-7 -top-7 h-20 w-20 rounded-full blur-2xl opacity-[0.14]"
+            style={{ background: accent }} />
+      <p className="relative text-xs uppercase tracking-wide text-ink-soft">{label}</p>
+      <p className="relative display text-2xl font-bold mt-1 tabular" style={{ color: accent }}>{value}</p>
+      {hint && <p className="relative text-xs text-ink-soft mt-1">{hint}</p>}
     </>
   );
   const cls = "group relative bg-card border border-line rounded-xl p-4 overflow-hidden card " +
     (href ? "card-interactive " : "") +
-    "transition-transform duration-200 hover:-translate-y-0.5";
+    "transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg";
   return href
     ? <a href={href} className={`${cls} block`}>{inner}</a>
     : <div className={cls}>{inner}</div>;

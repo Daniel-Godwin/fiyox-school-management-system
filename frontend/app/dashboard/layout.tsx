@@ -213,7 +213,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen md:h-screen md:overflow-hidden md:flex bg-paper">
       {/* ---- desktop sidebar ---- */}
       <aside
-        className="hidden md:flex md:flex-col shrink-0 md:h-full bg-ink text-white transition-[width] duration-200 ease-out"
+        className="dash-rail hidden md:flex md:flex-col shrink-0 md:h-full text-white transition-[width] duration-200 ease-out"
         style={{ width: collapsed ? 72 : 244 }}
       >
         <div className={`flex items-center gap-2 py-5 ${collapsed ? "justify-center px-2" : "px-5"}`}>
@@ -260,7 +260,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* ---- content column ---- */}
       <div className="flex-1 min-w-0 flex flex-col md:h-full md:overflow-hidden">
         {/* phone/tablet top bar */}
-        <header className="md:hidden sticky top-0 z-40 flex items-center justify-between bg-ink text-white px-4 py-3 shadow-sm">
+        <header className="dash-topbar md:hidden sticky top-0 z-40 flex items-center justify-between text-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 30, width: "auto" }} />
             <SyncStatus />
@@ -279,7 +279,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
         </header>
 
-        <main className="flex-1 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden md:overflow-y-auto">
+        <main className="dash-canvas flex-1 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden md:overflow-y-auto">
           {user.must_change_password ? (
             <ForcePasswordChange onDone={refreshUser} />
           ) : (
@@ -304,7 +304,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          aria-hidden={!menuOpen}>
       <div className={`absolute inset-0 bg-black/50 transition-opacity duration-200 ${menuOpen ? "opacity-100" : "opacity-0"}`}
            onClick={() => setMenuOpen(false)} />
-      <nav className={`absolute left-0 top-0 h-full w-[82%] max-w-[300px] bg-ink text-white flex flex-col shadow-2xl transition-transform duration-200 ease-out ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      <nav className={`dash-rail absolute left-0 top-0 h-full w-[82%] max-w-[300px] text-white flex flex-col shadow-2xl transition-transform duration-200 ease-out ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center justify-between px-5 py-4">
           <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 32, width: "auto" }} />
           <button onClick={() => setMenuOpen(false)} aria-label="Close menu"

@@ -181,7 +181,7 @@ export default function ProctorMonitor() {
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="w-full text-sm">
+        <table className="table-premium w-full text-sm">
           <thead className="bg-paper text-ink-soft text-left">
             <tr>
               <th className="px-3 py-2 font-medium">Student</th>
