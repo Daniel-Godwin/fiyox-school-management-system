@@ -432,7 +432,7 @@ export default function ResultsPage() {
                   {busy === "approve" ? "Approving…" : "Approve"}
                 </button>
                 <button onClick={returnToTeacher} disabled={busy !== null}
-                        className="rounded-md border border-sanction text-sanction px-4 py-2 text-sm font-medium hover:bg-sanction hover:text-white disabled:opacity-40">
+                        className="btn-danger-outline">
                   {busy === "return" ? "Returning…" : "Return for revision"}
                 </button>
               </>
@@ -446,7 +446,7 @@ export default function ResultsPage() {
             {approvalOn && canReopen && hasRows && anyApprovedOrPublished && (
               <button onClick={reopenForRevision} disabled={busy !== null}
                       title="Unlock approved/published results so a teacher can correct scores"
-                      className="rounded-md border border-sanction text-sanction px-4 py-2 text-sm font-medium hover:bg-sanction hover:text-white disabled:opacity-40">
+                      className="btn-danger-outline">
                 {busy === "reopen" ? "Reopening…" : "Reopen for revision"}
               </button>
             )}

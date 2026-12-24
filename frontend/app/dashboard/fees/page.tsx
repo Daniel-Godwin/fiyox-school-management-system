@@ -639,11 +639,11 @@ export default function FeesPage() {
         )}
       </section>
 
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="card bg-card border border-line rounded-xl p-4 sm:p-5 flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Term</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Term</span>
           <select value={termId} onChange={(e) => setTermId(e.target.value)}
-                  className="rounded-md border border-line bg-white px-3 py-2 text-sm">
+                  className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
             <option value="">Select term…</option>
             {terms.map((t) => (
               <option key={t.id} value={t.id}>{t.name} term · {t.session}</option>
@@ -651,9 +651,9 @@ export default function FeesPage() {
           </select>
         </label>
         <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Generate invoices for</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Generate invoices for</span>
           <select value={genArmId} onChange={(e) => setGenArmId(e.target.value)}
-                  className="rounded-md border border-line bg-white px-3 py-2 text-sm">
+                  className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
             <option value="">Select class…</option>
             {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
@@ -881,7 +881,7 @@ export default function FeesPage() {
 
         <div className="flex flex-wrap items-end gap-2">
           <label className="block">
-            <span className="block text-xs font-medium text-ink-soft mb-1">Class</span>
+            <span className="block text-sm font-medium text-ink mb-1.5">Class</span>
             <select value={debtorArm} onChange={(e) => setDebtorArm(e.target.value)}
                     className="rounded border border-line px-2 py-1.5 text-sm">
               <option value="">All classes</option>
@@ -889,7 +889,7 @@ export default function FeesPage() {
             </select>
           </label>
           <label className="block">
-            <span className="block text-xs font-medium text-ink-soft mb-1">Scope</span>
+            <span className="block text-sm font-medium text-ink mb-1.5">Scope</span>
             <select value={debtorTermScope}
                     onChange={(e) => setDebtorTermScope(e.target.value as "all" | "current")}
                     className="rounded border border-line px-2 py-1.5 text-sm">

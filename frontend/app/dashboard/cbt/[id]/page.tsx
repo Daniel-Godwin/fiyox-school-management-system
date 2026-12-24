@@ -362,7 +362,7 @@ export default function CBTBuilder() {
             </button>
           ) : exam.status === "published" ? (
             <button onClick={close} disabled={busy}
-                    className="rounded-md border border-sanction text-sanction px-4 py-2 text-sm font-medium hover:bg-sanction hover:text-white disabled:opacity-40">
+                    className="btn-danger-outline">
               Close test
             </button>
           ) : (
