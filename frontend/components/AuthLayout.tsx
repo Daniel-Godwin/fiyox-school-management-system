@@ -16,8 +16,16 @@ export default function AuthLayout({
       <aside className="relative hidden lg:flex flex-col justify-between bg-ink text-white p-14 xl:p-20">
         <span aria-hidden className="absolute inset-y-0 right-0 w-px bg-white/10" />
 
-        <img src="/fiyox-logo-white.png" alt="Fiyox School Management System"
-             style={{ height: 44, width: "auto" }} />
+        <div className="flex items-center gap-3">
+          <img src="/fiyox-mark-white.png" alt="" aria-hidden
+               style={{ height: 40, width: "auto" }} />
+          <div className="leading-none">
+            <div className="display text-2xl font-bold tracking-tight">Fiyox</div>
+            <div className="mt-1 text-[0.6rem] uppercase tracking-[0.18em] text-white/55">
+              School Management System
+            </div>
+          </div>
+        </div>
 
         <div className="max-w-xl">
           <span className="inline-block h-1 w-12 rounded-full bg-brass" />
@@ -40,9 +48,15 @@ export default function AuthLayout({
         <div className="flex flex-1 items-center justify-center px-6 py-10 sm:px-12">
           <div className="w-full max-w-sm">
             {/* brand mark (mobile only) */}
-            <div className="lg:hidden mb-8 flex flex-col items-center text-center">
-              <img src="/fiyox-logo.png" alt="Fiyox School Management System"
-                   style={{ height: 48, width: "auto" }} />
+            <div className="lg:hidden mb-8 flex items-center justify-center gap-2.5">
+              <img src="/fiyox-mark.png" alt="" aria-hidden
+                   style={{ height: 38, width: "auto" }} />
+              <div className="leading-none text-left">
+                <div className="display text-xl font-bold tracking-tight text-ink">Fiyox</div>
+                <div className="mt-1 text-[0.55rem] uppercase tracking-[0.16em] text-ink-soft/70">
+                  School Management System
+                </div>
+              </div>
             </div>
             {children}
             {footer && <div className="mt-6 text-center">{footer}</div>}
