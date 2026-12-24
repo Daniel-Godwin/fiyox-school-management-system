@@ -81,13 +81,13 @@ export default function Landing() {
   }, []);
 
   return (
-    <div className="min-h-screen scroll-smooth bg-paper text-ink">
+    <div className="landing min-h-screen scroll-smooth bg-paper text-ink">
       {/* top bar */}
       <header className={`sticky top-0 z-40 border-b text-white transition-all duration-300 ease-out ${
         scrolled
           ? "border-white/10 bg-ink/70 backdrop-blur-xl shadow-lg shadow-black/30"
           : "border-white/10 bg-ink/95 backdrop-blur"}`}>
-        <div className={`mx-auto max-w-6xl flex items-center justify-between px-5 transition-all duration-300 ease-out ${
+        <div className={`mx-auto max-w-6xl compact:max-w-[82rem] flex items-center justify-between px-5 transition-all duration-300 ease-out ${
           scrolled ? "py-1.5" : "py-2.5"}`}>
           <Link href="/" aria-label="Fiyox home">
             <BrandLockup variant="light" markHeight={scrolled ? 30 : 34} />
@@ -104,7 +104,7 @@ export default function Landing() {
       </header>
 
       {/* hero */}
-      <section className="relative text-white overflow-hidden flex items-center lg:min-h-[calc(100dvh-3.5rem)]">
+      <section className="relative text-white overflow-hidden flex items-center lg:min-h-[calc(100dvh-3.8rem)]">
         {/* background photo + navy overlay */}
         <div aria-hidden className="absolute inset-0">
           <img src="/Photo3.jpeg" alt="" className="h-full w-full object-cover object-center" />
@@ -117,7 +117,7 @@ export default function Landing() {
           <div className="fiyox-float absolute -top-24 -left-20 h-80 w-80 rounded-full bg-brass/20 blur-3xl" />
           <div className="fiyox-float fiyox-float--2 absolute top-10 right-0 h-96 w-96 rounded-full bg-ledger/20 blur-3xl" />
         </div>
-        <div className="relative mx-auto w-full max-w-6xl grid lg:grid-cols-[1.05fr_0.95fr] gap-10 px-5 py-12 lg:py-10 items-center">
+        <div className="relative mx-auto w-full max-w-6xl grid lg:grid-cols-[1.05fr_0.95fr] gap-10 px-5 py-12 lg:py-10 compact:max-w-[82rem] compact:py-6 items-center">
           <div>
             <span className="fiyox-in fiyox-in-1 inline-block rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs tracking-wide text-brass">
               School management for Nigerian schools
@@ -152,7 +152,7 @@ export default function Landing() {
       </section>
 
       {/* features */}
-      <section id="features" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-16 lg:py-20 lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
+      <section id="features" className="landing-screen mx-auto max-w-6xl px-5 py-16 lg:py-14 compact:max-w-[82rem] compact:py-5 lg:flex lg:flex-col lg:justify-center">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <Reveal>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
@@ -164,29 +164,31 @@ export default function Landing() {
             <div className="shrink-0 w-full lg:w-96 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
                             transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
               <img src="/Photo1.jpeg" alt="A teacher recording scores by hand"
-                   className="w-full h-44 lg:h-44 object-cover object-center" />
+                   className="w-full h-44 compact:h-32 object-cover object-center" />
             </div>
           </Reveal>
         </div>
-        <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="mt-8 compact:mt-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-5 compact:gap-3.5">
           {FEATURES.map((f, i) => (
             <Reveal key={f.title} delay={(i % 3) * 80}>
-              <div className="group h-full rounded-xl border border-line bg-card p-5
+              <div className="group h-full rounded-xl border border-line bg-card p-5 compact:p-3.5
                               transition-all duration-200 ease-out
                               hover:-translate-y-1.5 hover:shadow-xl hover:shadow-ink/5 hover:border-brass/50
                               active:scale-[0.98] active:shadow-md">
-                <span className="grid h-11 w-11 place-items-center rounded-lg bg-brass/10 text-brass
+                <div className="compact:flex compact:items-center compact:gap-2.5">
+                <span className="grid shrink-0 h-11 w-11 compact:h-8 compact:w-8 place-items-center rounded-lg bg-brass/10 text-brass
                                  ring-1 ring-transparent
                                  transition-all duration-200 ease-out
                                  group-hover:bg-brass group-hover:text-ink group-hover:scale-110
                                  group-hover:ring-brass/40 group-hover:shadow-lg group-hover:shadow-brass/30
                                  group-active:scale-95">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
-                       strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
+                       strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6 compact:h-5 compact:w-5">
                     {f.icon}
                   </svg>
                 </span>
-                <h3 className="mt-4 font-semibold">{f.title}</h3>
+                <h3 className="mt-4 compact:mt-0 font-semibold">{f.title}</h3>
+                </div>
                 <p className="mt-1.5 text-sm text-ink-soft leading-relaxed">{f.body}</p>
               </div>
             </Reveal>
@@ -195,8 +197,8 @@ export default function Landing() {
       </section>
 
       {/* gallery carousel */}
-      <section className="bg-paper lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
-        <div className="mx-auto w-full max-w-screen-2xl px-5 py-16 lg:py-20">
+      <section className="landing-screen bg-paper lg:flex lg:flex-col lg:justify-center">
+        <div className="mx-auto w-full max-w-screen-2xl px-5 py-16 lg:py-14 compact:py-4">
           <Reveal>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
               One system, every kind of Nigerian school.
@@ -206,18 +208,18 @@ export default function Landing() {
             </p>
           </Reveal>
           <Reveal delay={100}>
-            <div className="mt-8"><Carousel images={GALLERY} /></div>
+            <div className="mt-8 compact:mt-4"><Carousel images={GALLERY} /></div>
           </Reveal>
         </div>
       </section>
 
       {/* trust band */}
-      <section className="relative bg-ink text-white overflow-hidden lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
+      <section className="relative bg-ink text-white overflow-hidden landing-screen lg:flex lg:flex-col lg:justify-center">
         <div aria-hidden className="absolute inset-0">
           <img src="/Photo8.jpeg" alt="" className="h-full w-full object-cover object-center opacity-[0.14]" />
           <div className="absolute inset-0 bg-gradient-to-b from-ink via-ink/95 to-ink" />
         </div>
-        <div className="relative mx-auto w-full max-w-6xl px-5 py-16 lg:py-24 grid lg:grid-cols-[0.85fr_1.15fr] gap-12 lg:gap-16 items-center">
+        <div className="relative mx-auto w-full max-w-6xl px-5 py-16 compact:max-w-[82rem] compact:py-6 grid lg:grid-cols-[0.85fr_1.15fr] gap-12 lg:gap-16 items-center">
           <Reveal>
             <div className="max-w-md">
               <span className="inline-block h-1 w-12 rounded-full bg-brass" />
@@ -231,7 +233,7 @@ export default function Landing() {
             </div>
           </Reveal>
 
-          <div className="space-y-8 lg:space-y-10">
+          <div className="space-y-8 lg:space-y-10 compact:space-y-7">
             {TRUST.map((t, i) => (
               <Reveal key={t.title} delay={i * 90}>
                 <div className="group flex gap-5 border-l border-white/10 pl-6">
@@ -258,7 +260,7 @@ export default function Landing() {
       </section>
 
       {/* request a demo */}
-      <section id="demo" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-16 lg:py-20 grid lg:grid-cols-[0.9fr_1.1fr] gap-10 items-start lg:min-h-screen lg:content-center">
+      <section id="demo" className="landing-screen mx-auto max-w-6xl px-5 py-16 lg:py-14 compact:max-w-[82rem] compact:py-4 grid lg:grid-cols-[0.9fr_1.1fr] gap-10 items-start lg:content-center">
         <Reveal>
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">See it with your own school in mind.</h2>
@@ -275,7 +277,7 @@ export default function Landing() {
             )}
             <div className="mt-8 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
                             transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
-              <img src="/Photo9.jpeg" alt="Students learning with Fiyox" className="w-full h-72 lg:h-[26rem] object-cover object-center" />
+              <img src="/Photo9.jpeg" alt="Students learning with Fiyox" className="w-full h-72 lg:h-[24rem] compact:h-[17rem] object-cover object-center" />
             </div>
           </div>
         </Reveal>
@@ -518,7 +520,7 @@ function DemoForm() {
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-5 sm:p-6 space-y-4 shadow-sm">
+    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-5 sm:p-6 compact:p-5 space-y-4 compact:space-y-3 shadow-sm">
       {/* trust badge */}
       <div className="flex items-center gap-2 rounded-lg bg-ledger/10 px-3 py-2 text-xs font-semibold text-ledger ring-1 ring-ledger/20">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
@@ -537,12 +539,14 @@ function DemoForm() {
       </div>
 
       {/* quick-selects */}
-      <PillGroup label="School level" options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
-      <PillGroup label="Approximate number of students" options={SIZE_OPTIONS} value={size} onChange={setSize} />
+      <div className="grid lg:grid-cols-2 gap-4 lg:gap-3">
+        <PillGroup label="School level" options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
+        <PillGroup label="Number of students" options={SIZE_OPTIONS} value={size} onChange={setSize} />
+      </div>
 
       <label className="block">
         <span className="block text-xs font-semibold text-ink-soft mb-1">Anything you&apos;d like us to know (optional)</span>
-        <textarea value={form.message} onChange={set("message")} rows={3}
+        <textarea value={form.message} onChange={set("message")} rows={2}
                   className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none
                              focus:border-ledger focus:ring-2 focus:ring-ledger/20 transition-all duration-150 ease-out"
                   placeholder="When your term starts, questions…" />
@@ -560,7 +564,7 @@ function DemoForm() {
                          disabled:hover:translate-y-0 transition-all duration-200 ease-out">
         {busy ? "Sending…" : "Request a demo"}
       </button>
-      <p className="text-xs text-ink-soft text-center">We use your details only to contact you about Fiyox — usually a reply within a day.</p>
+      <p className="text-xs text-ink-soft text-center">We use your details only to contact you about Fiyox.</p>
     </form>
   );
 }
