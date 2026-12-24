@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { login, verifyTwoFactor, ApiError } from "@/lib/api";
 import FiyoxLoader from "@/components/FiyoxLoader";
+import AuthLayout from "@/components/AuthLayout";
 
 const ICON = "h-[18px] w-[18px]";
 const MailIcon = () => (
@@ -34,8 +35,9 @@ const Eye = ({ off }: { off?: boolean }) => (
 );
 
 const INPUT =
-  "w-full rounded-lg border border-line bg-white pl-11 pr-3 py-2.5 text-sm " +
-  "placeholder:text-ink-soft/50";
+  "w-full rounded-lg border border-line bg-white pl-11 pr-3 py-2.5 text-sm placeholder:text-ink-soft/50";
+const LABEL = "block text-sm font-medium text-ink mb-1.5";
+const LEAD = "pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -78,120 +80,90 @@ export default function LoginPage() {
     }
   }
 
+  const footer = !challenge ? (
+    <p className="text-sm text-ink-soft/70">
+      Your school admin creates accounts. Use “Forgot password?” to reset yours by email.
+    </p>
+  ) : undefined;
+
   return (
-    <main className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden bg-gradient-to-br from-paper via-white to-[#e9edf3]">
-      <div className="fiyox-float pointer-events-none absolute -top-28 -left-24 h-72 w-72 rounded-full bg-ink/5 blur-3xl" />
-      <div className="fiyox-float--2 pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-brass/10 blur-3xl" />
-
-      <div className="relative w-full max-w-sm">
-        <div className="rounded-2xl overflow-hidden bg-card ring-1 ring-ink/5 shadow-[0_28px_80px_-28px_rgba(11,31,58,0.45)]">
-          {/* brass top accent */}
-          <div className="h-1 w-full bg-gradient-to-r from-brass/60 via-brass to-brass/60" />
-
-          {/* header */}
-          <div className="bg-ink text-white px-7 pt-7 pb-6">
-            <img src="/fiyox-logo-white.png" alt="Fiyox School Management System"
-                 style={{ height: 56, width: "auto" }} />
-            <p className="mt-3 text-sm text-white/65">Results · Fees · Attendance</p>
+    <AuthLayout footer={footer}>
+      {challenge ? (
+        <form onSubmit={onVerify} className="space-y-5">
+          <div>
+            <h1 className="display text-2xl font-bold text-ink">Check your email</h1>
+            <p className="mt-1.5 text-sm text-ink-soft">
+              We sent a 6-digit code to{" "}
+              <span className="font-medium text-ink break-all">{email}</span>.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="code" className={LABEL}>Sign-in code</label>
+            <div className="relative">
+              <span className={LEAD}><KeyIcon /></span>
+              <input id="code" inputMode="numeric" maxLength={6} required autoFocus
+                     value={code} onChange={(e) => setCode(e.target.value)}
+                     className={`${INPUT} tracking-[0.4em] text-center font-medium`} />
+            </div>
+          </div>
+          {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
+          <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
+            {busy ? (<><FiyoxLoader size={18} tone="dark" /> Verifying…</>) : "Verify & sign in"}
+          </button>
+          <button type="button"
+                  onClick={() => { setChallenge(null); setCode(""); setError(null); }}
+                  className="w-full text-sm text-ink-soft hover:text-ink">
+            ← Back to sign in
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={onSubmit} className="space-y-5">
+          <div>
+            <h1 className="display text-2xl font-bold text-ink">Sign in</h1>
+            <p className="mt-1.5 text-sm text-ink-soft">Welcome back — sign in to your school.</p>
           </div>
 
-          {/* form */}
-          {challenge ? (
-            <form onSubmit={onVerify} className="px-7 py-7 space-y-5">
-              <div>
-                <h1 className="text-lg font-semibold text-ink">Check your email</h1>
-                <p className="mt-1 text-sm text-ink-soft">
-                  We sent a 6-digit code to{" "}
-                  <span className="font-medium text-ink break-all">{email}</span>.
-                </p>
-              </div>
-              <div>
-                <label htmlFor="code" className="block text-sm font-medium text-ink mb-1.5">
-                  Sign-in code
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55">
-                    <KeyIcon />
-                  </span>
-                  <input id="code" inputMode="numeric" maxLength={6} required autoFocus
-                         value={code} onChange={(e) => setCode(e.target.value)}
-                         className={`${INPUT} tracking-[0.4em] text-center font-medium`} />
-                </div>
-              </div>
-              {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
-              <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
-                {busy ? (<><FiyoxLoader size={18} tone="dark" /> Verifying…</>) : "Verify & sign in"}
+          <div>
+            <label htmlFor="email" className={LABEL}>Email</label>
+            <div className="relative">
+              <span className={LEAD}><MailIcon /></span>
+              <input id="email" type="email" suppressHydrationWarning required
+                     autoComplete="email" autoCapitalize="none" autoCorrect="off"
+                     spellCheck={false} inputMode="email" value={email}
+                     onChange={(e) => setEmail(e.target.value)}
+                     className={INPUT} placeholder="you@school.ng" />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="password" className={LABEL}>Password</label>
+            <div className="relative">
+              <span className={LEAD}><LockIcon /></span>
+              <input id="password" type={showPassword ? "text" : "password"}
+                     suppressHydrationWarning required autoComplete="current-password"
+                     value={password} onChange={(e) => setPassword(e.target.value)}
+                     className={`${INPUT} pr-11`} placeholder="••••••••" />
+              <button type="button" onClick={() => setShowPassword((s) => !s)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute inset-y-0 right-0 grid w-11 place-items-center text-ink-soft/60 hover:text-ink">
+                <Eye off={showPassword} />
               </button>
-              <button type="button"
-                      onClick={() => { setChallenge(null); setCode(""); setError(null); }}
-                      className="w-full text-sm text-ink-soft hover:text-ink">
-                ← Back to sign in
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={onSubmit} className="px-7 py-7 space-y-5">
-              <div>
-                <h1 className="text-lg font-semibold text-ink">Sign in</h1>
-                <p className="mt-1 text-sm text-ink-soft">Welcome back — sign in to your school.</p>
-              </div>
+            </div>
+            <div className="mt-2 text-right">
+              <a href="/forgot-password"
+                 className="text-sm text-ink-soft hover:text-ink underline underline-offset-2 decoration-ink/20 hover:decoration-ink">
+                Forgot password?
+              </a>
+            </div>
+          </div>
 
-              <div>
-                <label htmlFor="email" className="block text-sm font-medium text-ink mb-1.5">
-                  Email
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55">
-                    <MailIcon />
-                  </span>
-                  <input id="email" type="email" suppressHydrationWarning required
-                         autoComplete="email" autoCapitalize="none" autoCorrect="off"
-                         spellCheck={false} inputMode="email" value={email}
-                         onChange={(e) => setEmail(e.target.value)}
-                         className={INPUT} placeholder="you@school.ng" />
-                </div>
-              </div>
+          {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
 
-              <div>
-                <label htmlFor="password" className="block text-sm font-medium text-ink mb-1.5">
-                  Password
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55">
-                    <LockIcon />
-                  </span>
-                  <input id="password" type={showPassword ? "text" : "password"}
-                         suppressHydrationWarning required autoComplete="current-password"
-                         value={password} onChange={(e) => setPassword(e.target.value)}
-                         className={`${INPUT} pr-11`} placeholder="••••••••" />
-                  <button type="button" onClick={() => setShowPassword((s) => !s)}
-                          aria-label={showPassword ? "Hide password" : "Show password"}
-                          className="absolute inset-y-0 right-0 grid w-11 place-items-center text-ink-soft/60 hover:text-ink">
-                    <Eye off={showPassword} />
-                  </button>
-                </div>
-                <div className="mt-2 text-right">
-                  <a href="/forgot-password"
-                     className="text-sm text-ink-soft hover:text-ink underline underline-offset-2 decoration-ink/20 hover:decoration-ink">
-                    Forgot password?
-                  </a>
-                </div>
-              </div>
-
-              {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
-
-              <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
-                {busy ? (<><FiyoxLoader size={18} tone="dark" /> Signing in…</>) : "Sign in"}
-              </button>
-            </form>
-          )}
-        </div>
-
-        {!challenge && (
-          <p className="text-center text-sm text-ink-soft/70 mt-5 px-4">
-            Your school admin creates accounts. Use “Forgot password?” to reset yours by email.
-          </p>
-        )}
-      </div>
-    </main>
+          <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
+            {busy ? (<><FiyoxLoader size={18} tone="dark" /> Signing in…</>) : "Sign in"}
+          </button>
+        </form>
+      )}
+    </AuthLayout>
   );
 }
