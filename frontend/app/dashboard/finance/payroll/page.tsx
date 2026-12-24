@@ -94,7 +94,7 @@ export default function PayrollPage() {
                     <p className="text-sm text-ink-soft">{openRun.paid_count} of {openRun.staff_count} paid</p>
                     <div className="flex gap-2">
                       {openRun.status !== "paid" && <button onClick={() => payAll(r.id)} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90">Mark all paid</button>}
-                      {openRun.status !== "paid" && <button onClick={() => delRun(r.id)} className="rounded-md border border-sanction text-sanction px-3 py-1.5 text-sm font-medium hover:bg-sanction hover:text-white">Delete run</button>}
+                      {openRun.status !== "paid" && <button onClick={() => delRun(r.id)} className="btn-danger-outline btn-sm">Delete run</button>}
                     </div>
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-line">

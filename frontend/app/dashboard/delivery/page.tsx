@@ -91,7 +91,7 @@ export default function DeliveryLogPage() {
           </button>
           {isAdmin && rows && rows.length > 0 && (
             <button onClick={() => { setClearOpen((o) => !o); }}
-                    className="rounded-md border border-sanction/40 text-sanction px-3 py-1.5 text-sm font-medium hover:bg-sanction hover:text-white transition-colors">
+                    className="btn-danger-outline btn-sm">
               Clear log
             </button>
           )}

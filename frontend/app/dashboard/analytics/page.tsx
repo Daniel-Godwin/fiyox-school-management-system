@@ -140,7 +140,7 @@ export default function AnalyticsPage() {
           : "A snapshot of your school this term."}
         actions={
           <select value={termId} onChange={(e) => setTermId(e.target.value)}
-                  className="rounded-md border border-line bg-white px-3 py-2 text-sm">
+                  className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
             {terms.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} — {t.session}{t.is_current ? " (current)" : ""}

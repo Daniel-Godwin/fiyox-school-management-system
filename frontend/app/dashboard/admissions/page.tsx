@@ -244,12 +244,12 @@ export default function AdmissionsPage() {
               <div>
                 <label className="block text-xs text-ink-soft mb-1">Pass mark (%)</label>
                 <input type="number" min={0} max={100} value={passMark} onChange={e => setPassMark(e.target.value)}
-                       className="w-24 rounded-md border border-line bg-white px-3 py-2 text-sm" />
+                       className="w-24 rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
               </div>
               <div>
                 <label className="block text-xs text-ink-soft mb-1">Seats per class (optional)</label>
                 <input type="number" min={1} value={seats} onChange={e => setSeats(e.target.value)} placeholder="no limit"
-                       className="w-32 rounded-md border border-line bg-white px-3 py-2 text-sm" />
+                       className="w-32 rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
               </div>
               <button onClick={autoReconcile} disabled={busy}
                       className="btn-primary">
@@ -309,7 +309,7 @@ export default function AdmissionsPage() {
           <span className="text-sm font-medium mr-1">{sel.size} selected</span>
           <button onClick={() => propose("shortlisted")} className="rounded-md border border-brass text-brass-ink px-3 py-1.5 text-sm font-medium hover:bg-brass/10">Propose shortlist</button>
           <button onClick={() => propose("admitted")} className="rounded-md border border-ledger text-ledger px-3 py-1.5 text-sm font-medium hover:bg-ledger hover:text-white">Propose admit</button>
-          <button onClick={() => propose("rejected")} className="rounded-md border border-sanction text-sanction px-3 py-1.5 text-sm font-medium hover:bg-sanction hover:text-white">Propose reject</button>
+          <button onClick={() => propose("rejected")} className="btn-danger-outline btn-sm">Propose reject</button>
           {canApprove && <button onClick={() => approve([...sel])} disabled={busy} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90 disabled:opacity-50">Approve selected</button>}
           <button onClick={() => clearProposals([...sel])} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return</button>
           <button onClick={clearSel} className="ml-auto text-sm text-ink-soft underline underline-offset-2">Clear</button>
@@ -377,7 +377,7 @@ export default function AdmissionsPage() {
                         <div className="flex flex-wrap items-end gap-2">
                           <div>
                             <label className="block text-xs text-ink-soft mb-1">Class / arm</label>
-                            <select className="rounded-md border border-line bg-white px-3 py-2 text-sm" value={admArm} onChange={e=>setAdmArm(e.target.value)}>
+                            <select className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" value={admArm} onChange={e=>setAdmArm(e.target.value)}>
                               <option value="">Unassigned</option>
                               {arms.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select>
                           </div>
@@ -389,7 +389,7 @@ export default function AdmissionsPage() {
                           <div className="flex flex-wrap items-end gap-2">
                             <div>
                               <label className="block text-xs text-ink-soft mb-1">Custom admission number</label>
-                              <input className="rounded-md border border-line bg-white px-3 py-2 text-sm" value={admNo} onChange={e=>setAdmNo(e.target.value)} placeholder={numberPreview || "e.g. FAD/26/001"} />
+                              <input className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" value={admNo} onChange={e=>setAdmNo(e.target.value)} placeholder={numberPreview || "e.g. FAD/26/001"} />
                             </div>
                             <button onClick={() => { setManualNo(false); setAdmNo(""); }} className="text-sm text-ink-soft underline underline-offset-2 pb-2">Use automatic instead</button>
                           </div>
