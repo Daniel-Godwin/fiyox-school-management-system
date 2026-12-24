@@ -5,7 +5,7 @@ import { api, ApiError, downloadFile } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { BRAND as C } from "@/components/Panels";
 import { ProgressRing } from "@/components/Charts";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 
 type Term = {
@@ -1275,9 +1275,7 @@ export default function SetupPage() {
                   <div>
                     {t.name} term · {t.session}{" "}
                     {t.is_current && (
-                      <span className="rounded-full bg-ledger/10 text-ledger px-2 py-0.5 text-xs font-medium">
-                        current
-                      </span>
+                      <Badge tone="success">current</Badge>
                     )}
                   </div>
                   <div className="flex flex-wrap items-end gap-3">

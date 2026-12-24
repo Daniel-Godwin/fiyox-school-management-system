@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, me, ApiError, User, ROLE_LABEL } from "@/lib/api";
 import PasswordStrength from "@/components/PasswordStrength";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 
 type Availability = { phone: boolean; email: boolean; online_payments: boolean };
@@ -139,13 +139,9 @@ export default function AccountPage() {
               <p className="text-sm text-ink-soft break-all">{user.email}</p>
             </div>
             {user.email_verified ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-ledger/10 text-ledger px-3 py-1 text-xs font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-ledger" /> Verified
-              </span>
+              <Badge tone="success" dot className="shrink-0">Verified</Badge>
             ) : (
-              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-brass/15 text-brass-ink px-3 py-1 text-xs font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-brass" /> Not verified
-              </span>
+              <Badge tone="warning" dot className="shrink-0">Not verified</Badge>
             )}
           </div>
 
@@ -204,13 +200,9 @@ export default function AccountPage() {
               </p>
             </div>
             {user.two_factor_enabled ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-ledger/10 text-ledger px-3 py-1 text-xs font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-ledger" /> On
-              </span>
+              <Badge tone="success" dot className="shrink-0">On</Badge>
             ) : (
-              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-line text-ink-soft px-3 py-1 text-xs font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-ink-soft/50" /> Off
-              </span>
+              <Badge tone="neutral" dot className="shrink-0">Off</Badge>
             )}
           </div>
 
