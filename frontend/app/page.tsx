@@ -161,10 +161,10 @@ export default function Landing() {
           </Reveal>
           <Reveal delay={100}>
             {/* Results accent — a teacher recording scores */}
-            <div className="shrink-0 w-full lg:w-72 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
+            <div className="shrink-0 w-full lg:w-96 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
                             transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
               <img src="/Photo1.jpeg" alt="A teacher recording scores by hand"
-                   className="w-full h-40 lg:h-32 object-cover object-center" />
+                   className="w-full h-44 lg:h-44 object-cover object-center" />
             </div>
           </Reveal>
         </div>
@@ -256,9 +256,9 @@ export default function Landing() {
                 {CONTACT_EMAIL && <p>Email: <span className="text-ink font-medium">{CONTACT_EMAIL}</span></p>}
               </div>
             )}
-            <div className="mt-8 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm max-w-sm
+            <div className="mt-8 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
                             transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
-              <img src="/Photo9.jpeg" alt="Students learning with Fiyox" className="w-full h-56 object-cover object-center" />
+              <img src="/Photo9.jpeg" alt="Students learning with Fiyox" className="w-full h-72 lg:h-[26rem] object-cover object-center" />
             </div>
           </div>
         </Reveal>
