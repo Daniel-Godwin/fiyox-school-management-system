@@ -213,7 +213,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen md:h-screen md:overflow-hidden md:flex bg-paper">
       {/* ---- desktop sidebar ---- */}
       <aside
-        className="dash-rail hidden md:flex md:flex-col shrink-0 md:h-full text-white transition-[width] duration-200 ease-out"
+        className="dash-rail hidden md:flex md:flex-col shrink-0 md:h-screen text-white transition-[width] duration-200 ease-out"
         style={{ width: collapsed ? 72 : 244 }}
       >
         <div className={`flex items-center gap-2 py-5 ${collapsed ? "justify-center px-2" : "px-5"}`}>
@@ -258,7 +258,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </aside>
 
       {/* ---- content column ---- */}
-      <div className="flex-1 min-w-0 flex flex-col md:h-full md:overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col md:h-screen md:min-h-0 md:overflow-hidden">
         {/* phone/tablet top bar */}
         <header className="dash-topbar md:hidden sticky top-0 z-40 flex items-center justify-between text-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
@@ -279,7 +279,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
         </header>
 
-        <main className="dash-canvas flex-1 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden md:overflow-y-auto">
+        <main className="dash-canvas flex-1 md:min-h-0 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden md:overflow-y-auto">
           {user.must_change_password ? (
             <ForcePasswordChange onDone={refreshUser} />
           ) : (
