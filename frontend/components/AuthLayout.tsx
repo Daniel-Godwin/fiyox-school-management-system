@@ -1,58 +1,75 @@
 import { ReactNode } from "react";
 
 /**
- * Split-screen shell for the auth pages: a navy brand panel (photo + glows) on
- * the left at lg+, and a vertically-centred form column on the right. The form
- * column is min-h-screen and centred, so a compact form always fits the
- * viewport without the old tall stacked card running off the bottom. On mobile
- * the brand panel collapses to a small logo above the form.
+ * Split-screen auth layout. A solid navy brand panel on the left (flat, bold
+ * headline, no photo) and a clean, vertically-centred form on the right with a
+ * footer bar. On phones the brand panel is hidden and the form sits in one
+ * compact, centred column.
  */
 export default function AuthLayout({
   children, footer, tagline = "Results · Fees · Attendance",
 }: { children: ReactNode; footer?: ReactNode; tagline?: string }) {
+  const year = new Date().getFullYear();
   return (
-    <main className="min-h-screen lg:grid lg:grid-cols-[1.05fr_1fr]">
-      {/* brand panel (desktop) */}
-      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-ink text-white p-12">
-        <div aria-hidden className="absolute inset-0">
-          <img src="/Photo3.jpeg" alt="" className="h-full w-full object-cover object-center opacity-25" />
-          <div className="absolute inset-0 bg-gradient-to-br from-ink via-ink/95 to-[#132A46]/85" />
-        </div>
-        <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="fiyox-float absolute -top-24 -left-20 h-80 w-80 rounded-full bg-brass/15 blur-3xl" />
-          <div className="fiyox-float--2 absolute bottom-0 right-0 h-96 w-96 rounded-full bg-ledger/15 blur-3xl" />
+    <main className="min-h-screen lg:grid lg:grid-cols-2">
+      {/* brand panel (desktop) — flat, solid navy with a slim brass edge */}
+      <aside className="relative hidden lg:flex flex-col justify-between bg-ink text-white p-14 xl:p-20">
+        <span aria-hidden className="absolute inset-y-0 right-0 w-px bg-white/10" />
+
+        <div className="flex items-center gap-3">
+          <img src="/fiyox-mark-white.png" alt="" aria-hidden
+               style={{ height: 40, width: "auto" }} />
+          <div className="leading-none">
+            <div className="display text-2xl font-bold tracking-tight">Fiyox</div>
+            <div className="mt-1 text-[0.6rem] uppercase tracking-[0.18em] text-white/55">
+              School Management System
+            </div>
+          </div>
         </div>
 
-        <div className="relative">
-          <img src="/fiyox-logo-white.png" alt="Fiyox School Management System"
-               style={{ height: 60, width: "auto" }} />
-        </div>
-        <div className="relative max-w-md">
-          <h2 className="display text-3xl font-bold leading-[1.15]">
-            The whole school, in one place your staff can actually run.
+        <div className="max-w-xl">
+          <span className="inline-block h-1 w-12 rounded-full bg-brass" />
+          <h2 className="display mt-6 text-[2.75rem] xl:text-5xl font-bold leading-[1.04]">
+            Run your whole school from one place.
           </h2>
-          <p className="mt-4 text-white/70 leading-relaxed">
+          <p className="mt-6 text-lg text-white/60 leading-relaxed max-w-md">
             Results, fees, attendance and parent communication — built for the way
             Nigerian schools really work.
           </p>
         </div>
-        <p className="relative text-sm tracking-wide text-white/45">{tagline}</p>
+
+        <p className="text-sm text-white/35">
+          © {year} Fiyox · School Management System
+        </p>
       </aside>
 
       {/* form panel */}
-      <section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden
-                          bg-gradient-to-br from-paper via-white to-[#e9edf3] px-6 py-10">
-        <span aria-hidden className="absolute left-0 right-0 top-0 h-1 bg-gradient-to-r from-brass/60 via-brass to-brass/60 lg:hidden" />
-        <div className="w-full max-w-sm">
-          {/* brand (mobile only) */}
-          <div className="lg:hidden mb-8 flex flex-col items-center text-center">
-            <div className="rounded-xl bg-ink px-5 py-3">
-              <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 44, width: "auto" }} />
+      <section className="flex min-h-screen flex-col bg-card">
+        <div className="flex flex-1 items-center justify-center px-6 py-10 sm:px-12">
+          <div className="w-full max-w-sm">
+            {/* brand mark (mobile only) */}
+            <div className="lg:hidden mb-8 flex items-center justify-center gap-2.5">
+              <img src="/fiyox-mark.png" alt="" aria-hidden
+                   style={{ height: 38, width: "auto" }} />
+              <div className="leading-none text-left">
+                <div className="display text-xl font-bold tracking-tight text-ink">Fiyox</div>
+                <div className="mt-1 text-[0.55rem] uppercase tracking-[0.16em] text-ink-soft/70">
+                  School Management System
+                </div>
+              </div>
             </div>
+            {children}
+            {footer && <div className="mt-6 text-center">{footer}</div>}
           </div>
-          {children}
         </div>
-        {footer && <div className="mt-6 w-full max-w-sm text-center">{footer}</div>}
+
+        <footer className="border-t border-line px-6 py-4">
+          <div className="mx-auto flex max-w-md items-center justify-center gap-x-2 gap-y-1 flex-wrap text-xs text-ink-soft/60">
+            <span className="whitespace-nowrap">© {year} Fiyox</span>
+            <span className="whitespace-nowrap"><span aria-hidden className="mr-2 text-ink-soft/40">·</span>{tagline}</span>
+            <span className="whitespace-nowrap"><span aria-hidden className="mr-2 text-ink-soft/40">·</span>fiyox.app</span>
+          </div>
+        </footer>
       </section>
     </main>
   );
