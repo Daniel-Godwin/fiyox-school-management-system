@@ -104,7 +104,7 @@ export default function Landing() {
       </header>
 
       {/* hero */}
-      <section className="relative text-white overflow-hidden">
+      <section className="relative text-white overflow-hidden flex items-center lg:min-h-[calc(100dvh-3.5rem)]">
         {/* background photo + navy overlay */}
         <div aria-hidden className="absolute inset-0">
           <img src="/Photo3.jpeg" alt="" className="h-full w-full object-cover object-center" />
@@ -117,12 +117,12 @@ export default function Landing() {
           <div className="fiyox-float absolute -top-24 -left-20 h-80 w-80 rounded-full bg-brass/20 blur-3xl" />
           <div className="fiyox-float fiyox-float--2 absolute top-10 right-0 h-96 w-96 rounded-full bg-ledger/20 blur-3xl" />
         </div>
-        <div className="relative mx-auto max-w-6xl grid lg:grid-cols-[1.05fr_0.95fr] gap-10 px-5 pt-14 pb-16 lg:pt-20 lg:pb-24 items-center">
+        <div className="relative mx-auto w-full max-w-6xl grid lg:grid-cols-[1.05fr_0.95fr] gap-10 px-5 py-12 lg:py-10 items-center">
           <div>
             <span className="fiyox-in fiyox-in-1 inline-block rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs tracking-wide text-brass">
               School management for Nigerian schools
             </span>
-            <h1 className="fiyox-in fiyox-in-2 mt-5 text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-[1.04] tracking-tight">
+            <h1 className="fiyox-in fiyox-in-2 mt-5 text-4xl sm:text-5xl font-extrabold leading-[1.04] tracking-tight">
               The whole school, in one place your staff can actually run.
             </h1>
             <p className="fiyox-in fiyox-in-3 mt-5 text-base sm:text-lg text-white/80 max-w-xl leading-relaxed">
@@ -152,7 +152,7 @@ export default function Landing() {
       </section>
 
       {/* features */}
-      <section id="features" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-16 lg:py-20">
+      <section id="features" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-16 lg:py-20 lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <Reveal>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
@@ -164,11 +164,11 @@ export default function Landing() {
             <div className="shrink-0 w-full lg:w-72 overflow-hidden rounded-xl ring-1 ring-ink/10 shadow-sm
                             transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-lg">
               <img src="/Photo1.jpeg" alt="A teacher recording scores by hand"
-                   className="w-full h-40 lg:h-36 object-cover object-center" />
+                   className="w-full h-40 lg:h-32 object-cover object-center" />
             </div>
           </Reveal>
         </div>
-        <div className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {FEATURES.map((f, i) => (
             <Reveal key={f.title} delay={(i % 3) * 80}>
               <div className="group h-full rounded-xl border border-line bg-card p-5
@@ -195,8 +195,8 @@ export default function Landing() {
       </section>
 
       {/* gallery carousel */}
-      <section className="bg-paper">
-        <div className="mx-auto max-w-6xl px-5 pb-16 lg:pb-20">
+      <section className="bg-paper lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
+        <div className="mx-auto w-full max-w-6xl px-5 py-16 lg:py-20">
           <Reveal>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
               One system, every kind of Nigerian school.
@@ -212,7 +212,7 @@ export default function Landing() {
       </section>
 
       {/* trust band */}
-      <section className="relative bg-ink text-white overflow-hidden">
+      <section className="relative bg-ink text-white overflow-hidden lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
         <div aria-hidden className="absolute inset-0">
           <img src="/Photo8.jpeg" alt="" className="h-full w-full object-cover object-center opacity-[0.14]" />
           <div className="absolute inset-0 bg-gradient-to-b from-ink via-ink/95 to-ink" />
@@ -241,7 +241,7 @@ export default function Landing() {
       </section>
 
       {/* request a demo */}
-      <section id="demo" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-16 lg:py-20 grid lg:grid-cols-[0.9fr_1.1fr] gap-10 items-start">
+      <section id="demo" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-16 lg:py-20 grid lg:grid-cols-[0.9fr_1.1fr] gap-10 items-start lg:min-h-screen lg:content-center">
         <Reveal>
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">See it with your own school in mind.</h2>
@@ -408,7 +408,7 @@ function Carousel({ images }: { images: string[] }) {
       <div className="flex transition-transform duration-500 ease-out"
            style={{ transform: `translateX(-${i * 100}%)` }}>
         {images.map((src, idx) => (
-          <div key={src} className="aspect-[16/9]" style={{ flex: "0 0 100%" }}>
+          <div key={src} className="aspect-[16/9] lg:aspect-auto lg:h-[clamp(240px,46vh,460px)]" style={{ flex: "0 0 100%" }}>
             <img src={src} alt="" loading={idx === 0 ? "eager" : "lazy"}
                  className="h-full w-full object-cover object-center" />
           </div>
