@@ -81,7 +81,7 @@ function QuestionEditor({ testId, onSaved, onCancel }: { testId: string; onSaved
       )}
       {type === "short" && <div><label className="block text-xs text-ink-soft mb-1">Accepted answers (comma-separated)</label><input className={field} value={short} onChange={e => setShort(e.target.value)} placeholder="e.g. 8, eight" /></div>}
       <div className="flex gap-2">
-        <button onClick={save} disabled={saving} className="rounded-md bg-ink text-white px-4 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">{saving ? "Saving…" : "Add question"}</button>
+        <button onClick={save} disabled={saving} className="btn-primary btn-sm">{saving ? "Saving…" : "Add question"}</button>
         <button onClick={onCancel} className="rounded-md border border-line px-4 py-1.5 text-sm font-medium hover:border-ink">Cancel</button>
       </div>
     </div>
@@ -148,7 +148,7 @@ export default function EntranceTestSetup() {
               <option value="">All applicants</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
           <div><label className="block text-xs text-ink-soft mb-1">Duration (min)</label><input type="number" min={1} className={field} value={nt.duration_minutes} onChange={e => setNt({ ...nt, duration_minutes: Number(e.target.value) })} /></div>
         </div>
-        <button onClick={createTest} className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">Create test</button>
+        <button onClick={createTest} className="btn-primary">Create test</button>
       </div>
 
       {/* list */}
@@ -181,7 +181,7 @@ export default function EntranceTestSetup() {
                   {adding ? (
                     <QuestionEditor testId={t.id} onSaved={() => { setAdding(false); openTestReload(t.id); load(); }} onCancel={() => setAdding(false)} />
                   ) : (
-                    <button onClick={() => setAdding(true)} className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">+ Add question</button>
+                    <button onClick={() => setAdding(true)} className="btn-secondary">+ Add question</button>
                   )}
                 </>
               )}

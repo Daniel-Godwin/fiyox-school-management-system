@@ -171,7 +171,7 @@ export default function AdmissionsPage() {
         subtitle="Applications from your school’s public admissions link."
         actions={
           <Link href="/dashboard/admissions/test"
-                className="shrink-0 rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
+                className="shrink-0 btn-secondary">
             Entrance test
           </Link>
         } />
@@ -217,7 +217,7 @@ export default function AdmissionsPage() {
             <p className="font-medium truncate">{fullLink}</p>
           </div>
           <button onClick={() => { navigator.clipboard?.writeText(fullLink); ok("Link copied."); }}
-                  className="shrink-0 rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">Copy link</button>
+                  className="shrink-0 btn-primary">Copy link</button>
         </div>
       )}
 
@@ -229,7 +229,7 @@ export default function AdmissionsPage() {
             <p className="text-xs text-ink-soft">Propose decisions in bulk, then the principal approves. Nothing reaches applicants until approval.</p>
           </div>
           <button onClick={() => setAutoOpen((o) => !o)}
-                  className="shrink-0 rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">
+                  className="shrink-0 btn-primary">
             {autoOpen ? "Close" : "Auto by score"}
           </button>
         </div>
@@ -252,7 +252,7 @@ export default function AdmissionsPage() {
                        className="w-32 rounded-md border border-line bg-white px-3 py-2 text-sm" />
               </div>
               <button onClick={autoReconcile} disabled={busy}
-                      className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                      className="btn-primary">
                 {busy ? "Working…" : "Propose from scores"}
               </button>
             </div>
@@ -273,7 +273,7 @@ export default function AdmissionsPage() {
             </div>
             <div className="flex gap-2">
               <button onClick={() => setFilter("pending")}
-                      className="shrink-0 rounded-md border border-ink text-ink px-3 py-2 text-sm font-medium hover:bg-ink hover:text-white">Review</button>
+                      className="shrink-0 btn-secondary">Review</button>
               {canApprove && (
                 <button onClick={() => approve(null)} disabled={busy}
                         className="shrink-0 rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">

@@ -461,7 +461,7 @@ export default function UsersPage() {
 
         <div className="flex items-center gap-3">
           <button onClick={createUser} disabled={busy !== null}
-                  className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {busy === "create" ? "Creating…" : "Create account"}
           </button>
           {notice && (
@@ -556,7 +556,7 @@ export default function UsersPage() {
             {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
           <button onClick={() => addAssignment(false)} disabled={busy !== null}
-                  className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {busy === "assign" ? "Assigning…" : "Assign"}
           </button>
         </div>
@@ -598,7 +598,7 @@ export default function UsersPage() {
             until it is verified again.
           </p>
           <button onClick={saveEdit} disabled={busy !== null}
-                  className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {busy === "edit" ? "Saving…" : "Save changes"}
           </button>
         </section>
@@ -663,7 +663,7 @@ export default function UsersPage() {
               </select>
             </label>
             <button onClick={linkWard} disabled={busy !== null || !addWardId}
-                    className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {busy === "link" ? "Linking…" : "Link child"}
             </button>
           </div>

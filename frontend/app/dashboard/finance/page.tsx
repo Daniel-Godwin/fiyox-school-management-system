@@ -86,7 +86,7 @@ export default function FinancePage() {
         title="Finance"
         subtitle={`This month (${ov.start} to ${ov.end}).`}
         actions={
-          <Link href="/dashboard/finance/payroll" className="shrink-0 rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">Payroll</Link>
+          <Link href="/dashboard/finance/payroll" className="shrink-0 btn-secondary">Payroll</Link>
         } />
 
       {/* overview */}
@@ -131,7 +131,7 @@ export default function FinancePage() {
               <input className={field} placeholder="Paid to (optional)" value={exp.payee} onChange={e => setExp({ ...exp, payee: e.target.value })} />
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <button onClick={addExpense} className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">Add expense</button>
+              <button onClick={addExpense} className="btn-primary">Add expense</button>
               <span className="text-ink-soft text-sm">·</span>
               <input className="rounded-md border border-line bg-white px-2 py-1.5 text-sm w-40" placeholder="New category" value={newCat} onChange={e => setNewCat(e.target.value)} />
               <button onClick={addCat} className="text-sm text-ink font-medium hover:underline">+ Add category</button>
@@ -163,7 +163,7 @@ export default function FinancePage() {
               <input className={field} placeholder="Amount (₦)" type="number" value={inc.amount} onChange={e => setInc({ ...inc, amount: e.target.value })} />
               <input className={`${field} sm:col-span-3`} placeholder="Description (optional)" value={inc.description} onChange={e => setInc({ ...inc, description: e.target.value })} />
             </div>
-            <button onClick={addIncome} className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">Add income</button>
+            <button onClick={addIncome} className="btn-primary">Add income</button>
           </div>
           {income && income.income.length > 0 ? (
             <div className="overflow-x-auto rounded-xl border border-line bg-card">

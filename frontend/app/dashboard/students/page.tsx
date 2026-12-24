@@ -209,7 +209,7 @@ export default function StudentsPage() {
                 </div>
                 <div className="flex items-center gap-3">
                   <button onClick={admit} disabled={saving}
-                          className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                          className="btn-primary">
                     {saving ? "Admitting…" : "Admit student"}
                   </button>
                   {notice && (
@@ -268,7 +268,7 @@ export default function StudentsPage() {
               </div>
               <div className="flex items-center gap-3">
                 <button onClick={() => renumber(false)} disabled={rBusy}
-                        className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-50">
+                        className="btn-secondary">
                   {rBusy ? "Working…" : "Preview"}
                 </button>
                 {notice && (
@@ -292,7 +292,7 @@ export default function StudentsPage() {
                       ))}
                     </ul>
                     <button onClick={() => renumber(true)} disabled={rBusy || conflicts > 0}
-                            className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                            className="btn-primary">
                       {rBusy ? "Applying…" : `Apply to ${rPreview.length} student${rPreview.length === 1 ? "" : "s"}`}
                     </button>
                     {conflicts > 0 && <span className="ml-3 text-sm text-sanction">Resolve the clashes before applying.</span>}
@@ -326,7 +326,7 @@ export default function StudentsPage() {
               </select>
             </label>
             <button onClick={transfer} disabled={saving || !toArm}
-                    className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {saving ? "Moving…" : "Move students"}
             </button>
             <button onClick={() => setSelected([])} disabled={saving}

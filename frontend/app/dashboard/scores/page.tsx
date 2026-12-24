@@ -410,14 +410,14 @@ export default function ScoreEntryPage() {
             <button
               onClick={save}
               disabled={saving || invalidCount > 0}
-              className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50"
+              className="btn-primary"
             >
               {saving ? "Saving…" : "Save scores"}
             </button>
             <button
               onClick={openPreview}
               disabled={saving || invalidCount > 0}
-              className="rounded-md border border-ink text-ink px-5 py-2.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-50"
+              className="btn-secondary"
             >
               Preview &amp; verify
             </button>

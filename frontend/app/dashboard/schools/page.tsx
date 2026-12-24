@@ -228,7 +228,7 @@ export default function SchoolsConsole() {
             A one-time password is generated and shown once, for you to hand over.
           </p>
           <button onClick={createAccount} disabled={busy}
-                  className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {busy ? "Creating…" : "Create account"}
           </button>
         </section>
@@ -275,7 +275,7 @@ export default function SchoolsConsole() {
         </div>
 
         <button onClick={createSchool} disabled={busy}
-                className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                className="btn-primary">
           {busy ? "Creating…" : "Create school + admin"}
         </button>
       </section>

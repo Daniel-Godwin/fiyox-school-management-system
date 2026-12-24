@@ -197,7 +197,7 @@ export default function WardsPage() {
           </p>
           {!codeSent ? (
             <button onClick={requestVerifyCode} disabled={busy !== null}
-                    className="rounded-md bg-ink text-white px-3 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary btn-sm">
               {busy === "verify-request" ? "Sending…" : "Send the code"}
             </button>
           ) : (
@@ -207,7 +207,7 @@ export default function WardsPage() {
                      className="rounded border border-line px-2 py-1.5 text-sm w-32 tabular" />
               <button onClick={confirmVerifyCode}
                       disabled={busy !== null || verifyCode.trim().length !== 6}
-                      className="rounded-md bg-ink text-white px-3 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                      className="btn-primary btn-sm">
                 {busy === "verify-confirm" ? "Checking…" : "Verify"}
               </button>
               <button onClick={requestVerifyCode} disabled={busy !== null}
@@ -317,7 +317,7 @@ export default function WardsPage() {
                     </span>
                     {fee.balance > 0 && payAvailable && fee.can_pay_online && (
                       <button onClick={() => payOnline(fee)} disabled={busy !== null}
-                              className="rounded-md bg-ink text-white px-3 py-1.5 text-xs font-medium hover:bg-ink-soft disabled:opacity-50">
+                              className="btn-primary btn-sm">
                         {busy === `pay-${fee.student_id}` ? "Starting…" : "Pay online"}
                       </button>
                     )}

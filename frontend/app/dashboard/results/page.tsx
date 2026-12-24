@@ -379,7 +379,7 @@ export default function ResultsPage() {
           <div className="flex flex-wrap items-center gap-3">
             {isAdmin && (
               <button onClick={compute} disabled={busy !== null}
-                      className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                      className="btn-primary">
                 {busy === "compute" ? "Computing…" : "Compute results"}
               </button>
             )}
@@ -402,13 +402,13 @@ export default function ResultsPage() {
 
             {hasRows && (
               <button onClick={() => openGrid("affective")} disabled={busy !== null}
-                      className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                      className="btn-secondary">
                 {busy === "grid-load" ? "Loading…" : "Rate character"}
               </button>
             )}
             {hasRows && (
               <button onClick={() => openGrid("psychomotor")} disabled={busy !== null}
-                      className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                      className="btn-secondary">
                 {busy === "grid-load-psy" ? "Loading…" : "Rate skills"}
               </button>
             )}
@@ -436,7 +436,7 @@ export default function ResultsPage() {
             )}
             {approvalOn && isAdmin && hasRows && anyApprovedUnpublished && (
               <button onClick={publishAll} disabled={busy !== null}
-                      className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                      className="btn-secondary">
                 {busy === "publish" ? "Publishing…" : `Publish to parents${unpublished ? ` (${unpublished})` : ""}`}
               </button>
             )}
@@ -452,7 +452,7 @@ export default function ResultsPage() {
             {!approvalOn && isAdmin && (
               <button onClick={publishAll}
                       disabled={busy !== null || !hasRows || unpublished === 0}
-                      className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                      className="btn-secondary">
                 {busy === "publish" ? "Publishing…" : `Publish all${unpublished ? ` (${unpublished})` : ""}`}
               </button>
             )}
@@ -503,7 +503,7 @@ export default function ResultsPage() {
                 </table>
               </div>
               <button onClick={saveGrid} disabled={busy !== null}
-                      className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                      className="btn-primary">
                 {busy === "grid-save" ? "Saving…" : "Save ratings"}
               </button>
             </section>
@@ -686,7 +686,7 @@ export default function ResultsPage() {
                             </label>
                             <div className="flex items-center gap-3">
                               <button onClick={() => saveComments(r)} disabled={busy !== null}
-                                      className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                                      className="btn-primary">
                                 {busy === `c-${r.term_result_id}` ? "Saving…" : "Save comments"}
                               </button>
                               <button onClick={() => setEditing(null)} disabled={busy !== null}

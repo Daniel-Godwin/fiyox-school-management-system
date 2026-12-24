@@ -127,12 +127,12 @@ export default function CBTLanding() {
                         </Link>
                       ) : e.can_start ? (
                         <Link href={`/dashboard/cbt/take/${e.id}`}
-                              className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">
+                              className="btn-primary">
                           Start test
                         </Link>
                       ) : done && e.show_results && e.last_attempt_id ? (
                         <Link href={`/dashboard/cbt/take/${e.id}?review=${e.last_attempt_id}`}
-                              className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
+                              className="btn-secondary">
                           See result
                         </Link>
                       ) : (
@@ -167,7 +167,7 @@ export default function CBTLanding() {
               Question bank
             </Link>
             <Link href="/dashboard/cbt/new"
-                  className="flex-1 sm:flex-none text-center rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">
+                  className="flex-1 sm:flex-none btn-primary">
               + New test
             </Link>
           </>

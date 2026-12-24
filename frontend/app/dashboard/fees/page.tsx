@@ -529,7 +529,7 @@ export default function FeesPage() {
                      placeholder="New category e.g. School Fees"
                      className="rounded border border-line px-2 py-1.5 text-xs w-52" />
               <button onClick={addCategory} disabled={busy !== null || !newCat.trim()}
-                      className="rounded-md border border-ink text-ink px-3 py-1.5 text-xs font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                      className="btn-secondary btn-sm">
                 {busy === "cat" ? "Adding…" : "Add category"}
               </button>
             </div>
@@ -597,7 +597,7 @@ export default function FeesPage() {
                                 reissue(c.id);
                             }}
                             disabled={busy !== null || !termId}
-                            className="rounded-md border border-ink text-ink px-3 py-1.5 text-xs font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                            className="btn-secondary btn-sm">
                       {busy === "reissue" ? "Re-issuing…" : `Re-issue ${c.name}`}
                     </button>
                   ))}
@@ -631,7 +631,7 @@ export default function FeesPage() {
                        className="w-32 rounded border border-line px-2 py-1.5 text-sm tabular" />
               </label>
               <button onClick={addStructure} disabled={busy !== null || !termId}
-                      className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                      className="btn-primary">
                 {busy === "struct" ? "Adding…" : "Add fee for class"}
               </button>
             </div>
@@ -659,7 +659,7 @@ export default function FeesPage() {
           </select>
         </label>
         <button onClick={generate} disabled={!termId || !genArmId || busy !== null}
-                className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                className="btn-primary">
           {busy === "generate" ? "Generating…" : "Generate invoices"}
         </button>
         <button onClick={backfillBreakdown} disabled={!termId || busy !== null}
@@ -791,7 +791,7 @@ export default function FeesPage() {
                                    className="w-full rounded border border-line px-2 py-1.5 text-sm" />
                           </label>
                           <button onClick={() => recordPayment(inv)} disabled={busy !== null}
-                                  className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                                  className="btn-primary">
                             {busy === inv.id ? "Saving…" : "Save payment"}
                           </button>
                           <button onClick={() => setPayOpen(null)} disabled={busy !== null}
@@ -898,7 +898,7 @@ export default function FeesPage() {
             </select>
           </label>
           <button onClick={loadDebtors} disabled={busy !== null}
-                  className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                  className="btn-secondary">
             {busy === "debtors" ? "Loading…" : "Show debtors"}
           </button>
           {debtors && debtors.count > 0 && (
@@ -983,7 +983,7 @@ export default function FeesPage() {
                    className="rounded border border-line px-2 py-1.5 text-sm bg-white" />
           </label>
           <button onClick={loadRecon} disabled={reconBusy}
-                  className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                  className="btn-secondary">
             {reconBusy ? "Loading…" : "Show the day"}
           </button>
           {recon && recon.count > 0 && (

@@ -4,14 +4,18 @@
   /* Fiyox palette — ink navy authority, chalk-paper ground, ledger money-green */
   --color-ink: #0b1f3a;
   --color-ink-soft: #274264;
+  --color-ink-deep: #081627;     /* deepest navy — button depth + gradients */
   --color-paper: #f3f4f6;        /* neutral light grey ground (was warm off-white) */
   --color-card: #ffffff;
   --color-ledger: #1e7a4f;
   --color-sanction: #b4232a;
   --color-brass: #c8a24b;
+  --color-brass-ink: #7a5e1e;    /* readable brass/bronze for text + chips on light */
   --color-line: #e5e7eb;         /* cool neutral hairline to match the grey ground */
 
-  --font-display: "Montserrat", system-ui, sans-serif;
+  /* Sora carries the headings — a crisp, confident display that reads as
+     authority next to the navy; Montserrat stays for body + UI continuity. */
+  --font-display: "Sora", "Montserrat", system-ui, sans-serif;
   --font-body: "Montserrat", system-ui, sans-serif;
 }
 
@@ -58,9 +62,13 @@ html, body {
 
 h1, h2, h3, .display {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.018em;
   font-weight: 700;
 }
+/* Sora runs a touch wide at large display sizes; tighten the biggest headings
+   so they read as composed, not sprawling. */
+h1, .display.text-3xl, .display.text-4xl, .text-4xl, .text-5xl { letter-spacing: -0.028em; }
+h2 { letter-spacing: -0.022em; }
 
 /* ---- touch ergonomics ---- */
 /* fingers need bigger targets than mouse pointers; 44px is the Apple/Android
@@ -131,7 +139,7 @@ button:disabled {
 
 /* soft resting elevation for every card — premium depth without heaviness */
 .card {
-  box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04), 0 2px 8px -4px rgba(11, 31, 58, 0.08);
+  box-shadow: 0 1px 2px rgba(11, 31, 58, 0.05), 0 4px 14px -6px rgba(11, 31, 58, 0.11);
 }
 .card-interactive { cursor: pointer; }
 /* cards gently raise when hovered, signalling they are live surfaces */
@@ -139,6 +147,77 @@ button:disabled {
   box-shadow: 0 10px 24px -10px rgba(11, 31, 58, 0.22);
   transform: translateY(-2px);
 }
+
+/* ---- button system: one premium, consistent control ----
+   The app had ~70 hand-written button class strings; these consolidate them so
+   every action shares one look, with quiet ink depth and a reserved brass CTA.
+   The app-wide hover-lift / active-press rules above already apply. */
+@layer components {
+  /* base — shared by every variant, so `btn-primary` works on its own */
+  .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-brass {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    border-radius: 0.625rem;                 /* 10px — softer than the old md */
+    padding: 0.5rem 1rem;
+    font-weight: 600; font-size: 0.95rem; line-height: 1.25rem;
+    white-space: nowrap; cursor: pointer; border: 1px solid transparent;
+    -webkit-user-select: none; user-select: none;
+  }
+  .btn:disabled, .btn-primary:disabled, .btn-secondary:disabled, .btn-ghost:disabled,
+  .btn-danger:disabled, .btn-brass:disabled, .btn[aria-disabled="true"] {
+    opacity: 0.5; cursor: not-allowed;
+  }
+  /* size modifiers — defined after the base so their padding wins */
+  .btn-sm { padding: 0.35rem 0.7rem; font-size: 0.85rem; border-radius: 0.5rem; }
+  .btn-lg { padding: 0.72rem 1.4rem; font-size: 1rem; }
+  .btn-block { width: 100%; }
+
+  /* primary — ink authority with a sliver of depth */
+  .btn-primary {
+    background-image: linear-gradient(180deg, #16325a 0%, var(--color-ink) 100%);
+    color: #fff;
+    box-shadow: 0 1px 2px rgba(11,31,58,0.18), 0 6px 16px -8px rgba(11,31,58,0.5);
+  }
+  .btn-primary:not(:disabled):hover {
+    background-image: linear-gradient(180deg, #1c3b67 0%, var(--color-ink-deep) 100%);
+    box-shadow: 0 2px 4px rgba(11,31,58,0.22), 0 12px 24px -8px rgba(11,31,58,0.55);
+  }
+
+  /* secondary — outlined, with a refined tint on hover (no heavy full invert) */
+  .btn-secondary {
+    background: var(--color-card); color: var(--color-ink);
+    border-color: rgba(11,31,58,0.22);
+  }
+  .btn-secondary:not(:disabled):hover {
+    background: rgba(11,31,58,0.05); border-color: rgba(11,31,58,0.38);
+  }
+
+  /* ghost — quiet text action */
+  .btn-ghost { background: transparent; color: var(--color-ink-soft); }
+  .btn-ghost:not(:disabled):hover { background: rgba(11,31,58,0.06); color: var(--color-ink); }
+
+  /* danger — destructive */
+  .btn-danger {
+    background: var(--color-sanction); color: #fff;
+    box-shadow: 0 1px 2px rgba(180,35,42,0.2), 0 6px 16px -8px rgba(180,35,42,0.5);
+  }
+  .btn-danger:not(:disabled):hover { background: #9d1f25; }
+
+  /* brass — the one reserved accent CTA; use sparingly */
+  .btn-brass {
+    background-image: linear-gradient(180deg, #d6b25c 0%, var(--color-brass) 100%);
+    color: #2a2208;
+    box-shadow: 0 1px 2px rgba(200,162,75,0.28), 0 6px 16px -8px rgba(200,162,75,0.6);
+  }
+  .btn-brass:not(:disabled):hover { background-image: linear-gradient(180deg, #ddbd6b 0%, #c29a40 100%); }
+}
+
+/* Inputs read as one crisp family: a hairline that warms to ink on focus. */
+.input, input.field, select.field, textarea.field {
+  width: 100%; background: var(--color-card); color: var(--color-ink);
+  border: 1px solid var(--color-line); border-radius: 0.625rem;
+  padding: 0.5rem 0.75rem; font-size: 0.95rem;
+}
+.input:focus, .field:focus { border-color: var(--color-ink-soft); }
 
 /* refined, unobtrusive scrollbars on pointer devices */
 @media (pointer: fine) {
