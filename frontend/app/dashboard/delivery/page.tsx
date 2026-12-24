@@ -5,6 +5,7 @@ import { api, ApiError, me } from "@/lib/api";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useToast } from "@/components/Toast";
 
 type ChannelStatus = { provider: string; live: boolean; message: string;
                        sender_id?: string | null; sender?: string | null };
@@ -42,7 +43,7 @@ export default function DeliveryLogPage() {
   const [role, setRole] = useState("");
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
 
   const load = useCallback(() => {
     setErr(null);
@@ -68,14 +69,14 @@ export default function DeliveryLogPage() {
   }, [rows]);
 
   async function clearLogs(query: string, label: string) {
-    setClearing(true); setNotice(null);
+    setClearing(true);
     try {
       const r = await api<{ deleted: number }>(`/api/notifications/logs${query}`, { method: "DELETE" });
-      setNotice(`Cleared ${r.deleted} ${label} log entr${r.deleted === 1 ? "y" : "ies"}.`);
+      toast.ok(`Cleared ${r.deleted} ${label} log entr${r.deleted === 1 ? "y" : "ies"}.`);
       setClearOpen(false);
       load();
     } catch (e) {
-      setNotice(e instanceof ApiError ? e.message : "Could not clear the log.");
+      toast.err(e instanceof ApiError ? e.message : "Could not clear the log.");
     } finally { setClearing(false); }
   }
 
@@ -89,7 +90,7 @@ export default function DeliveryLogPage() {
             Refresh
           </button>
           {isAdmin && rows && rows.length > 0 && (
-            <button onClick={() => { setClearOpen((o) => !o); setNotice(null); }}
+            <button onClick={() => { setClearOpen((o) => !o); }}
                     className="rounded-md border border-sanction/40 text-sanction px-3 py-1.5 text-sm font-medium hover:bg-sanction hover:text-white transition-colors">
               Clear log
             </button>
@@ -122,7 +123,6 @@ export default function DeliveryLogPage() {
         </div>
       )}
 
-      {notice && <p className="text-sm text-ledger">{notice}</p>}
 
       {rows && rows.length > 0 && (
         <div className="grid grid-cols-3 gap-3 fiyox-rise">
