@@ -121,7 +121,7 @@ export default function Landing() {
             <span className="fiyox-in fiyox-in-1 inline-block rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs tracking-wide text-brass">
               School management for Nigerian schools
             </span>
-            <h1 className="fiyox-in fiyox-in-2 mt-5 text-4xl sm:text-5xl font-extrabold leading-[1.08] tracking-tight">
+            <h1 className="fiyox-in fiyox-in-2 mt-5 text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-[1.04] tracking-tight">
               The whole school, in one place your staff can actually run.
             </h1>
             <p className="fiyox-in fiyox-in-3 mt-5 text-base sm:text-lg text-white/80 max-w-xl leading-relaxed">
@@ -130,12 +130,10 @@ export default function Landing() {
               assessment to WAEC-style grades and term report cards.
             </p>
             <div className="fiyox-in fiyox-in-4 mt-8 flex flex-wrap gap-3">
-              <a href="#demo"
-                 className="rounded-md bg-brass text-ink px-5 py-3 text-sm font-semibold shadow-lg shadow-brass/20 hover:brightness-105 hover:-translate-y-0.5 active:scale-95 transition-all duration-200 ease-out">
+              <a href="#demo" className="btn-brass btn-lg">
                 Request a demo
               </a>
-              <Link href="/login"
-                    className="rounded-md border border-white/25 px-5 py-3 text-sm font-semibold text-white hover:bg-white/10 hover:border-white/50 active:scale-95 transition-all duration-200 ease-out">
+              <Link href="/login" className="btn-on-dark btn-lg">
                 Sign in
               </Link>
             </div>
