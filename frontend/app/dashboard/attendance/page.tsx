@@ -321,7 +321,7 @@ function StudentRow({ student, mode, mark, onBoth, onSplit }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm whitespace-nowrap">
           <span className="tabular-nums text-ink-soft mr-2">{student.admission_number}</span>
-          {student.last_name} {student.first_name}
+          {student.first_name} {student.last_name}
           {mark?.am === "holiday" && mark?.pm === "holiday" && (
             <span className="ml-2 text-xs text-brass">Holiday</span>
           )}
