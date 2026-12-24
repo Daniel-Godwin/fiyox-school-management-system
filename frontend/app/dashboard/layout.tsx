@@ -205,7 +205,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           Support mode — viewing <strong>{acting.school}</strong> as {acting.name}
         </span>
         <button onClick={exitAsOwner}
-                className="shrink-0 rounded-md bg-ink text-white px-3 py-1 text-xs font-medium hover:bg-ink-soft">
+                className="shrink-0 btn-primary btn-sm">
           Exit to owner
         </button>
       </div>

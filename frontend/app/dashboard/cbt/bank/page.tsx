@@ -161,7 +161,7 @@ export default function QuestionBank() {
         )}
         {subjectId && !showImport && (
           <button onClick={() => setShowImport(true)}
-                  className="ml-auto rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
+                  className="ml-auto btn-secondary">
             Import from document
           </button>
         )}
@@ -260,7 +260,7 @@ export default function QuestionBank() {
           )}
 
           <button onClick={submit} disabled={saving}
-                  className="rounded-md bg-ink text-white px-5 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {saving ? "Saving…" : editingId ? "Save changes" : "Add to bank"}
           </button>
         </div>

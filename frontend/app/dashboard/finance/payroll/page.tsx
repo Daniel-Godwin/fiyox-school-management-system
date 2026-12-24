@@ -74,7 +74,7 @@ export default function PayrollPage() {
       <div className="rounded-xl border border-line bg-card p-4 flex flex-wrap items-end gap-3">
         <div><label className="block text-xs text-ink-soft mb-1">Run payroll for</label>
           <input type="month" className={field} value={month} onChange={e => setMonth(e.target.value)} /></div>
-        <button onClick={createRun} className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">Run payroll</button>
+        <button onClick={createRun} className="btn-primary">Run payroll</button>
         <p className="text-sm text-ink-soft ml-auto">Monthly salary bill: <span className="font-semibold text-ink tabular">{naira(monthlyTotal)}</span></p>
       </div>
 
@@ -137,7 +137,7 @@ export default function PayrollPage() {
                     <td className="px-3 py-2"><input type="number" className={`${field} w-28`} value={e ? e.gross : String(s.gross)} onChange={ev => edit(s.staff_user_id, "gross", ev.target.value)} /></td>
                     <td className="px-3 py-2"><input type="number" className={`${field} w-24`} value={e ? e.deduction : String(s.deduction)} onChange={ev => edit(s.staff_user_id, "deduction", ev.target.value)} /></td>
                     <td className="px-3 py-2 text-right tabular font-medium">{naira(gross - ded)}</td>
-                    <td className="px-3 py-2 text-right"><button onClick={() => saveSalary(s)} className="rounded-md bg-ink text-white px-3 py-1 text-xs font-medium hover:bg-ink-soft">Save</button></td>
+                    <td className="px-3 py-2 text-right"><button onClick={() => saveSalary(s)} className="btn-primary btn-sm">Save</button></td>
                   </tr>
                 );
               })}

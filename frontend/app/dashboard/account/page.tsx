@@ -161,7 +161,7 @@ export default function AccountPage() {
             <div className="space-y-3">
               {!codeSent ? (
                 <button onClick={sendCode} disabled={vBusy}
-                        className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                        className="btn-primary">
                   {vBusy ? "Sending…" : "Send verification code"}
                 </button>
               ) : (
@@ -173,7 +173,7 @@ export default function AccountPage() {
                            className="w-32 rounded border border-line px-3 py-2 text-sm tracking-widest text-center" />
                   </label>
                   <button onClick={confirmCode} disabled={vBusy || !code.trim()}
-                          className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                          className="btn-primary">
                     {vBusy ? "Checking…" : "Verify"}
                   </button>
                   <button onClick={sendCode} disabled={vBusy}
@@ -225,7 +225,7 @@ export default function AccountPage() {
             </button>
           ) : (
             <button onClick={() => toggleTwoFactor(true)} disabled={tfaBusy}
-                    className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {tfaBusy ? "Saving…" : "Turn on two-factor"}
             </button>
           )}
@@ -262,7 +262,7 @@ export default function AccountPage() {
         </label>
         <div className="flex items-center gap-3">
           <button type="submit" disabled={saving}
-                  className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {saving ? "Saving…" : "Change password"}
           </button>
           {notice && (

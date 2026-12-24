@@ -81,7 +81,7 @@ export default function AnnualReportsPage() {
         </label>
         <div className="flex items-end">
           <button onClick={load} disabled={!sessionId || !armId || busy}
-                  className="rounded-md bg-ink text-white px-5 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {busy ? "Loading…" : "Load broadsheet"}
           </button>
         </div>
@@ -126,7 +126,7 @@ export default function AnnualReportsPage() {
                       </p>
                       {r.computed && (
                         <button onClick={() => openAnnual(r)} disabled={pdfBusy === r.student_id}
-                                className="shrink-0 rounded-md border border-ink text-ink px-3 py-1 text-xs font-medium hover:bg-ink hover:text-white disabled:opacity-50">
+                                className="shrink-0 btn-secondary btn-sm">
                           {pdfBusy === r.student_id ? "Opening…" : "Annual PDF"}
                         </button>
                       )}

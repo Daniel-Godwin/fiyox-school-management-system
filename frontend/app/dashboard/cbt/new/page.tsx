@@ -284,7 +284,7 @@ export default function NewCBT() {
 
         <div className="flex gap-3 pt-2">
           <button onClick={create} disabled={saving}
-                  className="rounded-md bg-ink text-white px-5 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {saving ? "Creating…" : "Create & add questions"}
           </button>
           <button onClick={() => router.push("/dashboard/cbt")}

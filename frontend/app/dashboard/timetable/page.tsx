@@ -264,7 +264,7 @@ export default function TimetablePage() {
               Break / assembly
             </label>
             <button onClick={addPeriod} disabled={busy !== null}
-                    className="rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                    className="btn-secondary btn-sm">
               {busy === "period" ? "Adding…" : "Add period"}
             </button>
           </div>
@@ -393,7 +393,7 @@ export default function TimetablePage() {
           </div>
           <div className="flex items-center gap-3">
             <button onClick={saveLesson} disabled={busy !== null}
-                    className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {busy === "lesson" ? "Saving…" : "Place lesson"}
             </button>
             <button onClick={() => setSlot(null)} disabled={busy !== null}

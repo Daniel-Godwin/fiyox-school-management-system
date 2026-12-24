@@ -98,7 +98,7 @@ export default function CbtBulkImport({ subjectId, onImported, onClose }:
         <input ref={fileRef} type="file" accept=".docx,.pdf"
                className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-ink file:text-white file:px-3 file:py-1.5 file:text-sm" />
         <button onClick={upload} disabled={busy}
-                className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-50">
+                className="btn-secondary">
           {busy && !items ? "Reading…" : "Upload & preview"}
         </button>
       </div>
@@ -173,7 +173,7 @@ export default function CbtBulkImport({ subjectId, onImported, onClose }:
           <div className="flex items-center justify-between pt-1">
             <p className="text-xs text-ink-soft">{includable} selected</p>
             <button onClick={doImport} disabled={busy || includable === 0}
-                    className="rounded-md bg-ink text-white px-5 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {busy ? "Importing…" : `Import ${includable}`}
             </button>
           </div>

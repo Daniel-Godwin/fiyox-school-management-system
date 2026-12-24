@@ -294,7 +294,7 @@ export default function AttendancePage() {
 
           <div className="flex items-center gap-4">
             <button onClick={save} disabled={saving || marked === 0}
-                    className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50 transition-colors">
+                    className="btn-primary">
               {saving ? "Saving…" : `Save register (${marked}/${students.length})`}
             </button>
           </div>

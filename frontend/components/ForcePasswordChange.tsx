@@ -74,7 +74,7 @@ export default function ForcePasswordChange({ onDone }: { onDone: () => void }) 
         {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
         <div className="flex items-center justify-between gap-3">
           <button type="submit" disabled={busy}
-                  className="rounded-md bg-ink text-white px-4 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-60 flex items-center gap-2">
+                  className="btn-primary">
             {busy ? (<><FiyoxLoader size={16} tone="dark" /> Saving…</>) : "Set password & continue"}
           </button>
           <button type="button" onClick={signOut}

@@ -119,7 +119,7 @@ function TestInner() {
             </p>
           </div>
           <p className="text-sm text-sanction">The countdown begins when you click Start. Make sure you are ready and have a steady connection.</p>
-          <button onClick={startExam} className="rounded-md bg-ink text-white px-6 py-2.5 text-sm font-medium hover:bg-ink-soft">Start exam</button>
+          <button onClick={startExam} className="btn-primary">Start exam</button>
         </div>
         <p className="text-center text-xs text-ink-soft mt-6">Powered by Fiyox</p>
       </div>
@@ -165,7 +165,7 @@ function TestInner() {
         <div className="mx-auto max-w-2xl flex items-center justify-between">
           <p className="text-sm text-ink-soft">{answered} of {data.questions.length} answered</p>
           <button onClick={() => doSubmit(false)} disabled={submitting}
-                  className="rounded-md bg-ink text-white px-6 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {submitting ? "Submitting…" : "Submit test"}</button>
         </div>
       </div>

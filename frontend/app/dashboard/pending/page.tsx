@@ -63,7 +63,7 @@ export default function PendingChangesPage() {
           <button
             onClick={syncNow}
             disabled={syncing}
-            className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50"
+            className="btn-primary"
           >
             {syncing ? "Syncing…" : `Sync now (${count})`}
           </button>

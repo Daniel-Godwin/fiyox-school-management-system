@@ -128,7 +128,7 @@ export default function ApplyPage() {
                   You can take it now, or come back through “Check status” when you are ready. You will read the instructions before the timer starts.
                 </p>
                 <Link href={`/apply/${slug}/test?app=${encodeURIComponent(result.application_number)}&code=${encodeURIComponent(result.access_code)}`}
-                      className="inline-block rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft">
+                      className="btn-primary">
                   Take the entrance test
                 </Link>
               </div>
@@ -178,7 +178,7 @@ export default function ApplyPage() {
                 </div>
                 {err && <p className="text-sm text-sanction">{err}</p>}
                 <button onClick={submit} disabled={submitting}
-                        className="rounded-md bg-ink text-white px-6 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                        className="btn-primary">
                   {submitting ? "Submitting…" : "Submit application"}
                 </button>
               </div>
@@ -193,7 +193,7 @@ export default function ApplyPage() {
                   <div><label className={label}>Access code</label><input className={field} value={sCode} onChange={e=>setSCode(e.target.value)} placeholder="6-character code" /></div>
                 </div>
                 {sErr && <p className="text-sm text-sanction">{sErr}</p>}
-                <button onClick={check} className="rounded-md bg-ink text-white px-5 py-2 text-sm font-medium hover:bg-ink-soft">Check</button>
+                <button onClick={check} className="btn-primary">Check</button>
 
                 {status && (() => {
                   const pending = status.status === "applied" || status.status === "shortlisted";
@@ -243,7 +243,7 @@ export default function ApplyPage() {
                             you will read the instructions before the timer starts.
                           </p>
                           <Link href={`/apply/${slug}/test?app=${encodeURIComponent(status.application_number)}&code=${encodeURIComponent(sCode.trim())}`}
-                                className="inline-block rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft">Take the entrance test</Link>
+                                className="btn-primary">Take the entrance test</Link>
                         </div>
                       ) : (
                         /* pending, nothing for the applicant to do */

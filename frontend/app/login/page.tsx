@@ -86,7 +86,7 @@ export default function LoginPage() {
             </div>
             {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
             <button type="submit" disabled={busy}
-                    className="w-full rounded-md bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-70 flex items-center justify-center gap-2">
+                    className="w-full btn-primary">
               {busy ? (<><FiyoxLoader size={18} tone="dark" /> Verifying…</>) : "Verify & sign in"}
             </button>
             <button type="button"
@@ -160,7 +160,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-md bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-70 flex items-center justify-center gap-2 transition-colors"
+            className="w-full btn-primary"
           >
             {busy ? (<><FiyoxLoader size={18} tone="dark" /> Signing in…</>) : "Sign in"}
           </button>

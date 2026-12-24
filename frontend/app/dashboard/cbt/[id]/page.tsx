@@ -199,7 +199,7 @@ function QuestionEditor({ examId, initial, onSaved, onCancel }: {
 
       <div className="flex gap-2 pt-1">
         <button onClick={save} disabled={saving}
-                className="rounded-md bg-ink text-white px-4 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                className="btn-primary btn-sm">
           {saving ? "Saving…" : initial ? "Save changes" : "Add question"}
         </button>
         <button onClick={onCancel}
@@ -344,7 +344,7 @@ export default function CBTBuilder() {
         <div className="flex flex-wrap items-center gap-2">
           {exam.status === "published" && (
             <Link href={`/dashboard/cbt/${id}/monitor`}
-                  className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
+                  className="btn-secondary">
               Monitor live
             </Link>
           )}
@@ -411,7 +411,7 @@ export default function CBTBuilder() {
         {!isDraft && exam.component_id && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button onClick={syncScores} disabled={syncing}
-                    className="rounded-md border border-ink text-ink px-4 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-50">
+                    className="btn-secondary btn-sm">
               {syncing ? "Syncing…" : "Sync scores to results"}
             </button>
             <span className="text-xs text-ink-soft">
@@ -453,7 +453,7 @@ export default function CBTBuilder() {
             )}
             {isDraft && (
               <a href="/dashboard/cbt/bank"
-                 className="inline-block rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
+                 className="btn-secondary">
                 Manage question bank →
               </a>
             )}
@@ -492,7 +492,7 @@ export default function CBTBuilder() {
                      onChange={(e) => setPullCount(Number(e.target.value))}
                      className="w-20 rounded-md border border-line bg-white px-2 py-1 text-sm" />
               <button onClick={fillFromBank} disabled={pulling || pullCount < 1}
-                      className="rounded-md bg-ink text-white px-4 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                      className="btn-primary btn-sm">
                 {pulling ? "Adding…" : "Add from bank"}
               </button>
               {pullCount > bank.total && (
@@ -546,7 +546,7 @@ export default function CBTBuilder() {
                           onCancel={() => setAdding(false)} />
         ) : (
           <button onClick={() => setAdding(true)}
-                  className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white">
+                  className="btn-secondary">
             + Add question
           </button>
         ))}

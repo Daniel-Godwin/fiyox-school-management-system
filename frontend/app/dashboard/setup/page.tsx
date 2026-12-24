@@ -682,7 +682,7 @@ export default function SetupPage() {
             </label>
           </div>
           <button onClick={runQuickSetup} disabled={busy !== null}
-                  className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                  className="btn-primary">
             {busy === "quick" ? "Setting up…" : "Set up my school"}
           </button>
         </section>
@@ -747,7 +747,7 @@ export default function SetupPage() {
                      placeholder="08031234567" inputMode="tel"
                      className="rounded border border-line px-2 py-1.5 text-sm w-44" />
               <button onClick={sendTestSms} disabled={busy !== null || !testPhone.trim()}
-                      className="rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                      className="btn-secondary btn-sm">
                 {busy === "sms" ? "Sending…" : "Send test"}
               </button>
             </div>
@@ -765,7 +765,7 @@ export default function SetupPage() {
           with you at any time.
         </p>
         <button onClick={exportSchoolData} disabled={busy !== null}
-                className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                className="btn-secondary">
           {busy === "export" ? "Preparing…" : "Download full export (.xlsx)"}
         </button>
       </section>
@@ -856,7 +856,7 @@ export default function SetupPage() {
             </div>
             <button onClick={() => saveAdmissionPattern(admPrefix.trim(), admPad)}
                     disabled={busy === "admission"}
-                    className="rounded-md bg-ink text-white px-4 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {busy === "admission" ? "Saving…" : "Save format"}
             </button>
           </div>
@@ -1045,12 +1045,12 @@ export default function SetupPage() {
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button onClick={addBand} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">+ Add band</button>
             <button onClick={saveGrading} disabled={busy === "grading"}
-                    className="rounded-md bg-ink text-white px-4 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary btn-sm">
               {busy === "grading" ? "Saving…" : "Save grading system"}
             </button>
             {!gIsWaec && (
               <button onClick={useWaec} disabled={busy === "grading"}
-                      className="rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-50">
+                      className="btn-secondary btn-sm">
                 Reset to WAEC standard
               </button>
             )}
@@ -1117,12 +1117,12 @@ export default function SetupPage() {
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button onClick={addPBand} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">+ Add band</button>
             <button onClick={savePrimaryGrading} disabled={busy === "pgrading"}
-                    className="rounded-md bg-ink text-white px-4 py-1.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary btn-sm">
               {busy === "pgrading" ? "Saving…" : "Save primary scale"}
             </button>
             {pIsCustom && (
               <button onClick={resetPrimaryGrading} disabled={busy === "pgrading"}
-                      className="rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-50">
+                      className="btn-secondary btn-sm">
                 Reset to default scale
               </button>
             )}
@@ -1157,7 +1157,7 @@ export default function SetupPage() {
                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTrait(); } }}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
             <button onClick={addTrait} disabled={busy !== null || !newTrait.trim()}
-                    className="rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                    className="btn-secondary btn-sm">
               {busy === "traits" ? "Saving…" : "Add trait"}
             </button>
           </div>
@@ -1191,7 +1191,7 @@ export default function SetupPage() {
                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPsy(); } }}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
             <button onClick={addPsy} disabled={busy !== null || !newPsy.trim()}
-                    className="rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                    className="btn-secondary btn-sm">
               {busy === "psy" ? "Saving…" : "Add skill"}
             </button>
           </div>
@@ -1256,7 +1256,7 @@ export default function SetupPage() {
             </select>
           </div>
           <button onClick={addComment} disabled={busy !== null || !newComment.text.trim()}
-                  className="mt-2 rounded-md border border-ink text-ink px-3 py-1.5 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                  className="mt-2 btn-secondary btn-sm">
             {busy === "comment" ? "Adding…" : "Add comment"}
           </button>
         </section>
@@ -1372,7 +1372,7 @@ export default function SetupPage() {
               <option value="senior">Senior (SS)</option>
             </select>
             <button onClick={addClass} disabled={busy !== null}
-                    className="rounded-md border border-ink text-ink px-3 py-1.5 text-xs font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                    className="btn-secondary btn-sm">
               {busy === "class" ? "Adding…" : "Add class"}
             </button>
           </div>
@@ -1390,7 +1390,7 @@ export default function SetupPage() {
                    onChange={(e) => setNewArm({ ...newArm, name: e.target.value })}
                    className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
             <button onClick={addArm} disabled={busy !== null}
-                    className="rounded-md border border-ink text-ink px-3 py-1.5 text-xs font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                    className="btn-secondary btn-sm">
               {busy === "arm" ? "Adding…" : "Add arm"}
             </button>
           </div>
@@ -1423,7 +1423,7 @@ export default function SetupPage() {
                    onChange={(e) => setNewSubject({ ...newSubject, code: e.target.value })}
                    className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
             <button onClick={addSubject} disabled={busy !== null}
-                    className="rounded-md border border-ink text-ink px-3 py-1.5 text-xs font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                    className="btn-secondary btn-sm">
               {busy === "subject" ? "Adding…" : "Add subject"}
             </button>
           </div>

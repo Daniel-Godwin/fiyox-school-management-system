@@ -81,7 +81,7 @@ export default function ForgotPasswordPage() {
               </div>
               {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
               <button type="submit" disabled={busy}
-                      className="w-full rounded-md bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-70 flex items-center justify-center gap-2">
+                      className="w-full btn-primary">
                 {busy ? (<><FiyoxLoader size={18} tone="dark" /> Sending…</>) : "Send reset code"}
               </button>
             </form>
@@ -115,7 +115,7 @@ export default function ForgotPasswordPage() {
               </div>
               {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
               <button type="submit" disabled={busy}
-                      className="w-full rounded-md bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-70 flex items-center justify-center gap-2">
+                      className="w-full btn-primary">
                 {busy ? (<><FiyoxLoader size={18} tone="dark" /> Resetting…</>) : "Set new password"}
               </button>
               <button type="button" onClick={() => { setStage("request"); setError(null); }}
@@ -134,7 +134,7 @@ export default function ForgotPasswordPage() {
                 Your password has been reset. You can now sign in with your new password.
               </p>
               <button onClick={() => router.replace("/login")}
-                      className="w-full rounded-md bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink-soft">
+                      className="w-full btn-primary">
                 Back to sign in
               </button>
             </div>

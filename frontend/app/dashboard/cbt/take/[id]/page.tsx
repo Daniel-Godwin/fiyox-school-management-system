@@ -354,7 +354,7 @@ export default function TakeCBT() {
             <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-3">{data.exam.instructions}</p>
           )}
           <button onClick={beginProctored}
-                  className="rounded-md bg-ink text-white px-6 py-2.5 text-sm font-medium hover:bg-ink-soft">
+                  className="btn-primary">
             Enter full screen & begin
           </button>
         </div>
@@ -434,7 +434,7 @@ export default function TakeCBT() {
       <div className="fixed bottom-0 inset-x-0 md:left-[230px] border-t border-line bg-card/95 backdrop-blur px-4 sm:px-6 py-3 flex items-center justify-between">
         <p className="text-sm text-ink-soft">{answered} of {data.questions.length} answered</p>
         <button onClick={() => doSubmit(false)} disabled={submitting}
-                className="rounded-md bg-ink text-white px-6 py-2 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                className="btn-primary">
           {submitting ? "Submitting…" : "Submit test"}
         </button>
       </div>
@@ -485,7 +485,7 @@ export default function TakeCBT() {
                   : " Please don't switch tabs or apps."}
             </p>
             <button onClick={() => setWarning(null)}
-                    className="rounded-md bg-ink text-white px-5 py-2 text-sm font-medium hover:bg-ink-soft">
+                    className="btn-primary">
               I understand
             </button>
           </div>

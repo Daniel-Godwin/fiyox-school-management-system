@@ -233,7 +233,7 @@ export default function EndOfTermPage() {
         <h2 className="text-sm font-medium">Report-card comments</h2>
         <p className="text-xs text-ink-soft">{ai?.message}</p>
         <button onClick={regenerateComments} disabled={busy !== null || !armId || !termId}
-                className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                className="btn-secondary">
           {busy === "ai" ? "Writing…" : "Regenerate comments for this class"}
         </button>
         <p className="text-xs text-ink-soft">
@@ -252,7 +252,7 @@ export default function EndOfTermPage() {
         </div>
 
         <button onClick={runPreview} disabled={busy !== null || !armId}
-                className="rounded-md border border-ink text-ink px-4 py-2 text-sm font-medium hover:bg-ink hover:text-white disabled:opacity-40">
+                className="btn-secondary">
           {busy === "preview" ? "Checking…" : "Preview promotion"}
         </button>
 
@@ -293,7 +293,7 @@ export default function EndOfTermPage() {
             </p>
 
             <button onClick={commitPromotion} disabled={busy !== null}
-                    className="rounded-md bg-ink text-white px-5 py-2.5 text-sm font-medium hover:bg-ink-soft disabled:opacity-50">
+                    className="btn-primary">
               {busy === "commit"
                 ? "Working…"
                 : preview.graduating_class ? "Graduate these students" : "Promote the class"}
