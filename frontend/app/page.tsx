@@ -85,7 +85,7 @@ export default function Landing() {
       {/* top bar */}
       <header className={`sticky top-0 z-40 border-b text-white transition-all duration-300 ease-out ${
         scrolled
-          ? "border-white/10 bg-ink/70 backdrop-blur-xl shadow-lg shadow-black/30"
+          ? "border-white/10 bg-ink/90 sm:bg-ink/70 backdrop-blur-xl shadow-lg shadow-black/30"
           : "border-white/10 bg-ink/95 backdrop-blur"}`}>
         <div className={`mx-auto max-w-6xl compact:max-w-[82rem] flex items-center justify-between px-5 transition-all duration-300 ease-out ${
           scrolled ? "py-1.5" : "py-2.5"}`}>
@@ -372,7 +372,7 @@ function ReportCardPreview() {
             <div className="text-[11px] text-white/70">{data.subtitle}</div>
           </div>
         </div>
-        <div className="p-5">
+        <div className="p-4 sm:p-5">
           {/* key on level so the whole body fades + rises in on each toggle */}
           <div key={level} className="fiyox-swap">
             <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 text-[13px]">
@@ -389,18 +389,21 @@ function ReportCardPreview() {
                 </div>
               ))}
             </div>
-            <div className="mt-4 flex items-center justify-between rounded-lg bg-paper px-4 py-3">
+            {/* Summary: three content-sized columns spread across the box. On phones the
+                figures scale with the screen width and the middle label drops "in class",
+                so the three never run into each other (they needed ~233px of a 234px box at 360px). */}
+            <div className="mt-4 grid grid-cols-[auto_auto_auto] items-end justify-between gap-x-3 rounded-lg bg-paper px-3 py-3 sm:px-4">
               <div>
                 <div className="text-[11px] text-ink-soft">Average</div>
-                <div className="text-lg font-bold tabular-nums">{data.average}</div>
+                <div className="whitespace-nowrap text-[length:clamp(0.85rem,4.6vw,1rem)] sm:text-lg font-bold tabular-nums">{data.average}</div>
               </div>
-              <div className="text-right">
-                <div className="text-[11px] text-ink-soft">Position in class</div>
-                <div className="text-lg font-bold">{data.position}</div>
+              <div className="text-center sm:text-right">
+                <div className="text-[11px] text-ink-soft">Position<span className="hidden sm:inline"> in class</span></div>
+                <div className="whitespace-nowrap text-[length:clamp(0.85rem,4.6vw,1rem)] sm:text-lg font-bold">{data.position}</div>
               </div>
               <div className="text-right">
                 <div className="text-[11px] text-ink-soft">Status</div>
-                <div className="text-lg font-bold text-ledger">{data.status}</div>
+                <div className="whitespace-nowrap text-[length:clamp(0.85rem,4.6vw,1rem)] sm:text-lg font-bold text-ledger">{data.status}</div>
               </div>
             </div>
           </div>
@@ -520,7 +523,7 @@ function DemoForm() {
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-5 sm:p-6 compact:p-5 space-y-4 compact:space-y-3 shadow-sm">
+    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-4 sm:p-6 compact:p-5 space-y-4 compact:space-y-3 shadow-sm">
       {/* trust badge */}
       <div className="flex items-center gap-2 rounded-lg bg-ledger/10 px-3 py-2 text-xs font-semibold text-ledger ring-1 ring-ledger/20">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
@@ -575,13 +578,16 @@ function PillGroup({ label, options, value, onChange }: {
   return (
     <div>
       <span className="block text-xs font-semibold text-ink-soft mb-1.5">{label}</span>
-      <div className="flex flex-wrap gap-2">
+      {/* Phones: one row of equal-width pills, so no option is left alone on a
+          second line. From sm up the pills keep their natural widths. */}
+      <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
         {options.map((opt) => {
           const active = value === opt;
           return (
             <button key={opt} type="button" aria-pressed={active}
                     onClick={() => onChange(active ? "" : opt)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
+                    className={`w-full sm:w-auto whitespace-nowrap rounded-full px-1 sm:px-3.5 py-1.5 text-center
+                                text-xs pill-fit font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
                       active
                         ? "bg-ledger text-white ring-ledger shadow-sm"
                         : "bg-white text-ink-soft ring-line hover:text-ink hover:ring-ledger/50"}`}>

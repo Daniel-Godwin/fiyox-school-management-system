@@ -403,6 +403,16 @@ select:focus, textarea:focus {
 @media (min-width: 1024px) {
   .landing-screen { min-height: calc(100dvh - 3.3rem); scroll-margin-top: 3.2rem; }
 }
+/* Phones and tablets: keep anchor jumps (#demo) and the field the browser scrolls
+   to on focus clear of the sticky header (about 3.7rem tall with 44px tap targets). */
+@media (max-width: 1023px) {
+  html:has(.landing) { scroll-padding-top: 4.5rem; }
+}
+/* Demo-form pills on phones: sized so three fit one row down to a 320px screen.
+   Placed after the .text-xs rule above so it wins over that rule's !important. */
+@media (max-width: 639px) {
+  .pill-fit { font-size: clamp(0.68rem, 3.9vw, 0.78rem) !important; }
+}
 @media (min-width: 1024px) and (max-height: 940px) { html:has(.landing) { font-size: 16px; } }
 @media (min-width: 1024px) and (max-height: 800px) { html:has(.landing) { font-size: 15px; } }
 @media (min-width: 1024px) and (max-height: 680px) { html:has(.landing) { font-size: 14px; } }
