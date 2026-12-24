@@ -141,6 +141,35 @@ button:disabled {
 .card {
   box-shadow: 0 1px 2px rgba(11, 31, 58, 0.05), 0 4px 14px -6px rgba(11, 31, 58, 0.11);
 }
+
+/* ---- dashboard premium surfaces ---- */
+
+/* The content canvas: a quiet layered ground (cool base + two faint brand
+   glows) so white cards read as genuinely elevated rather than flat on grey. */
+.dash-canvas {
+  background-color: #eef1f6;
+  background-image:
+    radial-gradient(55rem 38rem at 100% -8%, rgba(200,162,75,0.055), transparent 62%),
+    radial-gradient(48rem 38rem at -8% 108%, rgba(30,122,79,0.05), transparent 62%);
+}
+
+/* The navy sidebar gets depth from a top-to-bottom gradient + a hairline edge. */
+.dash-rail {
+  background-image: linear-gradient(180deg, #0c2446 0%, var(--color-ink) 45%, var(--color-ink-deep) 100%);
+  border-right: 1px solid rgba(255,255,255,0.06);
+}
+.dash-topbar {
+  background-image: linear-gradient(90deg, var(--color-ink) 0%, var(--color-ink-deep) 100%);
+}
+
+/* Data tables: a quiet, legible header and a soft row hover, applied only
+   inside an opted-in wrapper so bespoke tables are never disturbed. */
+.table-premium thead th {
+  font-weight: 600; color: var(--color-ink-soft);
+  font-size: 0.8rem; letter-spacing: 0.01em;
+}
+.table-premium tbody tr { transition: background-color 0.12s ease; }
+.table-premium tbody tr:hover { background-color: rgba(11,31,58,0.025); }
 .card-interactive { cursor: pointer; }
 /* cards gently raise when hovered, signalling they are live surfaces */
 .card-interactive:hover {

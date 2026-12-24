@@ -139,7 +139,7 @@ export default function FinancePage() {
           </div>
           {expenses && expenses.expenses.length > 0 ? (
             <div className="overflow-x-auto rounded-xl border border-line bg-card">
-              <table className="w-full text-sm">
+              <table className="table-premium w-full text-sm">
                 <thead><tr className="bg-ink text-white text-left"><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Description</th><th className="px-3 py-2 font-medium">Category</th><th className="px-3 py-2 font-medium text-right">Amount</th><th></th></tr></thead>
                 <tbody>{expenses.expenses.map((e, i) => (
                   <tr key={e.id} className={i % 2 ? "bg-paper/50" : ""}>
@@ -167,7 +167,7 @@ export default function FinancePage() {
           </div>
           {income && income.income.length > 0 ? (
             <div className="overflow-x-auto rounded-xl border border-line bg-card">
-              <table className="w-full text-sm">
+              <table className="table-premium w-full text-sm">
                 <thead><tr className="bg-ink text-white text-left"><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Source</th><th className="px-3 py-2 font-medium text-right">Amount</th><th></th></tr></thead>
                 <tbody>{income.income.map((x, i) => (
                   <tr key={x.id} className={i % 2 ? "bg-paper/50" : ""}>

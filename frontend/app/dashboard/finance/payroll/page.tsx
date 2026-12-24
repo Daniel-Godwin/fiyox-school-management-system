@@ -98,7 +98,7 @@ export default function PayrollPage() {
                     </div>
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-line">
-                    <table className="w-full text-sm">
+                    <table className="table-premium w-full text-sm">
                       <thead><tr className="bg-ink text-white text-left"><th className="px-3 py-2 font-medium">Staff</th><th className="px-3 py-2 font-medium text-right">Gross</th><th className="px-3 py-2 font-medium text-right">Deduction</th><th className="px-3 py-2 font-medium text-right">Net</th><th className="px-3 py-2 font-medium text-right">Status</th></tr></thead>
                       <tbody>{openRun.payslips.map((p, i) => (
                         <tr key={p.id} className={i % 2 ? "bg-paper/50" : ""}>
@@ -124,7 +124,7 @@ export default function PayrollPage() {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">Staff salaries</h2>
         <div className="overflow-x-auto rounded-xl border border-line bg-card">
-          <table className="w-full text-sm">
+          <table className="table-premium w-full text-sm">
             <thead><tr className="bg-ink text-white text-left"><th className="px-3 py-2 font-medium">Staff</th><th className="px-3 py-2 font-medium">Gross (₦)</th><th className="px-3 py-2 font-medium">Deduction (₦)</th><th className="px-3 py-2 font-medium text-right">Net</th><th></th></tr></thead>
             <tbody>
               {salaries.map((s, i) => {

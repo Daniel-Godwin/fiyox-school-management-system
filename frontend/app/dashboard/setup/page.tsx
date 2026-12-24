@@ -1003,7 +1003,7 @@ export default function SetupPage() {
           </p>
 
           <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full text-sm">
+            <table className="table-premium w-full text-sm">
               <thead>
                 <tr className="bg-ink text-white text-left">
                   <th className="px-3 py-2 font-medium">Grade</th>
@@ -1075,7 +1075,7 @@ export default function SetupPage() {
           </p>
 
           <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full text-sm">
+            <table className="table-premium w-full text-sm">
               <thead>
                 <tr className="bg-ink text-white text-left">
                   <th className="px-3 py-2 font-medium">Grade</th>
@@ -1210,7 +1210,7 @@ export default function SetupPage() {
 
           {bank.length > 0 && (
             <div className="overflow-x-auto rounded-lg border border-line mb-3">
-              <table className="min-w-[520px] w-full text-sm">
+              <table className="table-premium min-w-[520px] w-full text-sm">
                 <thead>
                   <tr className="bg-paper text-left text-xs text-ink-soft">
                     <th className="px-3 py-1.5 font-medium">Comment</th>

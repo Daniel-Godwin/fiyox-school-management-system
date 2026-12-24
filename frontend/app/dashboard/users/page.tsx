@@ -705,7 +705,7 @@ export default function UsersPage() {
 
       {/* ---- tablet / desktop: the full table ---- */}
       <div className="hidden md:block overflow-x-auto rounded-lg border border-line bg-card">
-        <table className="min-w-full text-sm">
+        <table className="table-premium min-w-full text-sm">
           <thead>
             <tr className="bg-ink text-white text-left">
               <th className="px-3 py-2 font-medium">Name</th>

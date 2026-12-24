@@ -167,7 +167,7 @@ export default function DeliveryLogPage() {
 
       {rows && rows.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-line bg-card">
-          <table className="min-w-full text-sm">
+          <table className="table-premium min-w-full text-sm">
             <thead>
               <tr className="bg-ink text-white text-left">
                 <th className="px-3 py-2 font-medium">Time</th>

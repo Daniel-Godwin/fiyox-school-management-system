@@ -536,7 +536,7 @@ export default function FeesPage() {
 
             {/* structures for this term */}
             {structures.length > 0 && (
-              <table className="text-sm">
+              <table className="table-premium text-sm">
                 <thead>
                   <tr className="text-left text-xs text-ink-soft">
                     <th className="pr-6 py-1 font-medium">Class</th>
@@ -714,7 +714,7 @@ export default function FeesPage() {
 
       {invoices.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-line bg-card">
-          <table className="min-w-full text-sm">
+          <table className="table-premium min-w-full text-sm">
             <thead>
               <tr className="bg-ink text-white text-left">
                 <th className="px-3 py-2 font-medium">Student</th>
@@ -927,7 +927,7 @@ export default function FeesPage() {
 
         {debtors && debtors.count > 0 && (
           <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="min-w-[720px] w-full text-sm">
+            <table className="table-premium min-w-[720px] w-full text-sm">
               <thead>
                 <tr className="bg-ink text-white text-left">
                   <th className="px-3 py-2 font-medium">Student</th>
@@ -1018,7 +1018,7 @@ export default function FeesPage() {
             </div>
 
             <div className="overflow-x-auto rounded-md border border-line">
-              <table className="min-w-[640px] w-full text-sm">
+              <table className="table-premium min-w-[640px] w-full text-sm">
                 <thead>
                   <tr className="bg-paper text-left text-xs uppercase tracking-wide text-ink-soft">
                     <th className="px-3 py-2">Ref / teller no.</th>

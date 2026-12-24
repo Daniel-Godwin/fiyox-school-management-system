@@ -166,7 +166,7 @@ export default function OwnerDashboard({ user }: { user: User }) {
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-line bg-card">
-            <table className="min-w-full text-sm">
+            <table className="table-premium min-w-full text-sm">
               <thead>
                 <tr className="bg-ink text-white text-left">
                   <th className="px-4 py-2.5 font-medium">School</th>
