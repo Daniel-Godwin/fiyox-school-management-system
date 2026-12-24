@@ -171,25 +171,25 @@ export default function AttendancePage() {
         subtitle="Two sessions a day — morning (\) and afternoon (/). Re-saving a day corrects it; every correction is recorded in the audit trail." />
 
       {/* top control bar */}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="card bg-card border border-line rounded-xl p-4 sm:p-5 flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Class</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Class</span>
           <select value={armId} onChange={(e) => setArmId(e.target.value)}
-                  className="rounded-md border border-line bg-white px-3 py-2 text-sm">
+                  className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
             <option value="">Select class…</option>
             {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
         </label>
         <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Date</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Date</span>
           <input type="date" value={date} max={today()}
                  onChange={(e) => setDate(e.target.value)}
-                 className="rounded-md border border-line bg-white px-3 py-2 text-sm" />
+                 className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
         </label>
 
         {/* roll-call mode segmented toggle */}
         <div className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Roll call</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Roll call</span>
           <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
             {([["full_day", "Full day (AM+PM)"], ["split", "Split (AM / PM)"]] as const).map(([v, lbl]) => (
               <button key={v} onClick={() => setMode(v)}
