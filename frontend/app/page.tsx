@@ -85,7 +85,7 @@ export default function Landing() {
       {/* top bar */}
       <header className={`sticky top-0 z-40 border-b text-white transition-all duration-300 ease-out ${
         scrolled
-          ? "border-white/10 bg-ink/70 backdrop-blur-xl shadow-lg shadow-black/30"
+          ? "border-white/10 bg-ink/95 backdrop-blur-xl shadow-lg shadow-black/30"
           : "border-white/10 bg-ink/95 backdrop-blur"}`}>
         <div className={`mx-auto max-w-6xl compact:max-w-[82rem] flex items-center justify-between px-5 transition-all duration-300 ease-out ${
           scrolled ? "py-1.5" : "py-2.5"}`}>
@@ -365,7 +365,7 @@ function ReportCardPreview() {
       <div className="relative rounded-xl bg-white text-ink shadow-2xl ring-1 ring-black/5 overflow-hidden
                       transition-transform duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_30px_60px_-15px_rgba(0,0,0,0.4)]">
         <div className="bg-ink text-white px-5 py-3 flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-brass text-ink font-bold">{data.badge}</span>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brass text-ink font-bold">{data.badge}</span>
           <div className="leading-tight">
             {/* key on level so the heading re-animates when switching */}
             <div key={data.school} className="fiyox-swap text-sm font-semibold">{data.school}</div>
@@ -389,18 +389,18 @@ function ReportCardPreview() {
                 </div>
               ))}
             </div>
-            <div className="mt-4 flex items-center justify-between rounded-lg bg-paper px-4 py-3">
+            <div className="mt-4 flex items-center justify-between gap-2 whitespace-nowrap rounded-lg bg-paper px-3 sm:px-4 py-3">
               <div>
                 <div className="text-[11px] text-ink-soft">Average</div>
-                <div className="text-lg font-bold tabular-nums">{data.average}</div>
+                <div className="text-base sm:text-lg font-bold tabular-nums">{data.average}</div>
               </div>
               <div className="text-right">
-                <div className="text-[11px] text-ink-soft">Position in class</div>
-                <div className="text-lg font-bold">{data.position}</div>
+                <div className="text-[11px] text-ink-soft">Position<span className="hidden sm:inline"> in class</span></div>
+                <div className="text-base sm:text-lg font-bold">{data.position}</div>
               </div>
               <div className="text-right">
                 <div className="text-[11px] text-ink-soft">Status</div>
-                <div className="text-lg font-bold text-ledger">{data.status}</div>
+                <div className="text-base sm:text-lg font-bold text-ledger">{data.status}</div>
               </div>
             </div>
           </div>
@@ -531,10 +531,10 @@ function DemoForm() {
       </div>
 
       <div className="grid sm:grid-cols-2 gap-3">
-        <Field label="School name" value={form.school_name} onChange={set("school_name")} placeholder="e.g. Government Secondary School" />
+        <Field label="School name" value={form.school_name} onChange={set("school_name")} placeholder="e.g. Greenfield College" />
         <Field label="Your name" value={form.contact_name} onChange={set("contact_name")} placeholder="Principal / proprietor" />
         <Field label="Email" type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" />
-        <Field label="Phone (optional)" value={form.phone} onChange={set("phone")} placeholder="080…"
+        <Field label="Phone (optional)" type="tel" value={form.phone} onChange={set("phone")} placeholder="080…"
                invalid={phoneInvalid} hint={phoneInvalid ? "Use a Nigerian format, e.g. 08012345678" : undefined} />
       </div>
 
@@ -545,7 +545,7 @@ function DemoForm() {
       </div>
 
       <label className="block">
-        <span className="block text-xs font-semibold text-ink-soft mb-1">Anything you&apos;d like us to know (optional)</span>
+        <span className="block text-xs font-semibold text-ink-soft mb-1">Message (optional)</span>
         <textarea value={form.message} onChange={set("message")} rows={2}
                   className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none
                              focus:border-ledger focus:ring-2 focus:ring-ledger/20 transition-all duration-150 ease-out"
@@ -581,7 +581,7 @@ function PillGroup({ label, options, value, onChange }: {
           return (
             <button key={opt} type="button" aria-pressed={active}
                     onClick={() => onChange(active ? "" : opt)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
+                    className={`flex-auto sm:flex-none whitespace-nowrap rounded-full px-2 py-2 sm:px-3.5 sm:py-1.5 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
                       active
                         ? "bg-ledger text-white ring-ledger shadow-sm"
                         : "bg-white text-ink-soft ring-line hover:text-ink hover:ring-ledger/50"}`}>
