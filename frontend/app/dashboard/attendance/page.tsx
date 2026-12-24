@@ -6,6 +6,7 @@ import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useToast } from "@/components/Toast";
 
 type Arm = { id: string; label: string };
 type Student = {
@@ -41,6 +42,7 @@ export default function AttendancePage() {
   const [sortByAdmission, setSortByAdmission] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const toast = useToast();
 
   // the school's configured default roll-call mode
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function AttendancePage() {
       afternoon_status: marks[s.id].pm,
     }));
     if (records.length === 0) {
-      setNotice({ kind: "err", text: "Mark at least one student first." });
+      toast.err("Mark at least one student first.");
       return;
     }
     setSaving(true); setNotice(null);
@@ -150,17 +152,17 @@ export default function AttendancePage() {
         void putCache(`/api/attendance/register?arm_id=${armId}&date=${date}`,
           records.map((rec) => ({ student_id: rec.student_id,
             morning_status: rec.morning_status, afternoon_status: rec.afternoon_status })));
-        setNotice({ kind: "ok", text: "Saved on this device — it will sync automatically when you're back online." });
+        toast.ok("Saved on this device — it will sync automatically when you're back online.");
       } else {
         const res = r.result ?? { created: 0, updated: 0, unchanged: 0 };
         const parts = [];
         if (res.created) parts.push(`${res.created} marked`);
         if (res.updated) parts.push(`${res.updated} corrected`);
         if (res.unchanged) parts.push(`${res.unchanged} unchanged`);
-        setNotice({ kind: "ok", text: `Register saved — ${parts.join(", ") || "no changes"}.` });
+        toast.ok(`Register saved — ${parts.join(", ") || "no changes"}.`);
       }
     } catch (e) {
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Save failed. Check your connection and try again." });
+      toast.err(e instanceof ApiError ? e.message : "Save failed. Check your connection and try again.");
     } finally { setSaving(false); }
   }
 
@@ -171,25 +173,25 @@ export default function AttendancePage() {
         subtitle="Two sessions a day — morning (\) and afternoon (/). Re-saving a day corrects it; every correction is recorded in the audit trail." />
 
       {/* top control bar */}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="card bg-card border border-line rounded-xl p-4 sm:p-5 flex flex-wrap items-end gap-3">
         <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Class</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Class</span>
           <select value={armId} onChange={(e) => setArmId(e.target.value)}
-                  className="rounded-md border border-line bg-white px-3 py-2 text-sm">
+                  className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
             <option value="">Select class…</option>
             {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
         </label>
         <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Date</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Date</span>
           <input type="date" value={date} max={today()}
                  onChange={(e) => setDate(e.target.value)}
-                 className="rounded-md border border-line bg-white px-3 py-2 text-sm" />
+                 className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
         </label>
 
         {/* roll-call mode segmented toggle */}
         <div className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Roll call</span>
+          <span className="block text-sm font-medium text-ink mb-1.5">Roll call</span>
           <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
             {([["full_day", "Full day (AM+PM)"], ["split", "Split (AM / PM)"]] as const).map(([v, lbl]) => (
               <button key={v} onClick={() => setMode(v)}
@@ -326,15 +328,15 @@ function StudentRow({ student, mode, mark, onBoth, onSplit }: {
         </span>
 
         {mode === "full_day" && !showSplit && (
-          <div className="flex items-center gap-1.5">
-            <div className="flex gap-1.5" role="radiogroup" aria-label={`${student.first_name} attendance`}>
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${student.first_name} attendance`}>
               {STATUSES.map((st) => (
                 <Pill key={st.value} active={am === st.value && pm === st.value}
                       on={st.on} onClick={() => onBoth(st.value)}>{st.label}</Pill>
               ))}
             </div>
             <button onClick={() => setOverride(true)} title="Split this student's morning / afternoon"
-                    className="rounded-md border border-line px-2 py-1 text-xs text-ink-soft hover:border-ink hover:text-ink transition-colors">
+                    className="shrink-0 rounded-md border border-line px-2.5 py-1 text-xs text-ink-soft hover:border-ink hover:text-ink transition-colors">
               AM/PM
             </button>
           </div>
@@ -375,7 +377,7 @@ function Pill({ active, on, onClick, compact, children }: {
 }) {
   return (
     <button role="radio" aria-checked={active} onClick={onClick}
-            className={`rounded-full border font-medium transition-colors ${
+            className={`shrink-0 whitespace-nowrap rounded-full border font-medium transition-colors ${
               compact ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-xs"} ${
               active ? on : "border-line bg-white text-ink-soft hover:border-ink"}`}>
       {children}

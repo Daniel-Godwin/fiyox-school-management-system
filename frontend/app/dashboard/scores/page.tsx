@@ -252,29 +252,32 @@ export default function ScoreEntryPage() {
         subtitle="Pick a term, class and subject, then fill the sheet. Corrections are recorded in the audit trail." />
 
       {/* selectors */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl">
-        {[
-          { label: "Term", value: termId, set: setTermId,
-            opts: terms.map((t) => ({ id: t.id, label: `${t.name} term · ${t.session}` })) },
-          { label: "Class", value: armId, set: setArmId,
-            opts: allowedArms.map((a) => ({ id: a.id, label: a.label })) },
-          { label: "Subject", value: subjectId, set: setSubjectId,
-            opts: allowedSubjects.map((s) => ({ id: s.id, label: s.name })) },
-        ].map((f) => (
-          <label key={f.label} className="block">
-            <span className="block text-xs font-medium text-ink-soft mb-1">{f.label}</span>
-            <select
-              value={f.value}
-              onChange={(e) => f.set(e.target.value)}
-              className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm"
-            >
-              <option value="">Select {f.label.toLowerCase()}…</option>
-              {f.opts.map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
-              ))}
-            </select>
-          </label>
-        ))}
+      <div className="card bg-card border border-line rounded-xl p-4 sm:p-5 max-w-3xl">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft mb-3">Choose a sheet</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            { label: "Term", value: termId, set: setTermId,
+              opts: terms.map((t) => ({ id: t.id, label: `${t.name} term · ${t.session}` })) },
+            { label: "Class", value: armId, set: setArmId,
+              opts: allowedArms.map((a) => ({ id: a.id, label: a.label })) },
+            { label: "Subject", value: subjectId, set: setSubjectId,
+              opts: allowedSubjects.map((s) => ({ id: s.id, label: s.name })) },
+          ].map((f) => (
+            <label key={f.label} className="block">
+              <span className="block text-sm font-medium text-ink mb-1.5">{f.label}</span>
+              <select
+                value={f.value}
+                onChange={(e) => f.set(e.target.value)}
+                className="w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm"
+              >
+                <option value="">Select {f.label.toLowerCase()}…</option>
+                {f.opts.map((o) => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
       </div>
 
       {isTeacher && assignments && assignments.length === 0 && (
@@ -326,7 +329,7 @@ export default function ScoreEntryPage() {
           <div className="hidden md:block overflow-x-auto rounded-lg border border-line bg-card">
             <table className="table-premium min-w-full text-sm">
               <thead>
-                <tr className="bg-ink text-white text-left">
+                <tr className="bg-gradient-to-r from-ink to-ink-deep text-white text-left">
                   <th className="px-3 py-2 font-medium">Student</th>
                   {components.map((c) => (
                     <th key={c.id} className="px-3 py-2 font-medium text-center whitespace-nowrap">
@@ -353,7 +356,7 @@ export default function ScoreEntryPage() {
                             aria-label={`${s.first_name} ${s.last_name} — ${c.name}`}
                             value={raw}
                             onChange={(e) => setCell(s.id, c.id, e.target.value)}
-                            className={`w-16 rounded border px-2 py-1 text-center tabular ${
+                            className={`w-16 rounded-md border px-2 py-1.5 text-center tabular ${
                               bad ? "border-sanction bg-sanction/10" : "border-line bg-white"
                             }`}
                           />
@@ -452,7 +455,7 @@ export default function ScoreEntryPage() {
               <div className="overflow-x-auto rounded-lg border border-line bg-card">
                 <table className="table-premium min-w-full text-sm">
                   <thead>
-                    <tr className="bg-ink text-white text-left">
+                    <tr className="bg-gradient-to-r from-ink to-ink-deep text-white text-left">
                       <th className="px-3 py-2 font-medium">Student</th>
                       {preview.components.map((c) => (
                         <th key={c.id} className="px-3 py-2 font-medium text-center whitespace-nowrap">

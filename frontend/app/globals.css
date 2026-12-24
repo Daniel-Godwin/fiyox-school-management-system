@@ -163,13 +163,15 @@ button:disabled {
 }
 
 /* Data tables: a quiet, legible header and a soft row hover, applied only
-   inside an opted-in wrapper so bespoke tables are never disturbed. */
+   inside an opted-in wrapper so bespoke tables are never disturbed. The header
+   colour is left to each table (some have dark ink header rows, some light), so
+   only weight/size/spacing is normalised here. */
 .table-premium thead th {
-  font-weight: 600; color: var(--color-ink-soft);
-  font-size: 0.8rem; letter-spacing: 0.01em;
+  font-weight: 600; font-size: 0.8rem; letter-spacing: 0.01em;
 }
 .table-premium tbody tr { transition: background-color 0.12s ease; }
-.table-premium tbody tr:hover { background-color: rgba(11,31,58,0.025); }
+/* soft hover only on light (zebra) rows — never override a coloured/active row */
+.table-premium tbody tr:hover > td { background-color: rgba(11,31,58,0.022); }
 .card-interactive { cursor: pointer; }
 /* cards gently raise when hovered, signalling they are live surfaces */
 .card-interactive:hover {

@@ -345,27 +345,30 @@ export default function ResultsPage() {
         title="Results"
         subtitle="Compute a class's results from entered scores, review the ranking, then publish to parents and students." />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
-        <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Term</span>
-          <select value={termId} onChange={(e) => setTermId(e.target.value)}
-                  className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm">
-            <option value="">Select term…</option>
-            {terms.map((t) => (
-              <option key={t.id} value={t.id}>{t.name} term · {t.session}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="block text-xs font-medium text-ink-soft mb-1">Class</span>
-          <select value={armId} onChange={(e) => setArmId(e.target.value)}
-                  className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm">
-            <option value="">Select class…</option>
-            {visibleArms.map((a) => (
-              <option key={a.id} value={a.id}>{a.label}</option>
-            ))}
-          </select>
-        </label>
+      <div className="card bg-card border border-line rounded-xl p-4 sm:p-5 max-w-xl">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft mb-3">Choose a class</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="block">
+            <span className="block text-sm font-medium text-ink mb-1.5">Term</span>
+            <select value={termId} onChange={(e) => setTermId(e.target.value)}
+                    className="w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
+              <option value="">Select term…</option>
+              {terms.map((t) => (
+                <option key={t.id} value={t.id}>{t.name} term · {t.session}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="block text-sm font-medium text-ink mb-1.5">Class</span>
+            <select value={armId} onChange={(e) => setArmId(e.target.value)}
+                    className="w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm">
+              <option value="">Select class…</option>
+              {visibleArms.map((a) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {!ready && (
@@ -474,7 +477,7 @@ export default function ResultsPage() {
               <div className="overflow-x-auto rounded-lg border border-line bg-card">
                 <table className="table-premium min-w-[560px] w-full text-sm">
                   <thead>
-                    <tr className="bg-ink text-white text-left">
+                    <tr className="bg-gradient-to-r from-ink to-ink-deep text-white text-left">
                       <th className="px-3 py-2 font-medium">Student</th>
                       {gridTraits.map((t) => (
                         <th key={t} className="px-2 py-2 font-medium text-center whitespace-nowrap">{t}</th>
@@ -559,7 +562,7 @@ export default function ResultsPage() {
             <div className="overflow-x-auto rounded-lg border border-line bg-card">
               <table className="table-premium min-w-full text-sm">
                 <thead>
-                  <tr className="bg-ink text-white text-left">
+                  <tr className="bg-gradient-to-r from-ink to-ink-deep text-white text-left">
                     <th className="px-3 py-2 font-medium">Pos.</th>
                     <th className="px-3 py-2 font-medium">Student</th>
                     <th className="px-3 py-2 font-medium text-right hidden sm:table-cell">Subjects</th>
