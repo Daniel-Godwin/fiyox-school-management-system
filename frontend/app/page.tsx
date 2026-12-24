@@ -196,7 +196,7 @@ export default function Landing() {
 
       {/* gallery carousel */}
       <section className="bg-paper lg:min-h-screen lg:flex lg:flex-col lg:justify-center">
-        <div className="mx-auto w-full max-w-6xl px-5 py-16 lg:py-20">
+        <div className="mx-auto w-full max-w-7xl px-5 py-16 lg:py-20">
           <Reveal>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-2xl">
               One system, every kind of Nigerian school.
@@ -408,7 +408,7 @@ function Carousel({ images }: { images: string[] }) {
       <div className="flex transition-transform duration-500 ease-out"
            style={{ transform: `translateX(-${i * 100}%)` }}>
         {images.map((src, idx) => (
-          <div key={src} className="aspect-[16/9] lg:aspect-auto lg:h-[clamp(240px,46vh,460px)]" style={{ flex: "0 0 100%" }}>
+          <div key={src} className="aspect-[16/9] lg:aspect-auto lg:h-[clamp(280px,56vh,560px)]" style={{ flex: "0 0 100%" }}>
             <img src={src} alt="" loading={idx === 0 ? "eager" : "lazy"}
                  className="h-full w-full object-cover object-center" />
           </div>
