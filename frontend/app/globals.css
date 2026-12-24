@@ -340,16 +340,6 @@ select:focus, textarea:focus {
 }
 
 /* signature: exercise-book ruled lines */
-.register-rules {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 27px,
-    var(--color-line) 27px,
-    var(--color-line) 28px
-  );
-}
-
 :focus-visible {
   outline: 2px solid var(--color-brass);
   outline-offset: 2px;

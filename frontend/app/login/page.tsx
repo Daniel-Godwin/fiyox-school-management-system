@@ -5,6 +5,38 @@ import { useRouter } from "next/navigation";
 import { login, verifyTwoFactor, ApiError } from "@/lib/api";
 import FiyoxLoader from "@/components/FiyoxLoader";
 
+const ICON = "h-[18px] w-[18px]";
+const MailIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
+    <rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" />
+  </svg>
+);
+const LockIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
+    <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </svg>
+);
+const KeyIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
+    <circle cx="7.5" cy="15.5" r="3.5" /><path d="m10 13 8-8M16 3l3 3-3 3" />
+  </svg>
+);
+const Eye = ({ off }: { off?: boolean }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
+    {off
+      ? <><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a18 18 0 0 1-2.16 3.19M6.6 6.6A18 18 0 0 0 2 12s3 8 10 8a9 9 0 0 0 5.4-1.6" /><path d="m2 2 20 20" /></>
+      : <><path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" /><circle cx="12" cy="12" r="3" /></>}
+  </svg>
+);
+
+const INPUT =
+  "w-full rounded-lg border border-line bg-white pl-11 pr-3 py-2.5 text-sm " +
+  "placeholder:text-ink-soft/50";
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -12,7 +44,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // second factor
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
 
@@ -48,128 +79,115 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden bg-gradient-to-br from-paper via-white to-[#eaeef4]">
+    <main className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden bg-gradient-to-br from-paper via-white to-[#e9edf3]">
       <div className="fiyox-float pointer-events-none absolute -top-28 -left-24 h-72 w-72 rounded-full bg-ink/5 blur-3xl" />
       <div className="fiyox-float--2 pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-brass/10 blur-3xl" />
+
       <div className="relative w-full max-w-sm">
-        <div className="rounded-xl overflow-hidden ring-1 ring-ink/5 shadow-[0_24px_70px_-24px_rgba(11,31,58,0.4)]">
-        {/* register cover */}
-        <div className="bg-ink text-white rounded-t-xl px-6 pt-6 pb-5 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-16 h-16 bg-brass/90 [clip-path:polygon(100%_0,0_0,100%_100%)]" />
-          <p className="text-brass text-[11px] tracking-[0.25em] uppercase">
-            School register
-          </p>
-          <img src="/fiyox-logo-white.png" alt="Fiyox School Management System" className="mt-1" style={{ height: 64, width: "auto" }} />
-          <p className="text-white/70 text-sm mt-1">
-            Results · Fees · Attendance
-          </p>
-        </div>
+        <div className="rounded-2xl overflow-hidden bg-card ring-1 ring-ink/5 shadow-[0_28px_80px_-28px_rgba(11,31,58,0.45)]">
+          {/* brass top accent */}
+          <div className="h-1 w-full bg-gradient-to-r from-brass/60 via-brass to-brass/60" />
 
-        {/* ruled page */}
-        {challenge ? (
-          <form
-            onSubmit={onVerify}
-            className="bg-card register-rules rounded-b-xl border border-line border-t-0 px-6 py-7 space-y-5 shadow-sm"
-          >
-            <p className="text-sm text-ink-soft">
-              We emailed a 6-digit sign-in code to{" "}
-              <span className="font-medium text-ink break-all">{email}</span>.
-              Enter it to finish signing in.
-            </p>
-            <div>
-              <label htmlFor="code" className="block text-xs font-medium text-ink-soft mb-1">
-                Sign-in code
-              </label>
-              <input id="code" inputMode="numeric" maxLength={6} required
-                     value={code} onChange={(e) => setCode(e.target.value)}
-                     className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm tracking-widest text-center" />
-            </div>
-            {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
-            <button type="submit" disabled={busy}
-                    className="w-full btn-primary">
-              {busy ? (<><FiyoxLoader size={18} tone="dark" /> Verifying…</>) : "Verify & sign in"}
-            </button>
-            <button type="button"
-                    onClick={() => { setChallenge(null); setCode(""); setError(null); }}
-                    className="w-full text-xs text-ink-soft hover:text-ink underline underline-offset-2">
-              Back
-            </button>
-          </form>
-        ) : (
-        <form
-          onSubmit={onSubmit}
-          className="bg-card register-rules rounded-b-xl border border-line border-t-0 px-6 py-7 space-y-5 shadow-sm"
-        >
-          <div>
-            <label htmlFor="email" className="block text-xs font-medium text-ink-soft mb-1">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              suppressHydrationWarning
-              required
-              autoComplete="email"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              inputMode="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm"
-              placeholder="you@school.ng"
-            />
+          {/* header */}
+          <div className="bg-ink text-white px-7 pt-7 pb-6">
+            <img src="/fiyox-logo-white.png" alt="Fiyox School Management System"
+                 style={{ height: 56, width: "auto" }} />
+            <p className="mt-3 text-sm text-white/65">Results · Fees · Attendance</p>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label htmlFor="password" className="block text-xs font-medium text-ink-soft">
-                Password
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                className="text-[11px] text-ink-soft/80 hover:text-ink"
-              >
-                {showPassword ? "Hide" : "Show"}
+          {/* form */}
+          {challenge ? (
+            <form onSubmit={onVerify} className="px-7 py-7 space-y-5">
+              <div>
+                <h1 className="text-lg font-semibold text-ink">Check your email</h1>
+                <p className="mt-1 text-sm text-ink-soft">
+                  We sent a 6-digit code to{" "}
+                  <span className="font-medium text-ink break-all">{email}</span>.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="code" className="block text-sm font-medium text-ink mb-1.5">
+                  Sign-in code
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55">
+                    <KeyIcon />
+                  </span>
+                  <input id="code" inputMode="numeric" maxLength={6} required autoFocus
+                         value={code} onChange={(e) => setCode(e.target.value)}
+                         className={`${INPUT} tracking-[0.4em] text-center font-medium`} />
+                </div>
+              </div>
+              {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
+              <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
+                {busy ? (<><FiyoxLoader size={18} tone="dark" /> Verifying…</>) : "Verify & sign in"}
               </button>
-            </div>
-            <input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              suppressHydrationWarning
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm"
-            />
-            <div className="mt-1.5 text-right">
-              <a href="/forgot-password" className="text-xs text-ink-soft hover:text-ink underline underline-offset-2">
-                Forgot password?
-              </a>
-            </div>
-          </div>
+              <button type="button"
+                      onClick={() => { setChallenge(null); setCode(""); setError(null); }}
+                      className="w-full text-sm text-ink-soft hover:text-ink">
+                ← Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={onSubmit} className="px-7 py-7 space-y-5">
+              <div>
+                <h1 className="text-lg font-semibold text-ink">Sign in</h1>
+                <p className="mt-1 text-sm text-ink-soft">Welcome back — sign in to your school.</p>
+              </div>
 
-          {error && (
-            <p role="alert" className="text-sanction text-sm">
-              {error}
-            </p>
+              <div>
+                <label htmlFor="email" className="block text-sm font-medium text-ink mb-1.5">
+                  Email
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55">
+                    <MailIcon />
+                  </span>
+                  <input id="email" type="email" suppressHydrationWarning required
+                         autoComplete="email" autoCapitalize="none" autoCorrect="off"
+                         spellCheck={false} inputMode="email" value={email}
+                         onChange={(e) => setEmail(e.target.value)}
+                         className={INPUT} placeholder="you@school.ng" />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="password" className="block text-sm font-medium text-ink mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55">
+                    <LockIcon />
+                  </span>
+                  <input id="password" type={showPassword ? "text" : "password"}
+                         suppressHydrationWarning required autoComplete="current-password"
+                         value={password} onChange={(e) => setPassword(e.target.value)}
+                         className={`${INPUT} pr-11`} placeholder="••••••••" />
+                  <button type="button" onClick={() => setShowPassword((s) => !s)}
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          className="absolute inset-y-0 right-0 grid w-11 place-items-center text-ink-soft/60 hover:text-ink">
+                    <Eye off={showPassword} />
+                  </button>
+                </div>
+                <div className="mt-2 text-right">
+                  <a href="/forgot-password"
+                     className="text-sm text-ink-soft hover:text-ink underline underline-offset-2 decoration-ink/20 hover:decoration-ink">
+                    Forgot password?
+                  </a>
+                </div>
+              </div>
+
+              {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
+
+              <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
+                {busy ? (<><FiyoxLoader size={18} tone="dark" /> Signing in…</>) : "Sign in"}
+              </button>
+            </form>
           )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full btn-primary"
-          >
-            {busy ? (<><FiyoxLoader size={18} tone="dark" /> Signing in…</>) : "Sign in"}
-          </button>
-        </form>
-        )}
         </div>
 
         {!challenge && (
-          <p className="text-center text-xs text-ink-soft/70 mt-4">
+          <p className="text-center text-sm text-ink-soft/70 mt-5 px-4">
             Your school admin creates accounts. Use “Forgot password?” to reset yours by email.
           </p>
         )}
