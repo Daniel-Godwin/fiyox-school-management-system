@@ -12,26 +12,25 @@ export default function AuthLayout({
   const year = new Date().getFullYear();
   return (
     <main className="min-h-screen lg:grid lg:grid-cols-2">
-      {/* brand panel (desktop) */}
-      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-ink text-white p-12 xl:p-16">
-        {/* a single quiet brass glow for depth — no photo, flat and bold */}
-        <div aria-hidden className="pointer-events-none absolute -top-32 -left-24 h-[28rem] w-[28rem] rounded-full bg-brass/10 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute bottom-0 right-0 h-[22rem] w-[22rem] rounded-full bg-ledger/10 blur-3xl" />
+      {/* brand panel (desktop) — flat, solid navy with a slim brass edge */}
+      <aside className="relative hidden lg:flex flex-col justify-between bg-ink text-white p-14 xl:p-20">
+        <span aria-hidden className="absolute inset-y-0 right-0 w-px bg-white/10" />
 
         <img src="/fiyox-logo-white.png" alt="Fiyox School Management System"
-             className="relative" style={{ height: 56, width: "auto" }} />
+             style={{ height: 44, width: "auto" }} />
 
-        <div className="relative max-w-xl">
-          <h2 className="display text-4xl xl:text-5xl font-bold leading-[1.06]">
+        <div className="max-w-xl">
+          <span className="inline-block h-1 w-12 rounded-full bg-brass" />
+          <h2 className="display mt-6 text-[2.75rem] xl:text-5xl font-bold leading-[1.04]">
             Run your whole school from one place.
           </h2>
-          <p className="mt-6 text-lg text-white/65 leading-relaxed max-w-md">
+          <p className="mt-6 text-lg text-white/60 leading-relaxed max-w-md">
             Results, fees, attendance and parent communication — built for the way
             Nigerian schools really work.
           </p>
         </div>
 
-        <p className="relative text-sm text-white/40">
+        <p className="text-sm text-white/35">
           © {year} Fiyox · School Management System
         </p>
       </aside>
