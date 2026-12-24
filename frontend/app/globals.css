@@ -154,7 +154,7 @@ button:disabled {
    The app-wide hover-lift / active-press rules above already apply. */
 @layer components {
   /* base — shared by every variant, so `btn-primary` works on its own */
-  .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-brass {
+  .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-brass, .btn-on-dark {
     display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
     border-radius: 0.625rem;                 /* 10px — softer than the old md */
     padding: 0.5rem 1rem;
@@ -209,6 +209,10 @@ button:disabled {
     box-shadow: 0 1px 2px rgba(200,162,75,0.28), 0 6px 16px -8px rgba(200,162,75,0.6);
   }
   .btn-brass:not(:disabled):hover { background-image: linear-gradient(180deg, #ddbd6b 0%, #c29a40 100%); }
+
+  /* on-dark — outlined white, for buttons sitting on the navy hero/sections */
+  .btn-on-dark { background: transparent; color: #fff; border-color: rgba(255,255,255,0.28); }
+  .btn-on-dark:not(:disabled):hover { background: rgba(255,255,255,0.10); border-color: rgba(255,255,255,0.55); }
 }
 
 /* Inputs read as one crisp family: a hairline that warms to ink on focus. */
@@ -218,6 +222,18 @@ button:disabled {
   padding: 0.5rem 0.75rem; font-size: 0.95rem;
 }
 .input:focus, .field:focus { border-color: var(--color-ink-soft); }
+
+/* Every native text control shares one focus treatment: a soft ink ring so the
+   active field is unmistakable while typing (not only on keyboard focus). This
+   also unifies the mix of resting radii the inputs were written with. The ink
+   ring replaces the generic brass outline on inputs — still a clear, WCAG-sized
+   focus indicator. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--color-ink-soft) !important;
+  box-shadow: 0 0 0 3px rgba(11, 31, 58, 0.10);
+}
 
 /* refined, unobtrusive scrollbars on pointer devices */
 @media (pointer: fine) {
@@ -324,16 +340,6 @@ button:disabled {
 }
 
 /* signature: exercise-book ruled lines */
-.register-rules {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 27px,
-    var(--color-line) 27px,
-    var(--color-line) 28px
-  );
-}
-
 :focus-visible {
   outline: 2px solid var(--color-brass);
   outline-offset: 2px;
