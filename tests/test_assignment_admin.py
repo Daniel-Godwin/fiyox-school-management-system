@@ -14,6 +14,48 @@ async def _assign_fm(client, h, teacher_id, arm_id):
         "teacher_id": teacher_id, "kind": "form_master", "arm_id": arm_id})
 
 
+async def _uid(ids, email):
+    from app.models.school import User
+    async with ids["session_factory"]() as db:
+        u = (await db.execute(select(User).where(
+            User.email == email))).scalars().first()
+        return u.id
+
+
+async def test_effective_dates_bound_when_an_assignment_grants_access(ctx):
+    """The admin screen's optional From/Until dates must actually gate access."""
+    client, ids = ctx
+    admin = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    await _create_and_login(client, admin, role="teacher", email="dated@gss.ng")
+    t_id = await _uid(ids, "dated@gss.ng")
+
+    async def assign(**extra):
+        return await client.post("/api/users/assignments", headers=admin, json={
+            "teacher_id": t_id, "subject_id": ids["subject_id"],
+            "arm_id": ids["arm_id"], "allow_co_teacher": True, **extra})
+
+    async def can_mark():
+        th = await headers(client, "dated@gss.ng", "passw0rd")
+        r = await client.post("/api/attendance/mark", headers=th, json={
+            "arm_id": ids["arm_id"], "date": "2026-07-06", "records": []})
+        return r.status_code
+
+    # a future start date -> not active yet -> no access
+    assert (await assign(starts_on="2099-01-01")).status_code == 201
+    assert await can_mark() == 403
+    # remove it, then an open window (past start, future end) -> access
+    async with ids["session_factory"]() as db:
+        from app.models.student import TeachingAssignment
+        from datetime import datetime, timezone
+        row = (await db.execute(select(TeachingAssignment).where(
+            TeachingAssignment.teacher_id == t_id,
+            TeachingAssignment.deleted_at.is_(None)))).scalars().first()
+        row.deleted_at = datetime.now(timezone.utc)
+        await db.commit()
+    assert (await assign(starts_on="2020-01-01", ends_on="2099-01-01")).status_code == 201
+    assert await can_mark() == 200
+
+
 async def test_form_master_assignment_syncs_column_and_is_unique(ctx):
     client, ids = ctx
     admin = await headers(client, "admin@gss-ikeja.ng", "admin123")
