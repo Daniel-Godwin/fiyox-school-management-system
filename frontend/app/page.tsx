@@ -217,26 +217,43 @@ export default function Landing() {
           <img src="/Photo8.jpeg" alt="" className="h-full w-full object-cover object-center opacity-[0.14]" />
           <div className="absolute inset-0 bg-gradient-to-b from-ink via-ink/95 to-ink" />
         </div>
-        <div className="relative mx-auto max-w-6xl px-5 py-14 grid sm:grid-cols-3 gap-8">
-          {TRUST.map((t, i) => (
-            <Reveal key={t.title} delay={i * 90}>
-              <div className="group">
-                <span className="grid h-11 w-11 place-items-center rounded-lg bg-brass/15 text-brass
-                                 ring-1 ring-transparent
-                                 transition-all duration-200 ease-out
-                                 group-hover:bg-brass group-hover:text-ink group-hover:scale-110
-                                 group-hover:ring-brass/40 group-hover:shadow-lg group-hover:shadow-brass/30
-                                 group-active:scale-95">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
-                       strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
-                    {t.icon}
-                  </svg>
-                </span>
-                <h3 className="mt-4 font-semibold text-brass">{t.title}</h3>
-                <p className="mt-2 text-sm text-white/75 leading-relaxed">{t.body}</p>
-              </div>
-            </Reveal>
-          ))}
+        <div className="relative mx-auto w-full max-w-6xl px-5 py-16 lg:py-24 grid lg:grid-cols-[0.85fr_1.15fr] gap-12 lg:gap-16 items-center">
+          <Reveal>
+            <div className="max-w-md">
+              <span className="inline-block h-1 w-12 rounded-full bg-brass" />
+              <h2 className="mt-6 text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight leading-[1.08]">
+                Safe to run a whole term on.
+              </h2>
+              <p className="mt-6 text-lg text-white/70 leading-relaxed">
+                When results, fees, attendance and records all live in one place,
+                the details are what make it trustworthy.
+              </p>
+            </div>
+          </Reveal>
+
+          <div className="space-y-8 lg:space-y-10">
+            {TRUST.map((t, i) => (
+              <Reveal key={t.title} delay={i * 90}>
+                <div className="group flex gap-5 border-l border-white/10 pl-6">
+                  <span className="shrink-0 grid h-14 w-14 place-items-center rounded-xl bg-brass/15 text-brass
+                                   ring-1 ring-transparent
+                                   transition-all duration-200 ease-out
+                                   group-hover:bg-brass group-hover:text-ink group-hover:scale-110
+                                   group-hover:ring-brass/40 group-hover:shadow-lg group-hover:shadow-brass/30
+                                   group-active:scale-95">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
+                         strokeLinecap="round" strokeLinejoin="round" className="h-7 w-7">
+                      {t.icon}
+                    </svg>
+                  </span>
+                  <div>
+                    <h3 className="text-lg font-semibold text-brass">{t.title}</h3>
+                    <p className="mt-2 text-base text-white/75 leading-relaxed">{t.body}</p>
+                  </div>
+                </div>
+              </Reveal>
+            ))}
+          </div>
         </div>
       </section>
 
