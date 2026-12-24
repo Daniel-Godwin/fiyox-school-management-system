@@ -501,15 +501,9 @@ function DemoForm() {
   }
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-line bg-card p-6 sm:p-7 space-y-5 shadow-sm">
-      {/* card header */}
-      <div>
-        <h3 className="display text-lg font-bold tracking-tight text-ink">Request a demo</h3>
-        <p className="mt-1 text-sm text-ink-soft">Tell us about your school — we&apos;ll arrange a time that suits you.</p>
-      </div>
-
+    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-5 sm:p-6 space-y-4 shadow-sm">
       {/* trust badge */}
-      <div className="flex items-center gap-2 rounded-lg bg-ledger/10 px-3 py-2.5 text-xs font-semibold text-ledger ring-1 ring-ledger/20">
+      <div className="flex items-center gap-2 rounded-lg bg-ledger/10 px-3 py-2 text-xs font-semibold text-ledger ring-1 ring-ledger/20">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
              strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0">
           <path d="M20 6 9 17l-5-5" />
@@ -517,7 +511,7 @@ function DemoForm() {
         <span>Free one-term pilot · live staff training included</span>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-4">
+      <div className="grid sm:grid-cols-2 gap-3">
         <Field label="School name" value={form.school_name} onChange={set("school_name")} placeholder="e.g. Government Secondary School" />
         <Field label="Your name" value={form.contact_name} onChange={set("contact_name")} placeholder="Principal / proprietor" />
         <Field label="Email" type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" />
@@ -530,9 +524,9 @@ function DemoForm() {
       <PillGroup label="Approximate number of students" options={SIZE_OPTIONS} value={size} onChange={setSize} />
 
       <label className="block">
-        <span className="block text-xs font-semibold text-ink-soft mb-1.5">Anything you&apos;d like us to know (optional)</span>
+        <span className="block text-xs font-semibold text-ink-soft mb-1">Anything you&apos;d like us to know (optional)</span>
         <textarea value={form.message} onChange={set("message")} rows={3}
-                  className="w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm outline-none
+                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none
                              focus:border-ledger focus:ring-2 focus:ring-ledger/20 transition-all duration-150 ease-out"
                   placeholder="When your term starts, questions…" />
       </label>
@@ -544,7 +538,7 @@ function DemoForm() {
         </p>
       )}
       <button type="submit" disabled={busy}
-              className="w-full rounded-lg bg-ledger text-white px-4 py-3.5 text-sm font-semibold shadow-sm
+              className="w-full rounded-lg bg-ledger text-white px-4 py-3 text-sm font-semibold shadow-sm
                          hover:brightness-110 hover:-translate-y-0.5 hover:shadow active:scale-[0.98] disabled:opacity-50
                          disabled:hover:translate-y-0 transition-all duration-200 ease-out">
         {busy ? "Sending…" : "Request a demo"}
@@ -566,7 +560,7 @@ function PillGroup({ label, options, value, onChange }: {
           return (
             <button key={opt} type="button" aria-pressed={active}
                     onClick={() => onChange(active ? "" : opt)}
-                    className={`rounded-full px-4 py-2 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
                       active
                         ? "bg-ledger text-white ring-ledger shadow-sm"
                         : "bg-white text-ink-soft ring-line hover:text-ink hover:ring-ledger/50"}`}>
@@ -586,11 +580,11 @@ function Field({ label, value, onChange, placeholder, type = "text", invalid = f
 }) {
   return (
     <label className="block">
-      <span className="block text-xs font-semibold text-ink-soft mb-1.5">{label}</span>
+      <span className="block text-xs font-semibold text-ink-soft mb-1">{label}</span>
       <input type={type} value={value} onChange={onChange} placeholder={placeholder}
              autoCapitalize={type === "email" ? "none" : undefined}
              aria-invalid={invalid || undefined}
-             className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm outline-none
+             className={`w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none
                         focus:ring-2 transition-all duration-150 ease-out ${
                           invalid
                             ? "border-sanction focus:border-sanction focus:ring-sanction/20"
