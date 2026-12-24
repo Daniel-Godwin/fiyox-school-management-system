@@ -326,15 +326,15 @@ function StudentRow({ student, mode, mark, onBoth, onSplit }: {
         </span>
 
         {mode === "full_day" && !showSplit && (
-          <div className="flex items-center gap-1.5">
-            <div className="flex gap-1.5" role="radiogroup" aria-label={`${student.first_name} attendance`}>
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${student.first_name} attendance`}>
               {STATUSES.map((st) => (
                 <Pill key={st.value} active={am === st.value && pm === st.value}
                       on={st.on} onClick={() => onBoth(st.value)}>{st.label}</Pill>
               ))}
             </div>
             <button onClick={() => setOverride(true)} title="Split this student's morning / afternoon"
-                    className="rounded-md border border-line px-2 py-1 text-xs text-ink-soft hover:border-ink hover:text-ink transition-colors">
+                    className="shrink-0 rounded-md border border-line px-2.5 py-1 text-xs text-ink-soft hover:border-ink hover:text-ink transition-colors">
               AM/PM
             </button>
           </div>
@@ -375,7 +375,7 @@ function Pill({ active, on, onClick, compact, children }: {
 }) {
   return (
     <button role="radio" aria-checked={active} onClick={onClick}
-            className={`rounded-full border font-medium transition-colors ${
+            className={`shrink-0 whitespace-nowrap rounded-full border font-medium transition-colors ${
               compact ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-xs"} ${
               active ? on : "border-line bg-white text-ink-soft hover:border-ink"}`}>
       {children}
