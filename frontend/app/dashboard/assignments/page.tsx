@@ -33,8 +33,8 @@ export default function AssignmentsPage() {
   const [rows, setRows] = useState<Assignment[]>([]);
   const [view, setView] = useState<"teacher" | "class">("teacher");
   const [sessionFilter, setSessionFilter] = useState("current");
-  const [subjForm, setSubjForm] = useState({ teacher_id: "", subject_id: "", arm_id: "" });
-  const [fmForm, setFmForm] = useState({ teacher_id: "", arm_id: "" });
+  const [subjForm, setSubjForm] = useState({ teacher_id: "", subject_id: "", arm_id: "", starts_on: "", ends_on: "" });
+  const [fmForm, setFmForm] = useState({ teacher_id: "", arm_id: "", starts_on: "", ends_on: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -74,7 +74,7 @@ export default function AssignmentsPage() {
         body: JSON.stringify({ ...subjForm, kind: "subject_teacher", allow_co_teacher: allowCoTeacher }),
       });
       setNotice({ kind: "ok", text: "Subject teacher assigned." });
-      setSubjForm({ teacher_id: "", subject_id: "", arm_id: "" });
+      setSubjForm({ teacher_id: "", subject_id: "", arm_id: "", starts_on: "", ends_on: "" });
       await load();
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "Could not assign.";
@@ -103,7 +103,7 @@ export default function AssignmentsPage() {
         body: JSON.stringify({ ...fmForm, kind: "form_master" }),
       });
       setNotice({ kind: "ok", text: "Form master assigned. They can now take that class's register and see its roster." });
-      setFmForm({ teacher_id: "", arm_id: "" });
+      setFmForm({ teacher_id: "", arm_id: "", starts_on: "", ends_on: "" });
       await load();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not assign the form master." });
@@ -202,6 +202,18 @@ export default function AssignmentsPage() {
               <option value="">Class…</option>
               {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs text-ink-soft">From (optional)
+                <input type="date" value={subjForm.starts_on}
+                  onChange={(e) => setSubjForm({ ...subjForm, starts_on: e.target.value })}
+                  className="mt-0.5 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block text-xs text-ink-soft">Until (optional)
+                <input type="date" value={subjForm.ends_on}
+                  onChange={(e) => setSubjForm({ ...subjForm, ends_on: e.target.value })}
+                  className="mt-0.5 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm" />
+              </label>
+            </div>
             <button onClick={() => addSubject(false)} disabled={busy === "subj"}
               className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
               {busy === "subj" ? "Assigning…" : "Assign subject"}
@@ -223,10 +235,23 @@ export default function AssignmentsPage() {
               <option value="">Class…</option>
               {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs text-ink-soft">From (optional)
+                <input type="date" value={fmForm.starts_on}
+                  onChange={(e) => setFmForm({ ...fmForm, starts_on: e.target.value })}
+                  className="mt-0.5 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block text-xs text-ink-soft">Until (optional)
+                <input type="date" value={fmForm.ends_on}
+                  onChange={(e) => setFmForm({ ...fmForm, ends_on: e.target.value })}
+                  className="mt-0.5 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm" />
+              </label>
+            </div>
             <p className="text-xs text-ink-soft">
               The form master runs the class: takes its register, sees its roster and
               consolidated results — without being able to enter marks for subjects
-              they don&apos;t separately teach. One per class.
+              they don&apos;t separately teach. One per class. Leave dates blank for
+              an open-ended assignment.
             </p>
             <button onClick={addFormMaster} disabled={busy === "fm"}
               className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white disabled:opacity-50">

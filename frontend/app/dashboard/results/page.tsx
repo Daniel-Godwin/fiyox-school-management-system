@@ -48,17 +48,20 @@ export default function ResultsPage() {
   const [gridRows, setGridRows] = useState<{ student_id: string; admission_number: string; name: string; ratings: Record<string, number> }[]>([]);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [approvalOn, setApprovalOn] = useState(false);
+  const [assignments, setAssignments] = useState<{ arm_id: string }[] | null>(null);
 
   useEffect(() => {
     Promise.all([
       cachedGet<User>("/api/auth/me"),
       cachedGet<Term[]>("/api/academics/terms"),
       cachedGet<Arm[]>("/api/academics/arms"),
+      cachedGet<{ arm_id: string }[]>("/api/users/assignments"),
     ])
-      .then(([u, t, a]) => {
+      .then(([u, t, a, asg]) => {
         setUser(u.data);
         setTerms(t.data);
         setArms(a.data);
+        setAssignments(asg.data);
         const current = t.data.find((x) => x.is_current);
         if (current) setTermId(current.id);
       })
@@ -71,6 +74,13 @@ export default function ResultsPage() {
 
   const ready = termId && armId;
   const isAdmin = user?.role === "school_admin" || user?.role === "super_admin";
+  // A teacher only ever sees the classes they teach or form-master, so report
+  // controls never appear for students they can't view (the backend enforces
+  // the same rule; this just stops the UI offering a class that would 403).
+  const isTeacher = user?.role === "teacher";
+  const visibleArms = isTeacher && assignments
+    ? arms.filter((a) => assignments.some((x) => x.arm_id === a.id))
+    : arms;
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -351,7 +361,7 @@ export default function ResultsPage() {
           <select value={armId} onChange={(e) => setArmId(e.target.value)}
                   className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm">
             <option value="">Select class…</option>
-            {arms.map((a) => (
+            {visibleArms.map((a) => (
               <option key={a.id} value={a.id}>{a.label}</option>
             ))}
           </select>
