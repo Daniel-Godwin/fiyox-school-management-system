@@ -64,12 +64,10 @@ export default function AuthLayout({
         </div>
 
         <footer className="border-t border-line px-6 py-4">
-          <div className="mx-auto flex max-w-md items-center justify-center gap-x-4 gap-y-1 flex-wrap text-xs text-ink-soft/60">
-            <span>© {year} Fiyox</span>
-            <span aria-hidden>·</span>
-            <span>{tagline}</span>
-            <span aria-hidden>·</span>
-            <span>fiyox.app</span>
+          <div className="mx-auto flex max-w-md items-center justify-center gap-x-2 gap-y-1 flex-wrap text-xs text-ink-soft/60">
+            <span className="whitespace-nowrap">© {year} Fiyox</span>
+            <span className="whitespace-nowrap"><span aria-hidden className="mr-2 text-ink-soft/40">·</span>{tagline}</span>
+            <span className="whitespace-nowrap"><span aria-hidden className="mr-2 text-ink-soft/40">·</span>fiyox.app</span>
           </div>
         </footer>
       </section>
