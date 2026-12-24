@@ -37,10 +37,10 @@ const BADGE_TONE: Record<string, string> = {
   info: "bg-ink/5 text-ink",
 };
 export function Badge({
-  children, tone = "neutral", dot = false,
-}: { children: React.ReactNode; tone?: keyof typeof BADGE_TONE; dot?: boolean }) {
+  children, tone = "neutral", dot = false, className = "",
+}: { children: React.ReactNode; tone?: keyof typeof BADGE_TONE; dot?: boolean; className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONE[tone]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONE[tone]} ${className}`.trim()}>
       {dot && <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />}
       {children}
     </span>

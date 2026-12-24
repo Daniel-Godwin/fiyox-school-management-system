@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 
 type Student = {
@@ -361,13 +361,9 @@ export default function StudentsPage() {
                     <span className="capitalize"> · {s.gender}</span>
                   </p>
                 </div>
-                <span
-                  className={`shrink-0 inline-block rounded-full px-2 py-0.5 text-xs ${
-                    s.is_active ? "bg-ledger/10 text-ledger" : "bg-sanction/10 text-sanction"
-                  }`}
-                >
+                <Badge tone={s.is_active ? "success" : "danger"} className="shrink-0">
                   {s.is_active ? "Active" : "Inactive"}
-                </span>
+                </Badge>
               </li>
             );
           })}
@@ -405,15 +401,9 @@ export default function StudentsPage() {
                   </td>
                   <td className="px-4 py-2.5 capitalize">{s.gender}</td>
                   <td className="px-4 py-2.5">
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-xs ${
-                        s.is_active
-                          ? "bg-ledger/10 text-ledger"
-                          : "bg-sanction/10 text-sanction"
-                      }`}
-                    >
+                    <Badge tone={s.is_active ? "success" : "danger"}>
                       {s.is_active ? "Active" : "Inactive"}
-                    </span>
+                    </Badge>
                   </td>
                 </tr>
               ))}

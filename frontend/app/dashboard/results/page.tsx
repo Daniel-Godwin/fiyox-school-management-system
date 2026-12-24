@@ -5,7 +5,7 @@ import { api, openPdf, User, ApiError } from "@/lib/api";
 import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { Columns } from "@/components/Charts";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
@@ -587,9 +587,7 @@ export default function ResultsPage() {
                       <td className="px-3 py-2 text-right text-ink-soft hidden sm:table-cell">—</td>
                       <td className="px-3 py-2 text-right text-ink-soft">—</td>
                       <td className="px-3 py-2">
-                        <span className="inline-block rounded-full bg-brass/15 text-brass-ink px-2 py-0.5 text-xs font-medium">
-                          Not computed
-                        </span>
+                        <Badge tone="warning">Not computed</Badge>
                       </td>
                       <td className="px-3 py-2 text-right text-ink-soft text-xs">—</td>
                       <td className="px-3 py-2 text-right text-ink-soft text-xs">No result yet</td>
@@ -610,25 +608,15 @@ export default function ResultsPage() {
                       <td className="px-3 py-2 text-right tabular">{r.average}%</td>
                       <td className="px-3 py-2">
                         {r.is_published ? (
-                          <span className="inline-block rounded-full bg-ledger/10 text-ledger px-2 py-0.5 text-xs font-medium">
-                            Published
-                          </span>
+                          <Badge tone="success">Published</Badge>
                         ) : r.approval_status === "approved" ? (
-                          <span className="inline-block rounded-full bg-ledger/10 text-ledger px-2 py-0.5 text-xs font-medium">
-                            Approved
-                          </span>
+                          <Badge tone="success">Approved</Badge>
                         ) : r.approval_status === "submitted" ? (
-                          <span className="inline-block rounded-full bg-brass/20 text-ink px-2 py-0.5 text-xs font-medium">
-                            Pending approval
-                          </span>
+                          <Badge tone="warning">Pending approval</Badge>
                         ) : r.approval_status === "rejected" ? (
-                          <span className="inline-block rounded-full bg-sanction/10 text-sanction px-2 py-0.5 text-xs font-medium">
-                            Rejected
-                          </span>
+                          <Badge tone="danger">Rejected</Badge>
                         ) : (
-                          <span className="inline-block rounded-full bg-line text-ink-soft px-2 py-0.5 text-xs font-medium">
-                            Draft
-                          </span>
+                          <Badge tone="neutral">Draft</Badge>
                         )}
                       </td>
                       <td className="px-3 py-2 text-right">

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, me } from "@/lib/api";
 import { Kpi, BRAND as C } from "@/components/Panels";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { useToast } from "@/components/Toast";
 
@@ -22,8 +22,8 @@ type LogRow = {
 
 function statusPill(live: boolean) {
   return live
-    ? <span className="inline-flex items-center gap-1.5 rounded-full bg-ledger/10 text-ledger px-2.5 py-0.5 text-xs font-medium"><span className="h-1.5 w-1.5 rounded-full bg-ledger" />Live</span>
-    : <span className="inline-flex items-center gap-1.5 rounded-full bg-brass/15 text-brass-ink px-2.5 py-0.5 text-xs font-medium"><span className="h-1.5 w-1.5 rounded-full bg-brass" />Preview</span>;
+    ? <Badge tone="success" dot>Live</Badge>
+    : <Badge tone="warning" dot>Preview</Badge>;
 }
 
 function rowBadge(s: LogRow["status"]) {
