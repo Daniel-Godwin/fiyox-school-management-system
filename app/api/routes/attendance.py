@@ -15,6 +15,7 @@ from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
 from app.services.teaching import assert_may_mark_attendance, may_access_arm
 from app.models.school import User, Role
 from app.models.student import Student, Guardian
+from app.models.academics import ClassArm
 from app.models.attendance import (
     Attendance, AttendanceStatus, SessionStatus, PRESENT_LIKE,
 )
@@ -60,6 +61,23 @@ async def mark_attendance(
     # per-class authorisation: only the form master or a subject teacher of this
     # arm (or an admin) may take its register
     await assert_may_mark_attendance(db, user, school_id, payload.arm_id)
+
+    # data-integrity: the arm and every student written must belong to this
+    # school (an admin's access check doesn't by itself confirm the arm's tenant,
+    # and student ids come straight from the payload).
+    arm = await db.get(ClassArm, payload.arm_id)
+    if not arm or arm.school_id != school_id:
+        raise HTTPException(status_code=404, detail="Class not found")
+    student_ids = {r.student_id for r in payload.records}
+    if student_ids:
+        valid = set((await db.execute(select(Student.id).where(
+            Student.school_id == school_id,
+            Student.id.in_(student_ids)))).scalars().all())
+        if student_ids - valid:
+            raise HTTPException(
+                status_code=422,
+                detail="One or more students do not belong to this school.")
+
     ip = request.client.host if request.client else None
     created = updated = unchanged = 0
 
@@ -111,6 +129,9 @@ async def daily_register(
 ):
     school_id = tenant_scope(user)
     await assert_may_mark_attendance(db, user, school_id, arm_id)
+    arm = await db.get(ClassArm, arm_id)
+    if not arm or arm.school_id != school_id:
+        raise HTTPException(status_code=404, detail="Class not found")
     rows = (await db.execute(select(Attendance).where(
         Attendance.school_id == school_id,
         Attendance.arm_id == arm_id,
