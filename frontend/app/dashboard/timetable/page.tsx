@@ -5,6 +5,7 @@ import { api, ApiError, me, User } from "@/lib/api";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useToast } from "@/components/Toast";
 
 // a stable, readable colour per subject so the grid is easy to scan
 const SUBJECT_COLORS = [
@@ -46,6 +47,7 @@ export default function TimetablePage() {
   const [armId, setArmId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const toast = useToast();
 
   const [newPeriod, setNewPeriod] = useState({
     name: "", sequence: "", start_time: "", end_time: "", is_break: false,
@@ -89,10 +91,10 @@ export default function TimetablePage() {
 
   async function addPeriod() {
     if (!newPeriod.name.trim() || !newPeriod.sequence) {
-      setNotice({ kind: "err", text: "A period needs a name and a row number." });
+      toast.err("A period needs a name and a row number.");
       return;
     }
-    setBusy("period"); setNotice(null);
+    setBusy("period");
     try {
       await api("/api/timetable/periods", {
         method: "POST",
@@ -106,17 +108,18 @@ export default function TimetablePage() {
       });
       setNewPeriod({ name: "", sequence: "", start_time: "", end_time: "", is_break: false });
       await load();
+      toast.ok("Period added.");
     } catch (e) {
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not add the period." });
+      toast.err(e instanceof ApiError ? e.message : "Could not add the period.");
     } finally { setBusy(null); }
   }
 
   async function saveLesson() {
     if (!slot || !lessonForm.subject_id) {
-      setNotice({ kind: "err", text: "Pick a subject." });
+      toast.err("Pick a subject.");
       return;
     }
-    setBusy("lesson"); setNotice(null);
+    setBusy("lesson");
     try {
       await api("/api/timetable/lessons", {
         method: "POST",
@@ -130,9 +133,10 @@ export default function TimetablePage() {
       setSlot(null);
       setLessonForm({ subject_id: "", teacher_id: "", room: "" });
       await load();
+      toast.ok("Lesson scheduled.");
     } catch (e) {
       // the clash messages are the whole point — show them verbatim
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not schedule the lesson." });
+      toast.err(e instanceof ApiError ? e.message : "Could not schedule the lesson.");
     } finally { setBusy(null); }
   }
 
@@ -141,7 +145,8 @@ export default function TimetablePage() {
     try {
       await api(`/api/timetable/lessons/${id}`, { method: "DELETE" });
       await load();
-    } catch { setNotice({ kind: "err", text: "Could not remove the lesson." }); }
+      toast.ok("Lesson removed.");
+    } catch { toast.err("Could not remove the lesson."); }
     finally { setBusy(null); }
   }
 
