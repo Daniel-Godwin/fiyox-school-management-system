@@ -6,6 +6,7 @@ import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useToast } from "@/components/Toast";
 
 type Arm = { id: string; label: string };
 type Student = {
@@ -41,6 +42,7 @@ export default function AttendancePage() {
   const [sortByAdmission, setSortByAdmission] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const toast = useToast();
 
   // the school's configured default roll-call mode
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function AttendancePage() {
       afternoon_status: marks[s.id].pm,
     }));
     if (records.length === 0) {
-      setNotice({ kind: "err", text: "Mark at least one student first." });
+      toast.err("Mark at least one student first.");
       return;
     }
     setSaving(true); setNotice(null);
@@ -150,17 +152,17 @@ export default function AttendancePage() {
         void putCache(`/api/attendance/register?arm_id=${armId}&date=${date}`,
           records.map((rec) => ({ student_id: rec.student_id,
             morning_status: rec.morning_status, afternoon_status: rec.afternoon_status })));
-        setNotice({ kind: "ok", text: "Saved on this device — it will sync automatically when you're back online." });
+        toast.ok("Saved on this device — it will sync automatically when you're back online.");
       } else {
         const res = r.result ?? { created: 0, updated: 0, unchanged: 0 };
         const parts = [];
         if (res.created) parts.push(`${res.created} marked`);
         if (res.updated) parts.push(`${res.updated} corrected`);
         if (res.unchanged) parts.push(`${res.unchanged} unchanged`);
-        setNotice({ kind: "ok", text: `Register saved — ${parts.join(", ") || "no changes"}.` });
+        toast.ok(`Register saved — ${parts.join(", ") || "no changes"}.`);
       }
     } catch (e) {
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Save failed. Check your connection and try again." });
+      toast.err(e instanceof ApiError ? e.message : "Save failed. Check your connection and try again.");
     } finally { setSaving(false); }
   }
 
