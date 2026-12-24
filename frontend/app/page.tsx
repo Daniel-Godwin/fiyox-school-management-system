@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, getToken, ApiError } from "@/lib/api";
 import Reveal from "@/components/Reveal";
+import BrandLockup from "@/components/BrandLockup";
 
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "";
 const CONTACT_PHONE = process.env.NEXT_PUBLIC_CONTACT_PHONE ?? "";
@@ -88,9 +89,9 @@ export default function Landing() {
           : "border-white/10 bg-ink/95 backdrop-blur"}`}>
         <div className={`mx-auto max-w-6xl flex items-center justify-between px-5 transition-all duration-300 ease-out ${
           scrolled ? "py-1.5" : "py-2.5"}`}>
-          <img src="/fiyox-logo-white.png" alt="Fiyox"
-               className="transition-all duration-300 ease-out"
-               style={{ height: scrolled ? "clamp(34px, 4.2vw, 46px)" : "clamp(40px, 5vw, 56px)", width: "auto" }} />
+          <Link href="/" aria-label="Fiyox home">
+            <BrandLockup variant="light" markHeight={scrolled ? 30 : 34} />
+          </Link>
           <nav className="flex items-center gap-5 text-sm">
             <a href="#features" className="hidden sm:inline text-white/75 hover:text-white transition-colors duration-150 ease-out">What it does</a>
             <a href="#demo" className="hidden sm:inline text-white/75 hover:text-white transition-colors duration-150 ease-out">Request a demo</a>
@@ -267,7 +268,7 @@ export default function Landing() {
       {/* footer */}
       <footer className="bg-ink text-white/70">
         <div className="mx-auto max-w-6xl px-5 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
-          <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 34, width: "auto" }} />
+          <BrandLockup variant="light" markHeight={32} />
           <span>School management for Nigerian schools.</span>
           <Link href="/login" className="text-brass hover:underline transition-colors duration-150 ease-out">Sign in</Link>
         </div>
@@ -500,17 +501,23 @@ function DemoForm() {
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl border border-line bg-card p-5 sm:p-6 space-y-4 shadow-sm">
+    <form onSubmit={submit} className="rounded-2xl border border-line bg-card p-6 sm:p-7 space-y-5 shadow-sm">
+      {/* card header */}
+      <div>
+        <h3 className="display text-lg font-bold tracking-tight text-ink">Request a demo</h3>
+        <p className="mt-1 text-sm text-ink-soft">Tell us about your school — we&apos;ll arrange a time that suits you.</p>
+      </div>
+
       {/* trust badge */}
-      <div className="flex items-center gap-2 rounded-lg bg-ledger/10 px-3 py-2 text-xs font-medium text-ledger ring-1 ring-ledger/20">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      <div className="flex items-center gap-2 rounded-lg bg-ledger/10 px-3 py-2.5 text-xs font-semibold text-ledger ring-1 ring-ledger/20">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
              strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0">
           <path d="M20 6 9 17l-5-5" />
         </svg>
-        <span>Free 1-term pilot • Live staff training included</span>
+        <span>Free one-term pilot · live staff training included</span>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-4">
         <Field label="School name" value={form.school_name} onChange={set("school_name")} placeholder="e.g. Government Secondary School" />
         <Field label="Your name" value={form.contact_name} onChange={set("contact_name")} placeholder="Principal / proprietor" />
         <Field label="Email" type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" />
@@ -523,20 +530,26 @@ function DemoForm() {
       <PillGroup label="Approximate number of students" options={SIZE_OPTIONS} value={size} onChange={setSize} />
 
       <label className="block">
-        <span className="block text-xs font-medium text-ink-soft mb-1">Anything you&apos;d like us to know (optional)</span>
+        <span className="block text-xs font-semibold text-ink-soft mb-1.5">Anything you&apos;d like us to know (optional)</span>
         <textarea value={form.message} onChange={set("message")} rows={3}
-                  className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm outline-none
+                  className="w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm outline-none
                              focus:border-ledger focus:ring-2 focus:ring-ledger/20 transition-all duration-150 ease-out"
                   placeholder="When your term starts, questions…" />
       </label>
-      {error && <p className="text-sm text-sanction">{error}</p>}
+      {error && (
+        <p className="flex items-start gap-1.5 text-sm text-sanction">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mt-0.5 h-4 w-4 shrink-0"
+               strokeLinecap="round" strokeLinejoin="round"><path d="M12 8v5M12 16h.01M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+          {error}
+        </p>
+      )}
       <button type="submit" disabled={busy}
-              className="w-full rounded-md bg-ledger text-white px-4 py-3 text-sm font-semibold
-                         hover:brightness-110 hover:-translate-y-0.5 active:scale-[0.98] disabled:opacity-50
-                         transition-all duration-200 ease-out">
+              className="w-full rounded-lg bg-ledger text-white px-4 py-3.5 text-sm font-semibold shadow-sm
+                         hover:brightness-110 hover:-translate-y-0.5 hover:shadow active:scale-[0.98] disabled:opacity-50
+                         disabled:hover:translate-y-0 transition-all duration-200 ease-out">
         {busy ? "Sending…" : "Request a demo"}
       </button>
-      <p className="text-xs text-ink-soft text-center">We use your details only to contact you about Fiyox.</p>
+      <p className="text-xs text-ink-soft text-center">We use your details only to contact you about Fiyox — usually a reply within a day.</p>
     </form>
   );
 }
@@ -546,14 +559,14 @@ function PillGroup({ label, options, value, onChange }: {
 }) {
   return (
     <div>
-      <span className="block text-xs font-medium text-ink-soft mb-1.5">{label}</span>
+      <span className="block text-xs font-semibold text-ink-soft mb-1.5">{label}</span>
       <div className="flex flex-wrap gap-2">
         {options.map((opt) => {
           const active = value === opt;
           return (
             <button key={opt} type="button" aria-pressed={active}
                     onClick={() => onChange(active ? "" : opt)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
+                    className={`rounded-full px-4 py-2 text-xs font-medium ring-1 transition-all duration-150 ease-out active:scale-95 ${
                       active
                         ? "bg-ledger text-white ring-ledger shadow-sm"
                         : "bg-white text-ink-soft ring-line hover:text-ink hover:ring-ledger/50"}`}>
@@ -573,11 +586,11 @@ function Field({ label, value, onChange, placeholder, type = "text", invalid = f
 }) {
   return (
     <label className="block">
-      <span className="block text-xs font-medium text-ink-soft mb-1">{label}</span>
+      <span className="block text-xs font-semibold text-ink-soft mb-1.5">{label}</span>
       <input type={type} value={value} onChange={onChange} placeholder={placeholder}
              autoCapitalize={type === "email" ? "none" : undefined}
              aria-invalid={invalid || undefined}
-             className={`w-full rounded-md border bg-white px-3 py-2 text-sm outline-none
+             className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm outline-none
                         focus:ring-2 transition-all duration-150 ease-out ${
                           invalid
                             ? "border-sanction focus:border-sanction focus:ring-sanction/20"
