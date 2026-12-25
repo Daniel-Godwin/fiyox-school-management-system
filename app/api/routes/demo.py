@@ -1,17 +1,71 @@
 """Public demo requests from the landing page, plus the owner's view of them."""
+import logging
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.deps import DbDep, require_roles
 from app.models.demo import DemoRequest
+from app.models.notifications import MessageStatus
 from app.models.school import Role, User
+from app.services import notify
+
+logger = logging.getLogger("fiyox")
 
 router = APIRouter(prefix="/api/demo-requests", tags=["demo"])
 
 OwnerOnly = Depends(require_roles(Role.SUPER_ADMIN))
+
+
+# The form is public, so anyone can type someone else's address into it. These
+# limits stop it being used to flood a stranger's inbox or burn the email quota.
+CONFIRM_EVERY = timedelta(hours=24)     # one confirmation per address
+CONFIRM_MAX_PER_HOUR = 30               # across all addresses
+
+
+def _safe_name(raw: str) -> str | None:
+    """A typed-in name, fit to appear in an email we send — or None.
+
+    Without this a stranger could put a web address or a sales pitch in the name
+    field and have Fiyox deliver it to anybody.
+    """
+    name = " ".join(raw.split())
+    # "Dr.Bello" is a name, not a web address — give the title its space back
+    name = re.sub(r"\b(Dr|Mr|Mrs|Ms|St|Prof|Rev|Engr|Barr|Alh|Hon|Pst)\.(?=\w)", r"\1. ",
+                  name, flags=re.IGNORECASE)
+    # \u0300-\u036f are the tone marks and dots of Yoruba, Igbo and Hausa names
+    if len(name) > 80 or not re.fullmatch(r"[^\W_][\w\s\u0300-\u036f.,'’&()-]*", name):
+        return None
+    if re.search(r"www|https?|\w\.\w{2,}|\d{5,}", name, re.IGNORECASE):
+        return None
+    return name
+
+
+def confirmation_email(school_name: str, contact_name: str) -> tuple[str, str]:
+    """Subject and body of the acknowledgement sent to the school."""
+    who = _safe_name(contact_name)
+    school = _safe_name(school_name) or "your school"
+    return "We have received your Fiyox demo request", (
+        f"{f'Dear {who}' if who else 'Hello'},\n\n"
+        f"Thank you for your interest in Fiyox. We have received the demo "
+        f"request for {school}.\n\n"
+        f"We will contact you shortly to arrange a time that suits you. The "
+        f"demo is free, and there is no obligation.\n\n"
+        f"This is an automatic message, so please do not reply to it. If you "
+        f"did not ask for a demo, you can ignore this email.\n\n"
+        f"The Fiyox team\n"
+        f"fiyox.app\n"
+        f"Fiyox is a product of Kyshlox")
+
+
+async def _send_confirmation(to: str, subject: str, body: str) -> None:
+    status, _, error = await notify.get_email_provider().send_email(to, subject, body)
+    if status == MessageStatus.FAILED:
+        logger.warning("Demo confirmation email failed: %s", error)
 
 
 class DemoRequestIn(BaseModel):
@@ -23,17 +77,35 @@ class DemoRequestIn(BaseModel):
 
 
 @router.post("", status_code=201)
-async def create_demo_request(payload: DemoRequestIn, db: DbDep):
+async def create_demo_request(payload: DemoRequestIn, db: DbDep,
+                              background: BackgroundTasks):
     """Public — anyone on the landing page can ask for a demo."""
+    email = str(payload.email).strip().lower()
+    now = datetime.now(timezone.utc)
+    to_address = (await db.execute(select(func.count()).select_from(DemoRequest).where(
+        DemoRequest.email == email,
+        DemoRequest.created_at >= now - CONFIRM_EVERY))).scalar_one()
+    last_hour = (await db.execute(select(func.count()).select_from(DemoRequest).where(
+        DemoRequest.created_at >= now - timedelta(hours=1)))).scalar_one()
+
     req = DemoRequest(
         school_name=payload.school_name.strip(),
         contact_name=payload.contact_name.strip(),
-        email=str(payload.email).strip().lower(),
+        email=email,
         phone=(payload.phone or "").strip() or None,
         message=(payload.message or "").strip() or None)
     db.add(req)
     await db.commit()
+
+    # The request is saved first and the email goes out after the response, so
+    # a slow or failing mail service can never lose a school's request.
+    confirm = (to_address == 0 and last_hour < CONFIRM_MAX_PER_HOUR
+               and notify.get_email_provider().name != "mock")
+    if confirm:
+        background.add_task(_send_confirmation, email,
+                            *confirmation_email(req.school_name, req.contact_name))
     return {"received": True,
+            "confirmation_email": confirm,
             "note": "Thank you — we will be in touch shortly."}
 
 
