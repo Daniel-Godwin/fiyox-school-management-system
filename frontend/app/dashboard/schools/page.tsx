@@ -9,6 +9,7 @@ type SchoolRow = {
   phone: string | null; students: number;
   admins: number; principals: number; bursars: number; teachers: number; parents: number;
   active_accounts: number;
+  ai_comments_enabled: boolean;
   created_at: string | null;
 };
 
@@ -81,6 +82,23 @@ export default function SchoolsConsole() {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not open this school." });
       setBusy(false);
     }
+  }
+
+  async function toggleAi(s: SchoolRow) {
+    const next = !s.ai_comments_enabled;
+    if (next && !confirm(
+      `Switch on AI report card comments for ${s.name}?\n\nEach student's first name and results will be sent to an AI company to draft comments.`
+    )) return;
+    setBusy(true); setNotice(null);
+    try {
+      await api(`/api/schools/${s.id}/ai-comments`, {
+        method: "PATCH", body: JSON.stringify({ enabled: next }),
+      });
+      setNotice({ kind: "ok", text: `AI comments are now ${next ? "on" : "off"} for ${s.name}.` });
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not change AI comments." });
+    } finally { setBusy(false); }
   }
 
   async function offboardSchool(s: SchoolRow) {
@@ -158,7 +176,7 @@ export default function SchoolsConsole() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="max-w-6xl space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Schools</h1>
         <p className="text-sm text-ink-soft mt-1">
@@ -291,7 +309,7 @@ export default function SchoolsConsole() {
         )}
         {schools && schools.length > 0 && (
           <div className="overflow-x-auto rounded-lg border border-line bg-card">
-            <table className="table-premium min-w-[760px] w-full text-sm">
+            <table className="table-premium min-w-[860px] w-full text-sm">
               <thead>
                 <tr className="bg-ink text-white text-left">
                   <th className="px-3 py-2 font-medium">School</th>
@@ -300,6 +318,7 @@ export default function SchoolsConsole() {
                   <th className="px-3 py-2 font-medium text-right">Parents</th>
                   <th className="px-3 py-2 font-medium text-right">Admins</th>
                   <th className="px-3 py-2 font-medium text-right">Bursars</th>
+                  <th className="px-3 py-2 font-medium">AI comments</th>
                   <th className="px-3 py-2 font-medium">Onboarded</th>
                   <th className="px-3 py-2"></th>
                 </tr>
@@ -318,14 +337,25 @@ export default function SchoolsConsole() {
                     <td className="px-3 py-2 text-right tabular">{s.parents}</td>
                     <td className="px-3 py-2 text-right tabular">{s.admins}</td>
                     <td className="px-3 py-2 text-right tabular">{s.bursars}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <button type="button" role="switch" onClick={() => toggleAi(s)} disabled={busy}
+                              aria-checked={!!s.ai_comments_enabled}
+                              aria-label={`AI report card comments for ${s.name}`}
+                              className="inline-flex items-center gap-2 text-xs disabled:opacity-50">
+                        <span className={`relative h-5 w-9 rounded-full transition-colors ${s.ai_comments_enabled ? "bg-ledger" : "bg-ink-soft/40"}`}>
+                          <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${s.ai_comments_enabled ? "translate-x-4" : ""}`} />
+                        </span>
+                        {s.ai_comments_enabled ? "On" : "Off"}
+                      </button>
+                    </td>
                     <td className="px-3 py-2 text-xs text-ink-soft">{s.created_at ?? "—"}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-right">
                       <button onClick={() => openAsAdmin(s)} disabled={busy}
-                              className="text-ledger underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-xs mr-3">
+                              className="text-ledger underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
                         Open as admin
                       </button>
                       <button onClick={() => { setAccountFor(s); setNotice(null); }} disabled={busy}
-                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-xs mr-3">
+                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
                         Add account
                       </button>
                       <button onClick={() => offboardSchool(s)} disabled={busy}

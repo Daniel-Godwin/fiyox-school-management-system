@@ -14,7 +14,7 @@ from app.core.deps import DbDep, require_roles, tenant_scope
 from app.models.academics import ClassArm, SchoolClass, Subject, Term
 from app.models.fees import Invoice
 from app.models.results import SubjectResult, TermResult
-from app.models.school import Role, User
+from app.models.school import Role, School, User
 from app.models.student import Student
 from app.services.ai import assess_risk, llm_comments, llm_configured
 from app.services.audit import record_audit
@@ -33,16 +33,27 @@ class RegenerateIn(BaseModel):
     keep_edited: bool = True
 
 
+async def _school_allows_ai(db, school_id: str | None) -> bool:
+    """The platform owner's per-school switch; an unknown school counts as off."""
+    school = await db.get(School, school_id) if school_id else None
+    return bool(school and school.ai_comments_enabled)
+
+
 @router.get("/status")
-async def ai_status(user: Annotated[User, StaffOnly]):
-    return {
-        "llm_configured": llm_configured(),
-        "message": ("AI comments are available."
-                    if llm_configured() else
-                    "AI comments are off. Fiyox writes comments with its built-in "
-                    "engine instead — set ANTHROPIC_API_KEY to enable richer, "
-                    "subject-aware comments."),
-    }
+async def ai_status(db: DbDep, user: Annotated[User, StaffOnly]):
+    enabled = await _school_allows_ai(db, tenant_scope(user))
+    if not enabled:
+        message = ("AI comments are off for this school. Fiyox writes comments "
+                   "with its built-in engine, and no student data is sent to an "
+                   "AI company. Fiyox can switch them on for the school.")
+    elif not llm_configured():
+        message = ("AI comments are not available right now. Fiyox writes "
+                   "comments with its built-in engine instead.")
+    else:
+        message = ("AI comments are on for this school. Each student's first "
+                   "name and results are sent to an AI company to draft them.")
+    return {"llm_configured": llm_configured(), "school_enabled": enabled,
+            "message": message}
 
 
 @router.post("/comments/regenerate")
@@ -51,7 +62,9 @@ async def regenerate_comments(
     admin: Annotated[User, AdminOnly],
 ):
     """Rewrite the report-card comments for a class using the AI, reasoning over
-    each student's subject-by-subject profile. Falls back to the built-in engine
+    each student's subject-by-subject profile. If the platform owner has switched
+    AI off for this school, nothing is sent out and the built-in engine writes
+    them. Also falls back to the built-in engine
     per student if the API is unavailable — printing report cards never fails."""
     school_id = tenant_scope(admin)
 
@@ -65,6 +78,8 @@ async def regenerate_comments(
 
     subjects = {s.id: s.name for s in (await db.execute(select(Subject).where(
         Subject.school_id == school_id))).scalars().all()}
+
+    allowed = await _school_allows_ai(db, school_id)
 
     ai_count = rules_count = skipped = 0
     for tr in results:
@@ -87,7 +102,8 @@ async def regenerate_comments(
         teacher, principal, source = await llm_comments(
             first_name=student.first_name, subjects=profile,
             average=tr.average, position=tr.overall_position,
-            class_size=tr.class_size, class_average=tr.class_average)
+            class_size=tr.class_size, class_average=tr.class_average,
+            allowed=allowed)
 
         tr.form_teacher_comment = teacher
         tr.principal_comment = principal
@@ -109,7 +125,9 @@ async def regenerate_comments(
     return {"ai_written": ai_count, "rules_written": rules_count,
             "kept_human_edits": skipped,
             "note": ("AI is not configured — the built-in engine was used."
-                     if not llm_configured() else None)}
+                     if not llm_configured() else
+                     "AI comments are off for this school — the built-in engine "
+                     "was used." if not allowed else None)}
 
 
 @router.get("/at-risk")

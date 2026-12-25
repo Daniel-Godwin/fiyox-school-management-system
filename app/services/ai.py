@@ -4,8 +4,9 @@ Two capabilities, both designed so the school is never *dependent* on them:
 
 1. **LLM-written report comments.** The deterministic engine in
    `services/comments.py` remains the default and the fallback — it is free,
-   instant, and always available. When ANTHROPIC_API_KEY is configured, the
-   admin can ask for a richer, more individual comment that reasons over the
+   instant, and always available. When ANTHROPIC_API_KEY is configured, and
+   the platform owner has not switched AI comments off for the school (pupil
+   data leaves Fiyox, so a school may not want them), the admin can ask for a richer, more individual comment that reasons over the
    student's *subject-by-subject* profile ("strong in the sciences, but English
    is holding the average down") rather than the average alone. If the API is
    slow, down, or unfunded, Fiyox silently falls back to the deterministic
@@ -60,9 +61,12 @@ def _prompt(*, first_name: str, subjects: list[dict], average: float,
 
 
 async def llm_comments(*, first_name: str, subjects: list[dict], average: float,
-                       position: int, class_size: int,
-                       class_average: float) -> tuple[str, str, str]:
+                       position: int, class_size: int, class_average: float,
+                       allowed: bool = False) -> tuple[str, str, str]:
     """Return (form_teacher, principal, source).
+
+    allowed is the school's ai_comments_enabled switch. Unless it is True,
+    nothing about the student is sent anywhere.
 
     source is "ai" or "rules" — the caller can tell the admin which they got,
     and the deterministic engine is always the fallback.
@@ -71,7 +75,7 @@ async def llm_comments(*, first_name: str, subjects: list[dict], average: float,
         first_name=first_name, average=average, position=position,
         class_size=class_size, class_average=class_average)
 
-    if not llm_configured() or not subjects:
+    if not allowed or not llm_configured() or not subjects:
         return fallback_t, fallback_p, "rules"
 
     try:
