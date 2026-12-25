@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import KyshloxCredit from "@/components/KyshloxCredit";
 
 /**
  * Split-screen auth layout. A solid navy brand panel on the left (flat, bold
@@ -68,6 +69,9 @@ export default function AuthLayout({
             <span className="whitespace-nowrap">© {year} Fiyox</span>
             <span className="whitespace-nowrap"><span aria-hidden className="mr-2 text-ink-soft/40">·</span>{tagline}</span>
             <span className="whitespace-nowrap"><span aria-hidden className="mr-2 text-ink-soft/40">·</span>fiyox.app</span>
+          </div>
+          <div className="mt-3 flex justify-center text-xs text-ink-soft/70">
+            <KyshloxCredit variant="dark" height={20} />
           </div>
         </footer>
       </section>

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, getToken, ApiError } from "@/lib/api";
 import Reveal from "@/components/Reveal";
 import BrandLockup from "@/components/BrandLockup";
+import KyshloxCredit from "@/components/KyshloxCredit";
 
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "";
 const CONTACT_PHONE = process.env.NEXT_PUBLIC_CONTACT_PHONE ?? "";
@@ -288,8 +289,13 @@ export default function Landing() {
       <footer className="bg-ink text-white/70">
         <div className="mx-auto max-w-6xl px-5 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
           <BrandLockup variant="light" markHeight={32} />
-          <span>School management for Nigerian schools.</span>
+          <span className="text-center">School management for Nigerian schools.</span>
           <Link href="/login" className="text-brass hover:underline transition-colors duration-150 ease-out">Sign in</Link>
+        </div>
+        <div className="border-t border-white/10">
+          <div className="mx-auto max-w-6xl px-5 py-5 flex justify-center sm:justify-end text-sm">
+            <KyshloxCredit variant="light" height={26} />
+          </div>
         </div>
       </footer>
     </div>
