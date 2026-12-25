@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { api, ApiError, clearToken } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { endSession } from "@/lib/session";
 import { useRouter } from "next/navigation";
 import FiyoxLoader from "./FiyoxLoader";
 import PasswordStrength from "./PasswordStrength";
@@ -36,8 +37,8 @@ export default function ForcePasswordChange({ onDone }: { onDone: () => void }) 
     } finally { setBusy(false); }
   }
 
-  function signOut() {
-    clearToken();
+  async function signOut() {
+    await endSession();
     router.replace("/login");
   }
 

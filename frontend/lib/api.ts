@@ -22,6 +22,17 @@ export function getToken(): string | null {
   return localStorage.getItem("fiyox_token");
 }
 
+/** The signed-in person's id, read from the token itself so it is available
+ *  offline. Used to keep one person's unsent work apart from another's. */
+export function currentUserId(): string | null {
+  const token = getToken();
+  if (!token) return null;
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return (JSON.parse(atob(part)) as { sub?: string }).sub ?? null;
+  } catch { return null; }
+}
+
 export function setToken(token: string) {
   localStorage.setItem("fiyox_token", token);
 }

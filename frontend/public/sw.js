@@ -5,7 +5,7 @@
  * - Static assets (Next build output, images, fonts): stale-while-revalidate.
  * - API calls (/api/*) are never cached — data must always be live.
  */
-const VERSION = "fiyox-v2";
+const VERSION = "fiyox-v3";
 const SYNC_TAG = "fiyox-outbox";
 const PRECACHE = [
   "/offline.html",
@@ -100,15 +100,20 @@ async function drainOutbox() {
 
   const meta = db.transaction("meta", "readonly").objectStore("meta");
   const token = await idbReq(meta.get("token")).catch(() => undefined);
+  const userId = await idbReq(meta.get("userId")).catch(() => undefined);
   const apiBase = await idbReq(meta.get("apiBase")).catch(() => undefined);
-  if (!apiBase) return;
+  if (!apiBase || !token) return;   // signed out: unsent work waits for its owner
 
-  const ops = await idbReq(db.transaction("outbox", "readonly").objectStore("outbox").getAll())
-    .catch(() => []);
+  // only the signed-in person's own work: a shared computer may hold a colleague's
+  const ops = (await idbReq(db.transaction("outbox", "readonly").objectStore("outbox").getAll())
+    .catch(() => [])).filter((op) => !op.userId || op.userId === userId);
   ops.sort((a, b) => a.createdAt - b.createdAt);
 
   let synced = 0;
   for (const op of ops) {
+    // stop if they signed out, or someone else signed in, part-way through
+    const current = await idbReq(db.transaction("meta", "readonly").objectStore("meta").get("token"));
+    if (current !== token) break;
     try {
       const headers = { "Content-Type": "application/json", "X-Op-Id": op.id };
       if (token) headers["Authorization"] = `Bearer ${token}`;

@@ -60,7 +60,7 @@ def _now():
 # ==================================================================
 async def _school_by_slug(db, slug: str) -> School:
     sch = (await db.execute(select(School).where(
-        School.slug == slug))).scalars().first()
+        School.slug == slug, School.deleted_at.is_(None)))).scalars().first()
     if sch is None or not sch.is_active:
         raise HTTPException(404, "School not found")
     return sch

@@ -9,7 +9,7 @@
  * Background Sync, which reads the token/apiBase mirrored into the meta store.
  */
 import { fdb, getMeta, setMeta, type OutboxOp } from "./db";
-import { api, ApiError, getToken } from "../api";
+import { api, ApiError, currentUserId, getToken } from "../api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const SYNC_TAG = "fiyox-outbox";
@@ -26,12 +26,16 @@ export function isOnline(): boolean {
   return typeof navigator === "undefined" ? true : navigator.onLine;
 }
 
-export async function pendingCount(): Promise<number> {
-  return (await fdb()).count("outbox");
+/** The signed-in person's own unsent work. On a shared computer the outbox can
+ *  also hold a colleague's; that waits until they sign in themselves. */
+export async function pendingOps(): Promise<OutboxOp[]> {
+  const me = currentUserId();
+  const ops = await (await fdb()).getAllFromIndex("outbox", "by-created");
+  return ops.filter((op) => !op.userId || op.userId === me);
 }
 
-export async function pendingOps(): Promise<OutboxOp[]> {
-  return (await fdb()).getAllFromIndex("outbox", "by-created");
+export async function pendingCount(): Promise<number> {
+  return (await pendingOps()).length;
 }
 
 /** Remove a single queued op (used by the Pending-changes screen). */
@@ -44,6 +48,8 @@ export async function discard(id: string): Promise<void> {
 async function mirrorCreds(): Promise<void> {
   const token = getToken();
   if (token) await setMeta("token", token);
+  const me = currentUserId();
+  if (me) await setMeta("userId", me);
   await setMeta("apiBase", API_BASE);
 }
 
@@ -63,6 +69,7 @@ export async function enqueue(path: string, body: unknown, label: string): Promi
     id: (crypto as Crypto).randomUUID(),
     path, method: "POST", body: JSON.stringify(body), label,
     createdAt: Date.now(), tries: 0,
+    userId: currentUserId() ?? undefined,
   };
   await (await fdb()).put("outbox", op);
   await mirrorCreds();
@@ -81,8 +88,10 @@ export async function flush(): Promise<{ sent: number; pending: number; blocked:
   let blocked: "offline" | "auth" | null = null;
   try {
     const db = await fdb();
-    const ops = await db.getAllFromIndex("outbox", "by-created");
+    const ops = await pendingOps();
+    const me = currentUserId();
     for (const op of ops) {
+      if (currentUserId() !== me) { blocked = "auth"; break; }   // signed out part-way
       try {
         await api(op.path, { method: op.method, body: op.body, headers: { "X-Op-Id": op.id } });
         await db.delete("outbox", op.id);
