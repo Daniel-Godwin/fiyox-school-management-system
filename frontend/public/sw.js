@@ -5,7 +5,7 @@
  * - Static assets (Next build output, images, fonts): stale-while-revalidate.
  * - API calls (/api/*) are never cached — data must always be live.
  */
-const VERSION = "fiyox-v3";
+const VERSION = "fiyox-v4";
 const SYNC_TAG = "fiyox-outbox";
 const PRECACHE = [
   "/offline.html",
@@ -106,10 +106,13 @@ async function drainOutbox() {
 
   // only the signed-in person's own work: a shared computer may hold a colleague's
   const ops = (await idbReq(db.transaction("outbox", "readonly").objectStore("outbox").getAll())
-    .catch(() => [])).filter((op) => !op.userId || op.userId === userId);
+    .catch(() => [])).filter((op) => !op.refused && (!op.userId || op.userId === userId));
   ops.sort((a, b) => a.createdAt - b.createdAt);
 
+  // Same rules as flush() in lib/offline/sync.ts: a change is deleted only once the
+  // server has accepted it. Refused ones are kept, with the reason, for the person.
   let synced = 0;
+  let retryLater = false;
   for (const op of ops) {
     // stop if they signed out, or someone else signed in, part-way through
     const current = await idbReq(db.transaction("meta", "readonly").objectStore("meta").get("token"));
@@ -123,11 +126,20 @@ async function drainOutbox() {
         synced++;
       } else if (res.status === 401) {
         break;                       // token expired — leave the queue for the app to re-auth
+      } else if ([408, 429, 502, 503, 504].includes(res.status)) {
+        retryLater = true;           // server down or restarting: nothing was judged
+        break;
       } else {
         op.tries = (op.tries || 0) + 1;
+        const fault = res.status >= 500;
+        if (!fault || op.tries >= 5) {
+          const detail = fault ? null : (await res.json().catch(() => ({}))).detail;
+          op.refused = typeof detail === "string" ? detail
+            : fault ? "The server had a problem saving this." : "The server did not accept this.";
+        }
         const store = db.transaction("outbox", "readwrite").objectStore("outbox");
-        if (op.tries >= 5) await idbReq(store.delete(op.id));
-        else await idbReq(store.put(op));
+        if (await idbReq(store.get(op.id))) await idbReq(store.put(op));
+        if (!op.refused) { retryLater = true; break; }
       }
     } catch {
       throw new Error("offline");    // reject so the browser retries this sync later
@@ -138,6 +150,7 @@ async function drainOutbox() {
     const clients = await self.clients.matchAll({ includeUncontrolled: true });
     for (const c of clients) c.postMessage({ type: "fiyox-synced", synced });
   }
+  if (retryLater) throw new Error("server unavailable");   // the browser tries this sync again
 }
 
 self.addEventListener("sync", (event) => {

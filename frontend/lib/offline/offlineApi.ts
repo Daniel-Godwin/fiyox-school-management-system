@@ -1,7 +1,7 @@
 /** Offline-aware helpers over the plain api() client. */
 import { fdb } from "./db";
 import { api, ApiError, getToken } from "../api";
-import { enqueue } from "./sync";
+import { enqueue, serverUnavailable } from "./sync";
 
 /** Save a page's data, unless the person who asked for it has since signed out:
  *  a slow reply must not put pupil records back on a cleared device. */
@@ -35,8 +35,8 @@ export async function putCache(path: string, data: unknown): Promise<void> {
 
 /**
  * POST that goes straight to the server when online, or is queued to the outbox
- * when offline (or when the network drops mid-request). Genuine server
- * rejections (4xx/5xx) are surfaced, never silently queued.
+ * when offline, when the network drops mid-request, or when the server is down
+ * or restarting. Genuine rejections are surfaced, never silently queued.
  */
 export async function queuedPost<T>(path: string, body: unknown, label: string): Promise<{ queued: boolean; result: T | null }> {
   if (typeof navigator === "undefined" || navigator.onLine) {
@@ -47,8 +47,9 @@ export async function queuedPost<T>(path: string, body: unknown, label: string):
       });
       return { queued: false, result };
     } catch (e) {
-      if (e instanceof ApiError) throw e;   // real error — let the caller show it
-      // network failure though we looked online — queue it
+      // real error — let the caller show it
+      if (e instanceof ApiError && !serverUnavailable(e.status)) throw e;
+      // no network though we looked online, or no server — queue it
     }
   }
   await enqueue(path, body, label);

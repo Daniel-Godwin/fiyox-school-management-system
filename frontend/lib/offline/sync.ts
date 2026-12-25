@@ -78,17 +78,32 @@ export async function enqueue(path: string, body: unknown, label: string): Promi
   void requestBackgroundSync();
 }
 
+/** The server is down, restarting or overloaded: it has not looked at the work,
+ *  so this says nothing about whether the work is acceptable. */
+export function serverUnavailable(status: number): boolean {
+  return [408, 429, 502, 503, 504].includes(status);
+}
+
+/** A 500 is usually a passing fault. After this many, set the change aside so it
+ *  cannot hold up the rest. */
+const MAX_FAULTS = 5;
+
 let flushing = false;
 
-/** Drain the outbox. Returns how many sent, how many remain, and why it stopped. */
-export async function flush(): Promise<{ sent: number; pending: number; blocked: "offline" | "auth" | null }> {
+/** Drain the outbox. Returns how many sent, how many remain, and why it stopped.
+ *
+ *  A change leaves the device only when the server has accepted it or the person
+ *  discards it. One the server refuses is kept with the reason, and is not sent
+ *  again until the person asks (`retryRefused`): by then newer work for the same
+ *  class may have been saved, and it must not be overwritten behind their back. */
+export async function flush(retryRefused = false): Promise<{ sent: number; pending: number; blocked: "offline" | "auth" | "server" | null }> {
   if (flushing || !isOnline()) return { sent: 0, pending: await pendingCount(), blocked: isOnline() ? null : "offline" };
   flushing = true;
   let sent = 0;
-  let blocked: "offline" | "auth" | null = null;
+  let blocked: "offline" | "auth" | "server" | null = null;
   try {
     const db = await fdb();
-    const ops = await pendingOps();
+    const ops = (await pendingOps()).filter((op) => retryRefused || !op.refused);
     const me = currentUserId();
     for (const op of ops) {
       if (currentUserId() !== me) { blocked = "auth"; break; }   // signed out part-way
@@ -100,11 +115,16 @@ export async function flush(): Promise<{ sent: number; pending: number; blocked:
       } catch (e) {
         if (e instanceof ApiError) {
           if (e.status === 401) { blocked = "auth"; break; }      // session expired — stop, keep the op
-          // a genuine server rejection: count a try, drop after too many so one bad op can't jam the queue
+          if (serverUnavailable(e.status)) { blocked = "server"; break; }   // try again later
           op.tries += 1;
-          if (op.tries >= 5) await db.delete("outbox", op.id);
-          else await db.put("outbox", op);
+          const fault = e.status >= 500;
+          if (!fault || op.tries >= MAX_FAULTS) {
+            op.refused = fault ? "The server had a problem saving this." : e.message;
+          }
+          // the background worker may have sent it meanwhile: do not bring it back
+          if (await db.get("outbox", op.id)) await db.put("outbox", op);
           emit();
+          if (!op.refused) { blocked = "server"; break; }   // keep the order; retry later
         } else {
           blocked = "offline"; break;   // network dropped mid-flush — retry later
         }

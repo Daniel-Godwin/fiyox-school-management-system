@@ -506,7 +506,8 @@ async def erase_school(
     """Permanently delete every record of a school that has already been closed.
 
     There is no undo. Closing first is required, so a live school can never be
-    erased in one step, and the school's exact name must be typed.
+    erased in one step, there is a 7-day wait after closing, and the school's
+    exact name must be typed.
     """
     try:
         return await erase_school_records(
@@ -562,7 +563,8 @@ async def offboard_school(
     return {"offboarded": True, "school": school.name,
             "accounts_blocked": blocked,
             "note": ("All sign-ins for this school are now blocked. Its records are "
-                     "kept until you delete them under Closed schools.")}
+                     "kept until you delete them under Closed schools, which "
+                     "is possible 7 days after closing.")}
 
 
 

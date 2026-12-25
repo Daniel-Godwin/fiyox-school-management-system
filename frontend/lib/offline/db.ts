@@ -10,6 +10,7 @@ export interface OutboxOp {
   label: string;     // human text for the pending list, e.g. "Scores — JSS1 A, Maths"
   createdAt: number;
   tries: number;
+  refused?: string;  // the server's reason for not accepting it; waits for the person to decide
   userId?: string;   // who entered it; missing on work queued before this was added
 }
 
