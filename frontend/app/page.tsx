@@ -475,6 +475,7 @@ function DemoForm() {
   const [size, setSize] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [emailed, setEmailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -499,7 +500,8 @@ function DemoForm() {
       if (size) prefixParts.push(`Students: ${size}`);
       const prefix = prefixParts.length ? `[${prefixParts.join(" · ")}]` : "";
       const message = [prefix, form.message.trim()].filter(Boolean).join("\n\n");
-      await api("/api/demo-requests", { method: "POST", body: JSON.stringify({ ...form, message }) });
+      const res = await api<{ confirmation_email?: boolean }>("/api/demo-requests", { method: "POST", body: JSON.stringify({ ...form, message }) });
+      setEmailed(!!res?.confirmation_email);
       setDone(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not send your request. Please try again.");
@@ -517,10 +519,17 @@ function DemoForm() {
         </span>
         <h3 className="mt-4 text-lg font-semibold text-ledger">Request received.</h3>
         <p className="mt-2 text-sm text-ink-soft leading-relaxed">
-          Thank you, {form.contact_name.split(" ")[0] || "there"}. We will be in touch
+          Thank you, {form.contact_name.trim() || "there"}. We will be in touch
           shortly to arrange a time that suits {form.school_name || "your school"} — no cost,
           no obligation. Your free one-term pilot includes live staff training.
         </p>
+        {emailed && (
+          <p className="mt-3 text-sm text-ink-soft leading-relaxed">
+            We are sending a confirmation to{" "}
+            <strong className="font-semibold text-ink break-words">{form.email.trim()}</strong>.
+            If you do not see it, please check your spam folder.
+          </p>
+        )}
       </div>
     );
   }
