@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { me, clearToken, getToken, ROLE_LABEL, User,
-         impersonationInfo, exitImpersonation, ActingAs } from "@/lib/api";
+import { me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
+import { endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
 import SyncStatus from "@/components/SyncStatus";
 import FiyoxLoader from "@/components/FiyoxLoader";
@@ -74,8 +74,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => { setActing(impersonationInfo()); }, [user]);
 
-  function exitAsOwner() {
-    exitImpersonation();
+  async function exitAsOwner() {
+    await leaveSchoolAsOwner();
     window.location.href = "/dashboard/schools";
   }
 
@@ -86,16 +86,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
     me()
       .then(setUser)
-      .catch(() => {
-        clearToken();
+      .catch(async () => {
+        await endSession();
         router.replace("/login");
       });
   }, [router]);
 
-  function signOut() {
-    clearToken();
-    router.replace("/login");
+  async function signOut() {
+    if (await signOutDevice()) router.replace("/login");
   }
+
+  // signing out in one tab signs out the others, so no tab is left showing pupils
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "fiyox_token" || e.key === null) && !getToken()) window.location.replace("/login");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // reload the session (e.g. after the password gate is cleared) so the flag updates
   function refreshUser() {
@@ -136,8 +144,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     let timer: ReturnType<typeof setTimeout>;
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        clearToken();
+      timer = setTimeout(async () => {
+        await endSession();
         router.replace("/login");
       }, IDLE_MS);
     };

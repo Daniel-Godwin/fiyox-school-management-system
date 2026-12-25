@@ -7,6 +7,9 @@ from app.core.security import hash_password, create_access_token
 from app.models.school import School, User, Role, DEFAULT_GRADING, PRIMARY_GRADING_BANDS
 from app.schemas import SchoolCreate, SchoolOut
 from app.services.audit import record_audit
+from app.services.erasure import (
+    EraseError, closed_schools, erase_school_records, erased_schools,
+)
 import secrets as _secrets
 from pydantic import BaseModel, EmailStr
 
@@ -481,6 +484,40 @@ async def list_schools(
     return out
 
 
+@router.get("/departed", tags=["schools"])
+async def list_departed_schools(
+    db: DbDep,
+    _: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
+):
+    """Schools that have left: `closed` still have records waiting to be deleted;
+    `erased` is the proof of deletion kept for the ones already done."""
+    return {"closed": await closed_schools(db), "erased": await erased_schools(db)}
+
+
+class EraseSchoolIn(BaseModel):
+    confirm_name: str
+
+
+@router.post("/{school_id}/erase", tags=["schools"])
+async def erase_school(
+    school_id: str, payload: EraseSchoolIn, request: Request, db: DbDep,
+    owner: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
+):
+    """Permanently delete every record of a school that has already been closed.
+
+    There is no undo. Closing first is required, so a live school can never be
+    erased in one step, and the school's exact name must be typed.
+    """
+    try:
+        return await erase_school_records(
+            db, school_id=school_id, confirm_name=payload.confirm_name,
+            owner_id=owner.id,
+            ip_address=request.client.host if request.client else None)
+    except EraseError as e:
+        await db.rollback()
+        raise HTTPException(status_code=e.status, detail=e.message)
+
+
 @router.delete("/{school_id}", tags=["schools"])
 async def offboard_school(
     school_id: str, db: DbDep,
@@ -489,9 +526,9 @@ async def offboard_school(
     """A school leaves the platform — after a pilot, or by choice.
 
     The school is closed and every one of its accounts stops signing in,
-    immediately. Nothing is destroyed: the tenant's records stay in the
+    immediately. Nothing is destroyed yet: the tenant's records stay in the
     database (results, payments, audit trail), so a returning school can be
-    reactivated by support, and disputes years later can still be answered.
+    reactivated by support, until the owner deletes them with erase_school.
     The school should download its full export BEFORE this is done.
     """
     from datetime import datetime, timezone
@@ -524,9 +561,8 @@ async def offboard_school(
     await db.commit()
     return {"offboarded": True, "school": school.name,
             "accounts_blocked": blocked,
-            "note": ("All sign-ins for this school are now blocked. Records are "
-                     "retained, not destroyed — the school can be restored by "
-                     "support if it returns.")}
+            "note": ("All sign-ins for this school are now blocked. Its records are "
+                     "kept until you delete them under Closed schools.")}
 
 
 

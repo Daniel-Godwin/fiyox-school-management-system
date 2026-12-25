@@ -80,6 +80,8 @@ each layer needs a value from the previous one.
   (API, e.g. `api.fiyox.ng`), update `NEXT_PUBLIC_API_URL` and
   `FRONTEND_ORIGIN` accordingly.
 
+Backups and deleting a departed school: see [BACKUPS.md](BACKUPS.md).
+
 ## 5. Post-deploy checklist
 
 - `GET /api/health` returns ok on the Render URL

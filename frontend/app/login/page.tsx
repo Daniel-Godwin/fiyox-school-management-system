@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { login, verifyTwoFactor, ApiError } from "@/lib/api";
+import { getToken, login, verifyTwoFactor, ApiError } from "@/lib/api";
+import { clearSavedPages } from "@/lib/session";
 import FiyoxLoader from "@/components/FiyoxLoader";
 import AuthLayout from "@/components/AuthLayout";
 
@@ -49,6 +50,10 @@ export default function LoginPage() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
 
+  // nobody is signed in, so nothing should be saved here: covers a browser that
+  // was closed without signing out, and devices last used before this existed
+  useEffect(() => { if (!getToken()) void clearSavedPages(); }, []);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -60,6 +65,7 @@ export default function LoginPage() {
         setBusy(false);
         return;
       }
+      await clearSavedPages();   // whoever used this device before is not this person
       router.replace("/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not reach the server");
@@ -73,6 +79,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await verifyTwoFactor(challenge!, code.trim());
+      await clearSavedPages();   // whoever used this device before is not this person
       router.replace("/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not reach the server");
