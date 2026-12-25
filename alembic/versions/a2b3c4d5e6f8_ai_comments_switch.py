@@ -1,9 +1,8 @@
 """Per-school switch for AI-drafted report card comments.
 
-Adds schools.ai_comments_enabled (default false, existing schools included).
+Adds schools.ai_comments_enabled (default true, existing schools included).
 Drafting a comment with AI sends a pupil's first name and results to an outside
-company, so it stays off until the platform owner switches it on for a school
-that has agreed in writing.
+company, so the platform owner can switch it off for any school.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -18,7 +17,7 @@ def upgrade() -> None:
     op.add_column(
         "schools",
         sa.Column("ai_comments_enabled", sa.Boolean(), nullable=False,
-                  server_default=sa.false()),
+                  server_default=sa.true()),
     )
 
 

@@ -2,7 +2,7 @@
 import enum
 from datetime import datetime
 from sqlalchemy import (
-    Boolean, DateTime, Integer, JSON, String, UniqueConstraint, Text, false,
+    Boolean, DateTime, Integer, JSON, String, UniqueConstraint, Text, false, true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, UUIDMixin, TimestampMixin
@@ -112,11 +112,10 @@ class School(Base, UUIDMixin, TimestampMixin):
     # pupils' report cards carry grades and remarks without ranking.
     rank_nursery_primary: Mapped[bool] = mapped_column(Boolean, default=True)
     # AI-drafted report card comments send a pupil's first name and results to an
-    # outside company, so they need the school's written agreement. Off by
-    # default, and only the platform owner can change it (never the school's
-    # own settings endpoint).
+    # outside company. On by default; only the platform owner can switch it off
+    # or on again (never the school's own settings endpoint).
     ai_comments_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False)
+        Boolean, default=True, server_default=true(), nullable=False)
     # default roll-call mode for the attendance register: "full_day" (one call
     # sets both AM+PM sessions) or "split" (separate morning/afternoon calls).
     attendance_mode: Mapped[str] = mapped_column(

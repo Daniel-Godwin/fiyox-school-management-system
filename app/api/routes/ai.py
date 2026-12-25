@@ -34,7 +34,7 @@ class RegenerateIn(BaseModel):
 
 
 async def _school_allows_ai(db, school_id: str | None) -> bool:
-    """The platform owner's per-school switch; anything unclear counts as off."""
+    """The platform owner's per-school switch; an unknown school counts as off."""
     school = await db.get(School, school_id) if school_id else None
     return bool(school and school.ai_comments_enabled)
 
@@ -45,8 +45,7 @@ async def ai_status(db: DbDep, user: Annotated[User, StaffOnly]):
     if not enabled:
         message = ("AI comments are off for this school. Fiyox writes comments "
                    "with its built-in engine, and no student data is sent to an "
-                   "AI company. Fiyox can switch them on once the school has "
-                   "agreed in writing.")
+                   "AI company. Fiyox can switch them on for the school.")
     elif not llm_configured():
         message = ("AI comments are not available right now. Fiyox writes "
                    "comments with its built-in engine instead.")
@@ -63,9 +62,9 @@ async def regenerate_comments(
     admin: Annotated[User, AdminOnly],
 ):
     """Rewrite the report-card comments for a class using the AI, reasoning over
-    each student's subject-by-subject profile, if the platform owner has switched
-    AI on for this school. Otherwise nothing is sent out and the built-in engine
-    writes them. Also falls back to the built-in engine
+    each student's subject-by-subject profile. If the platform owner has switched
+    AI off for this school, nothing is sent out and the built-in engine writes
+    them. Also falls back to the built-in engine
     per student if the API is unavailable — printing report cards never fails."""
     school_id = tenant_scope(admin)
 

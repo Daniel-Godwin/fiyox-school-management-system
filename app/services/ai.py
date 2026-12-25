@@ -4,9 +4,9 @@ Two capabilities, both designed so the school is never *dependent* on them:
 
 1. **LLM-written report comments.** The deterministic engine in
    `services/comments.py` remains the default and the fallback — it is free,
-   instant, and always available. When ANTHROPIC_API_KEY is configured AND the
-   platform owner has switched AI comments on for the school (which needs the
-   school's written agreement, because pupil data leaves Fiyox), the admin can ask for a richer, more individual comment that reasons over the
+   instant, and always available. When ANTHROPIC_API_KEY is configured, and
+   the platform owner has not switched AI comments off for the school (pupil
+   data leaves Fiyox, so a school may not want them), the admin can ask for a richer, more individual comment that reasons over the
    student's *subject-by-subject* profile ("strong in the sciences, but English
    is holding the average down") rather than the average alone. If the API is
    slow, down, or unfunded, Fiyox silently falls back to the deterministic

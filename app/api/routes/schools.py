@@ -102,9 +102,8 @@ async def set_ai_comments(
     owner: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
 ):
     """Platform owner switches AI-drafted report card comments on or off for one
-    school. Switch on only with the school's written agreement: drafting sends
-    each pupil's first name and results to an outside AI company. The change is
-    written to the school's audit log."""
+    school (on by default). Drafting sends each pupil's first name and results to
+    an outside AI company. The change is written to the school's audit log."""
     school = await db.get(School, school_id)
     if not school or school.deleted_at:
         raise HTTPException(status_code=404, detail="School not found")

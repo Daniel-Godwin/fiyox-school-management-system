@@ -87,7 +87,7 @@ export default function SchoolsConsole() {
   async function toggleAi(s: SchoolRow) {
     const next = !s.ai_comments_enabled;
     if (next && !confirm(
-      `Switch on AI report card comments for ${s.name}?\n\nEach student's first name and results will be sent to an AI company to draft comments.\n\nOnly continue if you have this school's written agreement.`
+      `Switch on AI report card comments for ${s.name}?\n\nEach student's first name and results will be sent to an AI company to draft comments.`
     )) return;
     setBusy(true); setNotice(null);
     try {
