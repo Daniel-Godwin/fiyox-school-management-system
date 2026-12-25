@@ -92,6 +92,35 @@ async def create_school_account(
             "role": getattr(payload.role, "value", payload.role), "password": pwd}
 
 
+class AiCommentsIn(BaseModel):
+    enabled: bool
+
+
+@router.patch("/{school_id}/ai-comments", tags=["schools"])
+async def set_ai_comments(
+    school_id: str, payload: AiCommentsIn, request: Request, db: DbDep,
+    owner: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
+):
+    """Platform owner switches AI-drafted report card comments on or off for one
+    school. Switch on only with the school's written agreement: drafting sends
+    each pupil's first name and results to an outside AI company. The change is
+    written to the school's audit log."""
+    school = await db.get(School, school_id)
+    if not school or school.deleted_at:
+        raise HTTPException(status_code=404, detail="School not found")
+
+    if school.ai_comments_enabled != payload.enabled:
+        await record_audit(
+            db, school_id=school_id, user_id=owner.id, action="update",
+            table_name="schools", record_id=school_id,
+            changes={"ai_comments_enabled": {"old": school.ai_comments_enabled,
+                                             "new": payload.enabled}},
+            ip_address=request.client.host if request.client else None)
+        school.ai_comments_enabled = payload.enabled
+        await db.commit()
+    return {"id": school.id, "ai_comments_enabled": school.ai_comments_enabled}
+
+
 # ---------- School settings (school admin manages their own school) ----------
 from fastapi import Request
 from pydantic import BaseModel, Field, field_validator
@@ -447,6 +476,7 @@ async def list_schools(
             "bursars": roles["bursar"],
             "teachers": roles["teacher"], "parents": roles["parent"],
             "active_accounts": active,
+            "ai_comments_enabled": s.ai_comments_enabled,
             "created_at": str(s.created_at)[:10] if s.created_at else None,
         })
     return out
