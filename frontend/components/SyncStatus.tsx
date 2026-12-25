@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { flush, isOnline, onSyncChange, pendingCount } from "@/lib/offline/sync";
 
-/** A small chip showing offline state and any unsynced changes, with a manual sync. */
+/** A small chip showing offline state and any unsynced changes, with a manual sync.
+    It sits on the navy sidebar and mobile header, so its text is light. */
 export default function SyncStatus() {
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
@@ -36,7 +37,7 @@ export default function SyncStatus() {
 
   if (!online) {
     return (
-      <div className="flex items-center gap-2 rounded-full bg-brass/15 text-brass-ink px-3 py-1 text-xs font-medium">
+      <div className="flex items-center gap-2 rounded-full border border-brass/50 bg-brass/20 text-white px-3 py-1 text-xs font-medium">
         <span className="h-1.5 w-1.5 rounded-full bg-brass" />
         Offline{pending > 0 ? ` · ${pending} to sync` : ""}
       </div>
@@ -44,7 +45,7 @@ export default function SyncStatus() {
   }
   return (
     <button onClick={syncNow} disabled={syncing}
-            className="flex items-center gap-2 rounded-full border border-brass/40 bg-brass/10 text-brass-ink px-3 py-1 text-xs font-medium hover:bg-brass/20 disabled:opacity-60">
+            className="flex items-center gap-2 rounded-full border border-brass/50 bg-brass/20 text-white px-3 py-1 text-xs font-medium hover:bg-brass/35 disabled:opacity-60">
       <span className="h-1.5 w-1.5 rounded-full bg-brass animate-pulse" />
       {syncing ? "Syncing…" : `${pending} unsynced · Sync now`}
     </button>

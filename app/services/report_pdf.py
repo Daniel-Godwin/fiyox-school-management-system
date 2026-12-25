@@ -15,6 +15,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (
     Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
@@ -42,6 +43,45 @@ def _image_flowable(uri: str | None, max_w: float, max_h: float):
         return Image(BytesIO(raw), width=iw * scale, height=ih * scale)
     except Exception:
         return None
+
+
+_HEAD_FONT = "Helvetica-Bold"
+_HEAD_SIZE = 7.5
+_HEAD_PAD = 2  # points either side of a score-column heading
+_SCORE_COL = 12 * mm
+
+
+def _score_columns(components: list[dict], slack: float) -> list[tuple[str, float, float]]:
+    """Fit each score column's heading: (text, column width, font size).
+
+    Schools name their own score columns, so a heading can be any length. It
+    wraps between words; a column whose longest word is still too wide grows
+    into `slack` (space the Remark column can spare), and whatever cannot grow
+    far enough drops to a smaller type size rather than running into its
+    neighbour.
+    """
+    def widest(text: str, size: float = _HEAD_SIZE) -> float:
+        return max((stringWidth(w, _HEAD_FONT, size) for w in text.split()), default=0)
+
+    pad = 2 * _HEAD_PAD
+    labels = [f"{c['name']} /{c['max']}" for c in components]
+    extra = [max(0.0, widest(t) + pad + 0.5 - _SCORE_COL) for t in labels]
+    share = min(1.0, max(0.0, slack) / sum(extra)) if sum(extra) else 0.0
+
+    out = []
+    for c, label, need in zip(components, labels, extra):
+        width = _SCORE_COL + need * share
+        room = width - pad
+        size = min(_HEAD_SIZE, _HEAD_SIZE * room / max(widest(label), 1))
+        lines: list[str] = []
+        for word in str(c["name"]).split():
+            joined = f"{lines[-1]} {word}" if lines else word
+            if lines and stringWidth(joined, _HEAD_FONT, size) <= room:
+                lines[-1] = joined
+            else:
+                lines.append(word)
+        out.append(("\n".join([*lines, f"/{c['max']}"]), width, size))
+    return out
 
 
 def build_report_pdf(data: dict) -> bytes:
@@ -117,7 +157,13 @@ def build_report_pdf(data: dict) -> bytes:
     if show_positions:
         tail_head.append("Pos.")
     tail_head.append("Remark")
-    header = ["Subject"] + [f"{c['name']}\n/{c['max']}" for c in data["components"]] + tail_head
+    tail_widths = [12 * mm, 11 * mm, 13 * mm, 11 * mm, 11 * mm]
+    if show_positions:
+        tail_widths.append(10 * mm)
+    # the Remark column can give up space down to 22 mm for long score headings
+    slack = (182 - 36 - 22) * mm - _SCORE_COL * len(comps) - sum(tail_widths)
+    score_cols = _score_columns(data["components"], slack)
+    header = ["Subject"] + [text for text, _, _ in score_cols] + tail_head
     rows = [header]
     for r in data["subjects"]:
         bd = r["breakdown"] or {}
@@ -133,10 +179,7 @@ def build_report_pdf(data: dict) -> bytes:
         rows.append(row)
 
     n_comp = len(comps)
-    tail_widths = [12 * mm, 11 * mm, 13 * mm, 11 * mm, 11 * mm]
-    if show_positions:
-        tail_widths.append(10 * mm)
-    widths = [36 * mm] + [12 * mm] * n_comp + tail_widths
+    widths = [36 * mm] + [w for _, w, _ in score_cols] + tail_widths
     widths.append(max(18 * mm, 182 * mm - sum(widths)))
 
     grid = Table(rows, colWidths=widths, repeatRows=1)
@@ -146,6 +189,10 @@ def build_report_pdf(data: dict) -> bytes:
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 7.5),
         ("LEADING", (0, 0), (-1, 0), 8.5),
+        *[("FONTSIZE", (i, 0), (i, 0), size)
+          for i, (_, _, size) in enumerate(score_cols, start=1)],
+        *([("LEFTPADDING", (1, 0), (n_comp, 0), _HEAD_PAD),
+           ("RIGHTPADDING", (1, 0), (n_comp, 0), _HEAD_PAD)] if n_comp else []),
         ("ALIGN", (1, 0), (-2, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),

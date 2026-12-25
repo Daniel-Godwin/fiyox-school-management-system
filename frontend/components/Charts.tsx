@@ -37,6 +37,9 @@ export function Donut({
   });
 
   const shown = active != null ? data[active] : null;
+  // long totals (₦9,100,000) step down in size so they stay inside the ring
+  const center = (shown ? shown.value : total).toLocaleString();
+  const centerSize = Math.min(25, (size - 2 * thickness - 14) / (center.length * 0.6));
 
   return (
     <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
@@ -58,8 +61,8 @@ export function Donut({
         </svg>
         <div className="absolute inset-0 grid place-items-center text-center pointer-events-none">
           <div>
-            <div className="display text-2xl font-bold tabular">
-              {(shown ? shown.value : total).toLocaleString()}
+            <div className="display font-bold tabular leading-tight" style={{ fontSize: centerSize }}>
+              {center}
             </div>
             <div className="text-xs text-ink-soft capitalize">{shown ? shown.label : centerSub}</div>
           </div>
