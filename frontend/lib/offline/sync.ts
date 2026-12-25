@@ -9,7 +9,7 @@
  * Background Sync, which reads the token/apiBase mirrored into the meta store.
  */
 import { fdb, getMeta, setMeta, type OutboxOp } from "./db";
-import { api, ApiError, getToken } from "../api";
+import { api, ApiError, currentUserId, getToken } from "../api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const SYNC_TAG = "fiyox-outbox";
@@ -26,12 +26,16 @@ export function isOnline(): boolean {
   return typeof navigator === "undefined" ? true : navigator.onLine;
 }
 
-export async function pendingCount(): Promise<number> {
-  return (await fdb()).count("outbox");
+/** The signed-in person's own unsent work. On a shared computer the outbox can
+ *  also hold a colleague's; that waits until they sign in themselves. */
+export async function pendingOps(): Promise<OutboxOp[]> {
+  const me = currentUserId();
+  const ops = await (await fdb()).getAllFromIndex("outbox", "by-created");
+  return ops.filter((op) => !op.userId || op.userId === me);
 }
 
-export async function pendingOps(): Promise<OutboxOp[]> {
-  return (await fdb()).getAllFromIndex("outbox", "by-created");
+export async function pendingCount(): Promise<number> {
+  return (await pendingOps()).length;
 }
 
 /** Remove a single queued op (used by the Pending-changes screen). */
@@ -44,6 +48,8 @@ export async function discard(id: string): Promise<void> {
 async function mirrorCreds(): Promise<void> {
   const token = getToken();
   if (token) await setMeta("token", token);
+  const me = currentUserId();
+  if (me) await setMeta("userId", me);
   await setMeta("apiBase", API_BASE);
 }
 
@@ -63,6 +69,7 @@ export async function enqueue(path: string, body: unknown, label: string): Promi
     id: (crypto as Crypto).randomUUID(),
     path, method: "POST", body: JSON.stringify(body), label,
     createdAt: Date.now(), tries: 0,
+    userId: currentUserId() ?? undefined,
   };
   await (await fdb()).put("outbox", op);
   await mirrorCreds();
@@ -71,18 +78,35 @@ export async function enqueue(path: string, body: unknown, label: string): Promi
   void requestBackgroundSync();
 }
 
+/** The server is down, restarting or overloaded: it has not looked at the work,
+ *  so this says nothing about whether the work is acceptable. */
+export function serverUnavailable(status: number): boolean {
+  return [408, 429, 502, 503, 504].includes(status);
+}
+
+/** A 500 is usually a passing fault. After this many, set the change aside so it
+ *  cannot hold up the rest. */
+const MAX_FAULTS = 5;
+
 let flushing = false;
 
-/** Drain the outbox. Returns how many sent, how many remain, and why it stopped. */
-export async function flush(): Promise<{ sent: number; pending: number; blocked: "offline" | "auth" | null }> {
+/** Drain the outbox. Returns how many sent, how many remain, and why it stopped.
+ *
+ *  A change leaves the device only when the server has accepted it or the person
+ *  discards it. One the server refuses is kept with the reason, and is not sent
+ *  again until the person asks (`retryRefused`): by then newer work for the same
+ *  class may have been saved, and it must not be overwritten behind their back. */
+export async function flush(retryRefused = false): Promise<{ sent: number; pending: number; blocked: "offline" | "auth" | "server" | null }> {
   if (flushing || !isOnline()) return { sent: 0, pending: await pendingCount(), blocked: isOnline() ? null : "offline" };
   flushing = true;
   let sent = 0;
-  let blocked: "offline" | "auth" | null = null;
+  let blocked: "offline" | "auth" | "server" | null = null;
   try {
     const db = await fdb();
-    const ops = await db.getAllFromIndex("outbox", "by-created");
+    const ops = (await pendingOps()).filter((op) => retryRefused || !op.refused);
+    const me = currentUserId();
     for (const op of ops) {
+      if (currentUserId() !== me) { blocked = "auth"; break; }   // signed out part-way
       try {
         await api(op.path, { method: op.method, body: op.body, headers: { "X-Op-Id": op.id } });
         await db.delete("outbox", op.id);
@@ -91,11 +115,16 @@ export async function flush(): Promise<{ sent: number; pending: number; blocked:
       } catch (e) {
         if (e instanceof ApiError) {
           if (e.status === 401) { blocked = "auth"; break; }      // session expired — stop, keep the op
-          // a genuine server rejection: count a try, drop after too many so one bad op can't jam the queue
+          if (serverUnavailable(e.status)) { blocked = "server"; break; }   // try again later
           op.tries += 1;
-          if (op.tries >= 5) await db.delete("outbox", op.id);
-          else await db.put("outbox", op);
+          const fault = e.status >= 500;
+          if (!fault || op.tries >= MAX_FAULTS) {
+            op.refused = fault ? "The server had a problem saving this." : e.message;
+          }
+          // the background worker may have sent it meanwhile: do not bring it back
+          if (await db.get("outbox", op.id)) await db.put("outbox", op);
           emit();
+          if (!op.refused) { blocked = "server"; break; }   // keep the order; retry later
         } else {
           blocked = "offline"; break;   // network dropped mid-flush — retry later
         }

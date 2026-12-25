@@ -10,12 +10,14 @@ export interface OutboxOp {
   label: string;     // human text for the pending list, e.g. "Scores — JSS1 A, Maths"
   createdAt: number;
   tries: number;
+  refused?: string;  // the server's reason for not accepting it; waits for the person to decide
+  userId?: string;   // who entered it; missing on work queued before this was added
 }
 
 interface FiyoxDB extends DBSchema {
   cache: { key: string; value: { data: unknown; savedAt: number } };
   outbox: { key: string; value: OutboxOp; indexes: { "by-created": number } };
-  // key/value: "token" and "apiBase" so the SW can replay writes with no open tab
+  // key/value: "token", "userId" and "apiBase" so the SW can replay writes with no open tab
   meta: { key: string; value: string };
 }
 

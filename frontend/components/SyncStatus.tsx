@@ -1,18 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { flush, isOnline, onSyncChange, pendingCount } from "@/lib/offline/sync";
+import { flush, isOnline, onSyncChange, pendingOps } from "@/lib/offline/sync";
 
 /** A small chip showing offline state and any unsynced changes, with a manual sync.
     It sits on the navy sidebar and mobile header, so its text is light. */
 export default function SyncStatus() {
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
+  const [refused, setRefused] = useState(0);
   const [syncing, setSyncing] = useState(false);
 
   const refresh = useCallback(() => {
     setOnline(isOnline());
-    pendingCount().then(setPending).catch(() => {});
+    pendingOps().then((ops) => {
+      setPending(ops.length);
+      setRefused(ops.filter((o) => o.refused).length);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -24,7 +29,9 @@ export default function SyncStatus() {
     // try to clear anything left from a previous session
     void flush().finally(refresh);
     const t = setInterval(refresh, 8000);
-    return () => { off(); window.removeEventListener("online", on); window.removeEventListener("offline", on); clearInterval(t); };
+    // coming back after a server restart raises no "online" event, so keep trying
+    const retry = setInterval(() => { void flush(); }, 30_000);
+    return () => { clearInterval(retry); off(); window.removeEventListener("online", on); window.removeEventListener("offline", on); clearInterval(t); };
   }, [refresh]);
 
   async function syncNow() {
@@ -41,6 +48,15 @@ export default function SyncStatus() {
         <span className="h-1.5 w-1.5 rounded-full bg-brass" />
         Offline{pending > 0 ? ` · ${pending} to sync` : ""}
       </div>
+    );
+  }
+  if (refused > 0) {
+    return (
+      <Link href="/dashboard/pending"
+            className="flex items-center gap-2 rounded-full border border-brass/50 bg-brass/20 text-white px-3 py-1 text-xs font-medium hover:bg-brass/35">
+        <span className="h-1.5 w-1.5 rounded-full bg-brass" />
+        {refused} to review
+      </Link>
     );
   }
   return (

@@ -39,7 +39,7 @@ export default function PendingChangesPage() {
 
   async function syncNow() {
     setSyncing(true);
-    try { await flush(); } finally { setSyncing(false); refresh(); }
+    try { await flush(true); } finally { setSyncing(false); refresh(); }
   }
 
   const count = ops?.length ?? 0;
@@ -90,11 +90,18 @@ export default function PendingChangesPage() {
                 <p className="text-sm font-medium truncate">{op.label}</p>
                 <p className="text-xs text-ink-soft mt-0.5">
                   Queued {timeAgo(op.createdAt)}
-                  {op.tries > 0 && ` · ${op.tries} failed attempt${op.tries === 1 ? "" : "s"}`}
+                  {!op.refused && op.tries > 0 && ` · ${op.tries} failed attempt${op.tries === 1 ? "" : "s"}`}
                 </p>
+                {op.refused && (
+                  <p className="text-xs text-sanction mt-1 break-words">
+                    Not accepted: {op.refused} It is kept on this device. Fix the cause, then press Sync now.
+                  </p>
+                )}
               </div>
               <button
-                onClick={() => discard(op.id)}
+                onClick={() => {
+                  if (confirm(`Discard "${op.label}"?\n\nIt will be removed from this device and cannot be recovered.`)) void discard(op.id);
+                }}
                 className="shrink-0 rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink-soft hover:border-sanction hover:text-sanction"
               >
                 Discard

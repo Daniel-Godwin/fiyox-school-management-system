@@ -1,7 +1,7 @@
 """FastAPI application entrypoint."""
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine
@@ -70,6 +70,17 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],   # so the browser can name PDFs
     max_age=3600,                              # cache preflights for an hour
 )
+
+
+@app.middleware("http")
+async def _no_store(request: Request, call_next):
+    """Schools share computers: the browser must not keep its own copy of pupil
+    records, report cards or exports after someone signs out."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
 
 app.include_router(api_router)
 

@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { me, clearToken, getToken, ROLE_LABEL, User,
-         impersonationInfo, exitImpersonation, ActingAs } from "@/lib/api";
+import { me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
+import { checkSession, endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
 import SyncStatus from "@/components/SyncStatus";
 import FiyoxLoader from "@/components/FiyoxLoader";
@@ -71,11 +71,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [acting, setActing] = useState<ActingAs | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
 
   useEffect(() => { setActing(impersonationInfo()); }, [user]);
 
-  function exitAsOwner() {
-    exitImpersonation();
+  async function exitAsOwner() {
+    await leaveSchoolAsOwner();
     window.location.href = "/dashboard/schools";
   }
 
@@ -84,18 +85,49 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       router.replace("/login");
       return;
     }
-    me()
-      .then(setUser)
-      .catch(() => {
-        clearToken();
+    let stopped = false;
+    let settled = false;   // the server has answered, so stop asking
+    let busy = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      if (stopped || settled || busy) return;
+      busy = true;
+      clearTimeout(timer);
+      const r = await checkSession();
+      busy = false;
+      if (stopped) return;
+      if (r.state === "ended") {
+        settled = true;
+        await endSession();
         router.replace("/login");
-      });
+        return;
+      }
+      if (r.state === "live") settled = true;
+      if (r.state === "live" || r.state === "saved") { setUser(r.user); setUnreachable(false); }
+      if (r.state === "unreachable") setUnreachable(true);
+      if (!settled) timer = setTimeout(check, 10_000);
+    }
+    check();
+    window.addEventListener("online", check);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", check);
+    };
   }, [router]);
 
-  function signOut() {
-    clearToken();
-    router.replace("/login");
+  async function signOut() {
+    if (await signOutDevice()) router.replace("/login");
   }
+
+  // signing out in one tab signs out the others, so no tab is left showing pupils
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "fiyox_token" || e.key === null) && !getToken()) window.location.replace("/login");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // reload the session (e.g. after the password gate is cleared) so the flag updates
   function refreshUser() {
@@ -136,8 +168,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     let timer: ReturnType<typeof setTimeout>;
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        clearToken();
+      timer = setTimeout(async () => {
+        await endSession();
         router.replace("/login");
       }, IDLE_MS);
     };
@@ -149,6 +181,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       events.forEach((e) => window.removeEventListener(e, reset));
     };
   }, [user, router]);
+
+  if (!user && unreachable) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-paper p-6">
+        <div className="max-w-sm text-center" role="status">
+          <h1 className="font-display text-xl font-semibold text-ink">Cannot reach Fiyox</h1>
+          <p className="mt-2 text-sm text-ink-soft leading-relaxed">
+            Check your internet connection. You are still signed in, and any work waiting to be
+            sent is safe on this device. We will keep trying.
+          </p>
+          <button onClick={() => window.location.reload()} className="btn-primary mt-5">Try again</button>
+        </div>
+      </main>
+    );
+  }
 
   if (!user) {
     return <FiyoxLoader fullScreen label="Loading your workspace…" />;

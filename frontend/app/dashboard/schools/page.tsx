@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApiError, impersonateSchool } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { openSchoolAsAdmin } from "@/lib/session";
 
 type SchoolRow = {
   id: string; name: string; slug: string; state: string | null;
@@ -12,6 +13,17 @@ type SchoolRow = {
   ai_comments_enabled: boolean;
   created_at: string | null;
 };
+
+type ClosedSchool = { id: string; name: string; slug: string; closed_at: string; records: number;
+                      erasable_from?: string; erasable?: boolean };
+type ErasedSchool = { id: string; name: string; closed_at: string; erased_at: string; records: number };
+
+const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB",
+  { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" });
+
+/** The written confirmation the pilot agreement promises a departing school. */
+const erasureLetter = (s: ErasedSchool) =>
+  `Fiyox confirms that all records of ${s.name} were permanently deleted from the live Fiyox system on ${longDate(s.erased_at)} (${s.records.toLocaleString("en-GB")} records). Backup copies made before that date are deleted automatically within 30 days of it. Reference: ${s.id}`;
 
 type DemoReq = {
   id: string; school_name: string; contact_name: string; email: string;
@@ -38,6 +50,7 @@ export default function SchoolsConsole() {
   const [accountFor, setAccountFor] = useState<SchoolRow | null>(null);
   const [acctForm, setAcctForm] = useState({ role: "principal", first_name: "", last_name: "", email: "" });
 
+  const [departed, setDeparted] = useState<{ closed: ClosedSchool[]; erased: ErasedSchool[] } | null>(null);
   const [demoReqs, setDemoReqs] = useState<DemoReq[] | null>(null);
 
   const loadDemos = useCallback(async () => {
@@ -57,6 +70,8 @@ export default function SchoolsConsole() {
   const load = useCallback(async () => {
     try { setSchools(await api<SchoolRow[]>("/api/schools")); }
     catch { setNotice({ kind: "err", text: "Could not load the schools list." }); }
+    try { setDeparted(await api<{ closed: ClosedSchool[]; erased: ErasedSchool[] }>("/api/schools/departed")); }
+    catch { /* non-fatal */ }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -76,7 +91,7 @@ export default function SchoolsConsole() {
   async function openAsAdmin(s: SchoolRow) {
     setBusy(true); setNotice(null);
     try {
-      await impersonateSchool(s.id);
+      await openSchoolAsAdmin(s.id);
       router.push("/dashboard");
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not open this school." });
@@ -103,7 +118,7 @@ export default function SchoolsConsole() {
 
   async function offboardSchool(s: SchoolRow) {
     const typed = prompt(
-      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Records are kept, not destroyed, and support can restore the school if it returns.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
+      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept, and can only be deleted after 7 days, under Closed schools.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
     );
     if (typed === null) return;
     if (typed.trim().toLowerCase() !== s.name.trim().toLowerCase()) {
@@ -120,6 +135,31 @@ export default function SchoolsConsole() {
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not offboard the school." });
     } finally { setBusy(false); }
+  }
+
+  async function eraseSchool(s: ClosedSchool) {
+    const typed = prompt(
+      `Permanently delete all ${s.records.toLocaleString("en-GB")} records of ${s.name}?\n\nThis removes its students, parents, staff, results, fees and everything else. It cannot be undone.\n\nMake sure the school has its data export first.\n\nType the school's name to confirm:`
+    );
+    if (typed === null) return;
+    setBusy(true); setNotice(null);
+    try {
+      const r = await api<ErasedSchool>(`/api/schools/${s.id}/erase`, {
+        method: "POST", body: JSON.stringify({ confirm_name: typed }),
+      });
+      setNotice({ kind: "ok",
+        text: `${r.name}: ${r.records.toLocaleString("en-GB")} records permanently deleted. Copy the confirmation below to send to the school.` });
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not delete the records. Nothing was changed." });
+    } finally { setBusy(false); }
+  }
+
+  async function copyLetter(s: ErasedSchool) {
+    try {
+      await navigator.clipboard.writeText(erasureLetter(s));
+      setNotice({ kind: "ok", text: `Confirmation for ${s.name} copied.` });
+    } catch { setNotice({ kind: "err", text: "Could not copy. Select the text and copy it by hand." }); }
   }
 
   async function createAccount() {
@@ -370,6 +410,55 @@ export default function SchoolsConsole() {
           </div>
         )}
       </section>
+
+      {/* schools that have left: delete their records, keep the proof */}
+      {departed && (departed.closed.length > 0 || departed.erased.length > 0) && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
+            Closed schools ({departed.closed.length})
+          </h2>
+          {departed.closed.length > 0 && (
+            <>
+              <p className="text-sm text-ink-soft">
+                Nobody can sign in to these schools, but their records are still stored.
+              </p>
+              <ul className="rounded-lg border border-line bg-card divide-y divide-line">
+                {departed.closed.map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{s.name}</p>
+                      <p className="text-xs text-ink-soft mt-0.5">
+                        Closed {longDate(s.closed_at)} · {s.records.toLocaleString("en-GB")} records stored
+                        {s.erasable === false && s.erasable_from && ` · Can be deleted from ${longDate(s.erasable_from)}`}
+                      </p>
+                    </div>
+                    <button onClick={() => eraseSchool(s)} disabled={busy || s.erasable === false}
+                            className="shrink-0 rounded-md border border-sanction/50 px-3 py-1.5 text-xs font-medium text-sanction hover:bg-sanction/10 disabled:opacity-50">
+                      Delete records permanently
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {departed.erased.length > 0 && (
+            <>
+              <h3 className="pt-2 text-sm font-medium">Deletion confirmations</h3>
+              <ul className="space-y-2">
+                {departed.erased.map((s) => (
+                  <li key={s.id} className="rounded-lg border border-line bg-paper/50 p-3">
+                    <p className="text-sm">{erasureLetter(s)}</p>
+                    <button onClick={() => copyLetter(s)}
+                            className="mt-2 text-xs underline underline-offset-2 text-ink-soft hover:text-ink">
+                      Copy for the school
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
 
       {/* demo requests from the landing page */}
       <section className="space-y-2">
