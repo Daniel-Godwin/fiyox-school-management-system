@@ -14,7 +14,8 @@ type SchoolRow = {
   created_at: string | null;
 };
 
-type ClosedSchool = { id: string; name: string; slug: string; closed_at: string; records: number };
+type ClosedSchool = { id: string; name: string; slug: string; closed_at: string; records: number;
+                      erasable_from?: string; erasable?: boolean };
 type ErasedSchool = { id: string; name: string; closed_at: string; erased_at: string; records: number };
 
 const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB",
@@ -117,7 +118,7 @@ export default function SchoolsConsole() {
 
   async function offboardSchool(s: SchoolRow) {
     const typed = prompt(
-      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept until you delete them under Closed schools.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
+      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept, and can only be deleted after 7 days, under Closed schools.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
     );
     if (typed === null) return;
     if (typed.trim().toLowerCase() !== s.name.trim().toLowerCase()) {
@@ -428,9 +429,10 @@ export default function SchoolsConsole() {
                       <p className="text-sm font-medium">{s.name}</p>
                       <p className="text-xs text-ink-soft mt-0.5">
                         Closed {longDate(s.closed_at)} · {s.records.toLocaleString("en-GB")} records stored
+                        {s.erasable === false && s.erasable_from && ` · Can be deleted from ${longDate(s.erasable_from)}`}
                       </p>
                     </div>
-                    <button onClick={() => eraseSchool(s)} disabled={busy}
+                    <button onClick={() => eraseSchool(s)} disabled={busy || s.erasable === false}
                             className="shrink-0 rounded-md border border-sanction/50 px-3 py-1.5 text-xs font-medium text-sanction hover:bg-sanction/10 disabled:opacity-50">
                       Delete records permanently
                     </button>

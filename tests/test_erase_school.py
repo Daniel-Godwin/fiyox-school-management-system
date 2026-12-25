@@ -4,7 +4,7 @@ What must hold: only the platform owner can do it, only to a closed school, only
 with the name typed; everything of that school goes, nothing of any other
 school does; and a proof of deletion stays behind without personal details.
 """
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
@@ -53,6 +53,13 @@ async def _fill_every_table(ids):
         await db.commit()
 
 
+async def _closed_days_ago(ids, days: float):
+    async with ids["session_factory"]() as db:
+        school = await db.get(School, ids["school_id"])
+        school.deleted_at = datetime.now(timezone.utc) - timedelta(days=days)
+        await db.commit()
+
+
 async def _counts(ids, school_id) -> dict[str, int]:
     async with ids["session_factory"]() as db:
         return {t.name: (await db.execute(select(func.count()).select_from(t).where(
@@ -89,6 +96,7 @@ async def test_erasing_removes_every_record_and_leaves_other_schools_alone(ctx):
 
     oh = await headers(client, "owner@fiyox.ng", "owner123")
     assert (await client.delete(f"/api/schools/{sid}", headers=oh)).status_code == 200
+    await _closed_days_ago(ids, 8)
     closed = (await client.get("/api/schools/departed", headers=oh)).json()["closed"]
     assert [c["name"] for c in closed] == ["GSS Ikeja"]
 
@@ -130,11 +138,35 @@ async def test_a_live_school_or_a_wrong_name_deletes_nothing(ctx):
     assert await _counts(ids, sid) == before
 
     await client.delete(f"/api/schools/{sid}", headers=oh)
+    await _closed_days_ago(ids, 8)
     before = await _counts(ids, sid)
     wrong = await client.post(f"/api/schools/{sid}/erase", headers=oh,
                               json={"confirm_name": "GSS Ikorodu"})
     assert wrong.status_code == 400
     assert await _counts(ids, sid) == before
+
+
+async def test_records_are_kept_for_a_week_after_closing(ctx):
+    client, ids = ctx
+    sid = ids["school_id"]
+    oh = await headers(client, "owner@fiyox.ng", "owner123")
+    await client.delete(f"/api/schools/{sid}", headers=oh)
+    before = await _counts(ids, sid)
+    for days in (0, 6.9):
+        await _closed_days_ago(ids, days)
+        row = (await client.get("/api/schools/departed", headers=oh)).json()["closed"][0]
+        assert row["erasable"] is False
+        r = await client.post(f"/api/schools/{sid}/erase", headers=oh,
+                              json={"confirm_name": "GSS Ikeja"})
+        assert r.status_code == 409 and "7 days" in r.json()["detail"]
+        assert await _counts(ids, sid) == before
+
+    await _closed_days_ago(ids, 7.1)
+    row = (await client.get("/api/schools/departed", headers=oh)).json()["closed"][0]
+    assert row["erasable"] is True
+    r = await client.post(f"/api/schools/{sid}/erase", headers=oh,
+                          json={"confirm_name": "GSS Ikeja"})
+    assert r.status_code == 200
 
 
 async def test_only_the_platform_owner_can_see_or_erase_departed_schools(ctx):
@@ -151,6 +183,7 @@ async def test_a_platform_owner_account_is_never_deleted_with_a_school(ctx):
     sid = ids["school_id"]
     oh = await headers(client, "owner@fiyox.ng", "owner123")
     await client.delete(f"/api/schools/{sid}", headers=oh)
+    await _closed_days_ago(ids, 8)
     async with ids["session_factory"]() as db:
         owner = (await db.execute(select(User).where(
             User.role == Role.SUPER_ADMIN))).scalars().one()

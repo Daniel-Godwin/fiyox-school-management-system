@@ -10,8 +10,9 @@ Neon also keeps the last 6 hours of changes, which is the quicker way back from 
 
 1. The school downloads its data export while it can still sign in.
 2. **Offboard** it on the Schools page. Sign-in stops at once; records stay.
-3. **Delete records permanently** under Closed schools. This removes every row belonging to the school from every table and cannot be undone.
-4. Copy the confirmation and send it to the school.
+3. Wait 7 days. The system enforces this, in case of a mistake or a change of mind.
+4. **Delete records permanently** under Closed schools. This removes every row belonging to the school from every table and cannot be undone.
+5. Copy the confirmation and send it to the school.
 
 What remains is one platform audit entry with the school's name, the dates and record counts. It holds no personal details. Backups made before the deletion expire within 30 days. **If an older backup is ever restored, delete the school's records again.**
 

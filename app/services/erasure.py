@@ -6,6 +6,7 @@ goes. Closing a school (offboarding) only blocks sign-in; this removes the data.
 Design decisions:
 * The tables are found from the models, not listed by hand: every table with a
   school_id column is cleared. A new module is covered the day it is added.
+* There is a waiting period after closing, enforced here and not only on screen.
 * One transaction. Either everything goes or nothing does.
 * What survives is one platform-level audit row: the school's name, the dates
   and how many records were deleted from each table. It holds no pupil, parent
@@ -13,7 +14,7 @@ Design decisions:
 * Backups are separate. They age out on their own schedule (docs/BACKUPS.md),
   and a restored backup must have later deletions applied again.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Table, delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +24,9 @@ from app.models import AuditLog, Base, Role, School, User
 from app.services.audit import record_audit
 
 ERASE_ACTION = "erase"
+
+# time to notice a mistake, or for the school to change its mind
+ERASE_WAIT = timedelta(days=7)
 
 
 class EraseError(Exception):
@@ -38,6 +42,13 @@ def school_owned_tables() -> list[Table]:
     return [t for t in reversed(Base.metadata.sorted_tables) if "school_id" in t.c]
 
 
+def erasable_from(school: School) -> datetime:
+    closed = school.deleted_at
+    if closed.tzinfo is None:      # SQLite hands back naive UTC times
+        closed = closed.replace(tzinfo=timezone.utc)
+    return closed + ERASE_WAIT
+
+
 async def _count_records(db: AsyncSession, school_id: str) -> int:
     total = 0
     for table in school_owned_tables():
@@ -51,6 +62,8 @@ async def closed_schools(db: AsyncSession) -> list[dict]:
         School.deleted_at.isnot(None)).order_by(School.deleted_at))).scalars().all()
     return [{"id": s.id, "name": s.name, "slug": s.slug,
              "closed_at": s.deleted_at.isoformat(),
+             "erasable_from": erasable_from(s).isoformat(),
+             "erasable": datetime.now(timezone.utc) >= erasable_from(s),
              "records": await _count_records(db, s.id)} for s in schools]
 
 
@@ -76,6 +89,9 @@ async def erase_school_records(
     if school.deleted_at is None:
         raise EraseError(409, "Close the school first. Only a closed school's "
                               "records can be deleted.")
+    if datetime.now(timezone.utc) < erasable_from(school):
+        raise EraseError(409, f"A closed school's records are kept for {ERASE_WAIT.days} "
+                              "days in case of a mistake. Nothing was deleted.")
     if confirm_name.strip().casefold() != school.name.strip().casefold():
         raise EraseError(400, "The name does not match, so nothing was deleted.")
 

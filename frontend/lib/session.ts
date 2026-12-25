@@ -4,8 +4,10 @@
  *  Work entered offline and not sent yet is the one thing kept. It is marked
  *  with its owner (see sync.ts) and is only shown to, and sent by, that person
  *  the next time they sign in on the device. */
-import { clearToken, exitImpersonation, impersonateSchool, type ActingAs } from "./api";
+import { ApiError, clearToken, currentUserId, exitImpersonation, getToken, impersonateSchool, me,
+         type ActingAs, type User } from "./api";
 import { fdb } from "./offline/db";
+import { putCache } from "./offline/offlineApi";
 import { isOnline, flush, pendingCount } from "./offline/sync";
 
 /** Remove saved pupil data, the background-sync credentials and saved
@@ -22,6 +24,36 @@ export async function clearSavedPages(): Promise<void> {
       }
     }
   } catch { /* storage unavailable */ }
+}
+
+const ME = "/api/auth/me";
+
+export type SessionCheck =
+  | { state: "live"; user: User }        // the server confirmed who this is
+  | { state: "saved"; user: User }       // no answer: carry on with the saved profile
+  | { state: "unreachable" }             // no answer, and nothing saved to show
+  | { state: "ended" }                   // the server says this session is over
+  | { state: "changed" };                // signed out or switched while we waited
+
+/** Who is signed in? Only a clear "no" from the server ends a session. A dropped
+ *  connection or a server that is restarting says nothing about it, so the
+ *  person stays signed in and their saved pages stay where they are. */
+export async function checkSession(): Promise<SessionCheck> {
+  const token = getToken();
+  try {
+    const user = await me();
+    if (getToken() !== token) return { state: "changed" };
+    await putCache(ME, user);
+    return { state: "live", user };
+  } catch (e) {
+    if (getToken() !== token) return { state: "changed" };
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return { state: "ended" };
+    try {
+      const saved = (await (await fdb()).get("cache", ME))?.data as User | undefined;
+      if (saved && saved.id === currentUserId()) return { state: "saved", user: saved };
+    } catch { /* storage unavailable */ }
+    return { state: "unreachable" };
+  }
 }
 
 /** End the session on this device. The token goes first, so nothing still
