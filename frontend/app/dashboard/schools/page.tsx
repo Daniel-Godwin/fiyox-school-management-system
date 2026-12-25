@@ -250,7 +250,7 @@ export default function SchoolsConsole() {
       </header>
 
       {notice && (
-        <p ref={showNotice} role="status" role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
+        <p ref={showNotice} role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
           {notice.text}
         </p>
       )}
