@@ -34,6 +34,9 @@ function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 }
 
+/** The message sits at the top; bring it into view for buttons further down. */
+const showNotice = (el: HTMLElement | null) => { el?.scrollIntoView({ block: "center" }); };
+
 export default function SchoolsConsole() {
   const router = useRouter();
   const [schools, setSchools] = useState<SchoolRow[] | null>(null);
@@ -118,7 +121,7 @@ export default function SchoolsConsole() {
 
   async function offboardSchool(s: SchoolRow) {
     const typed = prompt(
-      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept, and can only be deleted after 7 days, under Closed schools.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
+      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept, and you can reopen it under Closed schools. Deleting the records becomes possible after 7 days.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
     );
     if (typed === null) return;
     if (typed.trim().toLowerCase() !== s.name.trim().toLowerCase()) {
@@ -134,6 +137,27 @@ export default function SchoolsConsole() {
       await load();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not offboard the school." });
+    } finally { setBusy(false); }
+  }
+
+  async function reopenSchool(s: ClosedSchool) {
+    if (!confirm(`Reopen ${s.name}?\n\nIts records come back as they were, and the accounts that were working when it was closed can sign in again with their old passwords.`)) return;
+    setBusy(true); setNotice(null);
+    try {
+      const r = await api<{ name: string; accounts_restored: number; accounts_still_inactive: number;
+                            email_taken: { name: string; email: string }[]; check_accounts: boolean }>(
+        `/api/schools/${s.id}/reopen`, { method: "POST" });
+      const parts = [`${r.name} is open again. ${r.accounts_restored} account${r.accounts_restored === 1 ? "" : "s"} can sign in.`];
+      if (r.accounts_still_inactive > 0)
+        parts.push(`${r.accounts_still_inactive} had been deactivated before closing and stayed that way.`);
+      if (r.email_taken.length > 0)
+        parts.push(`Not restored, because the email now belongs to another account: ${r.email_taken.map((a) => `${a.name} (${a.email})`).join(", ")}.`);
+      if (r.check_accounts)
+        parts.push("Please check its Users page: accounts that were deactivated before closing are active again.");
+      setNotice({ kind: "ok", text: parts.join(" ") });
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not reopen the school. Nothing was changed." });
     } finally { setBusy(false); }
   }
 
@@ -226,7 +250,7 @@ export default function SchoolsConsole() {
       </header>
 
       {notice && (
-        <p role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
+        <p ref={showNotice} role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
           {notice.text}
         </p>
       )}
@@ -420,7 +444,7 @@ export default function SchoolsConsole() {
           {departed.closed.length > 0 && (
             <>
               <p className="text-sm text-ink-soft">
-                Nobody can sign in to these schools, but their records are still stored.
+                Nobody can sign in to these schools, but their records are still stored. You can reopen a school until its records are deleted.
               </p>
               <ul className="rounded-lg border border-line bg-card divide-y divide-line">
                 {departed.closed.map((s) => (
@@ -432,10 +456,16 @@ export default function SchoolsConsole() {
                         {s.erasable === false && s.erasable_from && ` · Can be deleted from ${longDate(s.erasable_from)}`}
                       </p>
                     </div>
+                    <div className="flex flex-wrap gap-2">
+                    <button onClick={() => reopenSchool(s)} disabled={busy}
+                            className="shrink-0 rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink hover:border-ledger hover:text-ledger disabled:opacity-50">
+                      Reopen school
+                    </button>
                     <button onClick={() => eraseSchool(s)} disabled={busy || s.erasable === false}
                             className="shrink-0 rounded-md border border-sanction/50 px-3 py-1.5 text-xs font-medium text-sanction hover:bg-sanction/10 disabled:opacity-50">
                       Delete records permanently
                     </button>
+                    </div>
                   </li>
                 ))}
               </ul>

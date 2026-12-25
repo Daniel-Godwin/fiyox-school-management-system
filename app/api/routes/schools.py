@@ -10,6 +10,7 @@ from app.services.audit import record_audit
 from app.services.erasure import (
     EraseError, closed_schools, erase_school_records, erased_schools,
 )
+from app.services.reopening import ReopenError, reopen_school as reopen_closed_school
 import secrets as _secrets
 from pydantic import BaseModel, EmailStr
 
@@ -519,6 +520,21 @@ async def erase_school(
         raise HTTPException(status_code=e.status, detail=e.message)
 
 
+@router.post("/{school_id}/reopen", tags=["schools"])
+async def reopen_school(
+    school_id: str, request: Request, db: DbDep,
+    owner: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
+):
+    """Undo closing a school. Possible until its records are deleted."""
+    try:
+        return await reopen_closed_school(
+            db, school_id=school_id, owner_id=owner.id,
+            ip_address=request.client.host if request.client else None)
+    except ReopenError as e:
+        await db.rollback()
+        raise HTTPException(status_code=e.status, detail=e.message)
+
+
 @router.delete("/{school_id}", tags=["schools"])
 async def offboard_school(
     school_id: str, db: DbDep,
@@ -528,8 +544,8 @@ async def offboard_school(
 
     The school is closed and every one of its accounts stops signing in,
     immediately. Nothing is destroyed yet: the tenant's records stay in the
-    database (results, payments, audit trail), so a returning school can be
-    reactivated by support, until the owner deletes them with erase_school.
+    database (results, payments, audit trail), so it can be brought back with
+    reopen_school, until the owner deletes them with erase_school.
     The school should download its full export BEFORE this is done.
     """
     from datetime import datetime, timezone
@@ -544,6 +560,8 @@ async def offboard_school(
         User.deleted_at.is_(None)))).scalars().all()
 
     now = datetime.now(timezone.utc)
+    # remembered so that reopening does not switch these back on
+    already_inactive = [u.id for u in users if not u.is_active]
     blocked = 0
     for u in users:
         # fully retire the account: deactivate AND soft-delete, so its email
@@ -558,13 +576,14 @@ async def offboard_school(
                        action="offboard", table_name="schools",
                        record_id=school_id,
                        changes={"school": {"old": school.name, "new": None},
-                                "accounts_blocked": {"old": blocked, "new": 0}})
+                                "accounts_blocked": {"old": blocked, "new": 0},
+                                "already_inactive": {"old": already_inactive, "new": None}})
     await db.commit()
     return {"offboarded": True, "school": school.name,
             "accounts_blocked": blocked,
-            "note": ("All sign-ins for this school are now blocked. Its records are "
-                     "kept until you delete them under Closed schools, which "
-                     "is possible 7 days after closing.")}
+            "note": ("All sign-ins for this school are now blocked. You can reopen "
+                     "it under Closed schools. Deleting its records becomes "
+                     "possible 7 days after closing.")}
 
 
 
