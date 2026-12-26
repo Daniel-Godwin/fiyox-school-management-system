@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import StudentImport from "@/components/StudentImport";
 
 type Student = {
   id: string;
@@ -225,6 +226,9 @@ export default function StudentsPage() {
         )}
       </section>
 
+      {/* ---- Import a class list (admin only) ---- */}
+      {role === "school_admin" && <StudentImport onImported={load} />}
+
       {/* ---- Renumber a class (admin only) ---- */}
       {isAdmin && (
         <section className="mt-3 rounded-lg border border-line bg-card">
@@ -369,7 +373,7 @@ export default function StudentsPage() {
           })}
           {shown.length === 0 && (
             <li className="rounded-xl border border-dashed border-line bg-card px-4 py-8 text-center text-ink-soft text-sm">
-              {q ? "No student matches that search." : "No students yet. Import a class list to begin."}
+              {q ? "No student matches that search." : (role === "school_admin" ? "No students yet. Import a class list above to begin." : "No students yet.")}
             </li>
           )}
         </ul>
@@ -412,7 +416,7 @@ export default function StudentsPage() {
                   <td colSpan={5} className="px-4 py-8 text-center text-ink-soft">
                     {q
                       ? "No student matches that search."
-                      : "No students yet. Import a class list to begin."}
+                      : (role === "school_admin" ? "No students yet. Import a class list above to begin." : "No students yet.")}
                   </td>
                 </tr>
               )}

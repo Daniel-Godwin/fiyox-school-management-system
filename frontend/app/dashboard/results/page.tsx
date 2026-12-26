@@ -55,13 +55,17 @@ export default function ResultsPage() {
       cachedGet<User>("/api/auth/me"),
       cachedGet<Term[]>("/api/academics/terms"),
       cachedGet<Arm[]>("/api/academics/arms"),
-      cachedGet<{ arm_id: string }[]>("/api/users/assignments"),
     ])
-      .then(([u, t, a, asg]) => {
+      .then(([u, t, a]) => {
         setUser(u.data);
         setTerms(t.data);
         setArms(a.data);
-        setAssignments(asg.data);
+        // only a teacher's list is narrowed, and only a teacher or admin may ask
+        if (u.data.role === "teacher") {
+          cachedGet<{ arm_id: string }[]>("/api/users/assignments")
+            .then((asg) => setAssignments(asg.data))
+            .catch(() => setAssignments([]));
+        }
         const current = t.data.find((x) => x.is_current);
         if (current) setTermId(current.id);
       })
@@ -77,6 +81,9 @@ export default function ResultsPage() {
   // A teacher only ever sees the classes they teach or form-master, so report
   // controls never appear for students they can't view (the backend enforces
   // the same rule; this just stops the UI offering a class that would 403).
+  // the principal is the approver: the server has always allowed it
+  const canApprove = isAdmin || user?.role === "principal";
+  const canSubmit = isAdmin || user?.role === "teacher";
   const isTeacher = user?.role === "teacher";
   const visibleArms = isTeacher && assignments
     ? arms.filter((a) => assignments.some((x) => x.arm_id === a.id))
@@ -84,7 +91,6 @@ export default function ResultsPage() {
 
   const load = useCallback(async () => {
     if (!ready) return;
-    setNotice(null);
     try {
       const data = await cachedGet<Row[]>(`/api/results?arm_id=${armId}&term_id=${termId}`);
       setRows(data.data);
@@ -96,7 +102,9 @@ export default function ResultsPage() {
     }
   }, [ready, armId, termId]);
 
-  useEffect(() => { load(); }, [load]);
+  // cleared when another class is chosen, not on every reload: actions reload the
+  // list, and that used to wipe their own message before anyone could read it
+  useEffect(() => { setNotice(null); load(); }, [load]);
 
   async function compute() {
     setBusy("compute");
@@ -387,7 +395,7 @@ export default function ResultsPage() {
               </button>
             )}
 
-            {isAdmin && hasRows && (
+            {canApprove && hasRows && (
               <button onClick={() => openPdf(`/api/report-cards.pdf?arm_id=${armId}&term_id=${termId}`)}
                       disabled={busy !== null}
                       className="rounded-md border border-ledger text-ledger px-4 py-2 text-sm font-medium hover:bg-ledger hover:text-white disabled:opacity-40">
@@ -403,13 +411,13 @@ export default function ResultsPage() {
               </button>
             )}
 
-            {hasRows && (
+            {canSubmit && hasRows && (
               <button onClick={() => openGrid("affective")} disabled={busy !== null}
                       className="btn-secondary">
                 {busy === "grid-load" ? "Loading…" : "Rate character"}
               </button>
             )}
-            {hasRows && (
+            {canSubmit && hasRows && (
               <button onClick={() => openGrid("psychomotor")} disabled={busy !== null}
                       className="btn-secondary">
                 {busy === "grid-load-psy" ? "Loading…" : "Rate skills"}
@@ -417,14 +425,14 @@ export default function ResultsPage() {
             )}
 
             {/* ---- approval gate ON: submit -> approve -> publish ---- */}
-            {approvalOn && hasRows && anySubmittable && (
+            {approvalOn && canSubmit && hasRows && anySubmittable && (
               <button onClick={() => workflow("submit", "submit for approval")}
                       disabled={busy !== null}
                       className="rounded-md bg-brass text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
                 {busy === "submit" ? "Submitting…" : anyRejected ? "Resubmit for approval" : "Submit for approval"}
               </button>
             )}
-            {approvalOn && isAdmin && hasRows && anySubmitted && (
+            {approvalOn && canApprove && hasRows && anySubmitted && (
               <>
                 <button onClick={() => workflow("approve", "approve")}
                         disabled={busy !== null}
@@ -437,7 +445,7 @@ export default function ResultsPage() {
                 </button>
               </>
             )}
-            {approvalOn && isAdmin && hasRows && anyApprovedUnpublished && (
+            {approvalOn && canApprove && hasRows && anyApprovedUnpublished && (
               <button onClick={publishAll} disabled={busy !== null}
                       className="btn-secondary">
                 {busy === "publish" ? "Publishing…" : `Publish to parents${unpublished ? ` (${unpublished})` : ""}`}

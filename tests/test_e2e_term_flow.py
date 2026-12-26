@@ -104,3 +104,35 @@ async def test_full_term_flow(ctx):
     pid = pay.get("payment_id") or pay.get("id")
     receipt = await client.get(f"/api/fees/payments/{pid}/receipt", headers=admin)
     assert receipt.status_code == 200
+
+
+async def test_principal_can_do_the_approving(ctx):
+    """Everything the principal's Results page asks for must answer: one refusal
+    used to leave the page empty, so nobody but the admin could approve."""
+    from app.core.security import hash_password
+    from app.models.school import Role, User
+    client, ids = ctx
+    async with ids["session_factory"]() as db:
+        db.add(User(school_id=ids["school_id"], email="head@gss-ikeja.ng", role=Role.PRINCIPAL,
+                    hashed_password=hash_password("head12345"), first_name="G", last_name="D"))
+        await db.commit()
+    admin = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    teacher = await headers(client, "teacher@gss-ikeja.ng", "teach123")
+    head = await headers(client, "head@gss-ikeja.ng", "head12345")
+    k = {"arm_id": ids["arm_id"], "term_id": ids["term_id"]}
+    await client.patch("/api/schools/me", headers=admin, json={"result_approval_required": True})
+    await client.post("/api/scores", headers=admin, json={
+        "subject_id": ids["subject_id"], **k,
+        "rows": [{"student_id": s, "scores": {ids["component_ids"][3]: 50}}
+                 for s in ids["student_ids"]]})
+    await client.post("/api/results/compute", headers=admin, json=k)
+    assert (await client.post("/api/results/submit", headers=admin, json=k)).status_code == 200
+
+    q = f"arm_id={k['arm_id']}&term_id={k['term_id']}"
+    for path in ("/api/auth/me", "/api/academics/terms", "/api/academics/arms", "/api/schools/me",
+                 f"/api/results?{q}", f"/api/ai/at-risk?term_id={k['term_id']}",
+                 f"/api/report-cards.pdf?{q}"):
+        assert (await client.get(path, headers=head)).status_code == 200, path
+    assert (await client.post("/api/results/approve", headers=teacher, json=k)).status_code == 403
+    assert (await client.post("/api/results/approve", headers=head, json=k)).json()["approved"] == 3
+    assert (await client.post("/api/results/publish", headers=head, json=k)).json()["published"] == 3
