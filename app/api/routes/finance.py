@@ -27,6 +27,8 @@ from app.services.audit import record_audit
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
 FinanceRoles = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN))
+# the principal oversees the money but changes nothing; payroll, which shows what
+# each person earns, stays with the bursar and admin
 OverviewRoles = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN, Role.PRINCIPAL))
 
 _STAFF_ROLES = ("school_admin", "principal", "bursar", "teacher")
@@ -38,7 +40,7 @@ _MONTHS = ["", "January", "February", "March", "April", "May", "June", "July",
 # Expense categories
 # ==================================================================
 @router.get("/expense-categories")
-async def list_categories(db: DbDep, user: Annotated[User, FinanceRoles]):
+async def list_categories(db: DbDep, user: Annotated[User, OverviewRoles]):
     school_id = tenant_scope(user)
     rows = (await db.execute(select(ExpenseCategory).where(
         ExpenseCategory.school_id == school_id,
@@ -77,7 +79,7 @@ async def _cat_names(db, school_id):
 
 
 @router.get("/expenses")
-async def list_expenses(db: DbDep, user: Annotated[User, FinanceRoles],
+async def list_expenses(db: DbDep, user: Annotated[User, OverviewRoles],
                         start: date | None = Query(None), end: date | None = Query(None),
                         category_id: str | None = Query(None)):
     school_id = tenant_scope(user)
@@ -137,7 +139,7 @@ async def del_expense(expense_id: str, db: DbDep, user: Annotated[User, FinanceR
 # Other income
 # ==================================================================
 @router.get("/income")
-async def list_income(db: DbDep, user: Annotated[User, FinanceRoles],
+async def list_income(db: DbDep, user: Annotated[User, OverviewRoles],
                       start: date | None = Query(None), end: date | None = Query(None)):
     school_id = tenant_scope(user)
     stmt = select(IncomeEntry).where(IncomeEntry.school_id == school_id,

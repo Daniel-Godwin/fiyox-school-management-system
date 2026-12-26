@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanEditMoney } from "@/lib/useCanEditMoney";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, openPdf, downloadFile, ApiError } from "@/lib/api";
 import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
@@ -57,6 +58,7 @@ export default function FeesPage() {
   const [reconBusy, setReconBusy] = useState(false);
   const [debtors, setDebtors] = useState<DebtorsResult | null>(null);
   const [debtorArm, setDebtorArm] = useState("");
+  const canEdit = useCanEditMoney();
   const [debtorTermScope, setDebtorTermScope] = useState<"all" | "current">("all");
 
   const [arms, setArms] = useState<Arm[]>([]);
@@ -481,7 +483,9 @@ export default function FeesPage() {
     <div className="space-y-5">
       <PageHeader icon={<NavIcon name="fees" className="h-5 w-5" />}
         title="Fees"
-        subtitle="Bill a class, record payments as they come in, and see where the term stands." />
+        subtitle={canEdit === false
+          ? "What was billed, what has come in and who still owes. You can look but not change anything."
+          : "Bill a class, record payments as they come in, and see where the term stands."} />
 
       {/* ---- Fee setup (categories + per-class amounts for this term) ---- */}
       <section className="rounded-lg border border-line bg-card">
@@ -499,11 +503,11 @@ export default function FeesPage() {
 
         {setupOpen && (
           <div className="border-t border-line px-4 py-4 space-y-4">
-            <p className="text-xs text-ink-soft">
+            {canEdit && <p className="text-xs text-ink-soft">
               Invoices are the sum of a class&apos;s fees for the term. Add categories
               once (School Fees, Exam Fees…), then set each class&apos;s amount below —
               after that, Generate invoices will work.
-            </p>
+            </p>}
 
             {/* categories */}
             <div className="flex flex-wrap items-center gap-2">
@@ -511,7 +515,7 @@ export default function FeesPage() {
                 <span key={c.id}
                       className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
                   {c.name}
-                  <button
+                  {canEdit && <button
                     onClick={() => {
                       if (confirm(`Retire "${c.name}"? Fees under it are removed from future invoices. Existing invoices are not changed.`))
                         retireCategory(c.id, c.name);
@@ -521,9 +525,10 @@ export default function FeesPage() {
                     className="text-ink-soft hover:text-sanction disabled:opacity-40"
                   >
                     ×
-                  </button>
+                  </button>}
                 </span>
               ))}
+              {canEdit && <>
               <input value={newCat} onChange={(e) => setNewCat(e.target.value)}
                      onKeyDown={(e) => e.key === "Enter" && addCategory()}
                      placeholder="New category, e.g. PTA levy"
@@ -532,6 +537,7 @@ export default function FeesPage() {
                       className="btn-secondary btn-sm">
                 {busy === "cat" ? "Adding…" : "Add category"}
               </button>
+              </>}
             </div>
 
             {/* structures for this term */}
@@ -551,7 +557,7 @@ export default function FeesPage() {
                       <td className="pr-6 py-1">{className(s.class_id)}</td>
                       <td className="pr-6 py-1">{catName(s.category_id)}</td>
                       <td className="py-1 text-right tabular">
-                        <input
+                        {!canEdit ? ngn(s.amount) : <input
                           type="text"
                           inputMode="decimal"
                           defaultValue={s.amount}
@@ -562,10 +568,10 @@ export default function FeesPage() {
                             else e.target.value = String(s.amount);
                           }}
                           className="w-24 sm:w-28 rounded border border-line px-2 py-1 text-sm text-right tabular"
-                        />
+                        />}
                       </td>
                       <td className="py-1 pl-3 text-right">
-                        <button
+                        {canEdit && <button
                           onClick={() => {
                             if (confirm(`Remove ${catName(s.category_id)} from ${className(s.class_id)}? Existing invoices are not changed.`))
                               removeFee(s.id);
@@ -574,7 +580,7 @@ export default function FeesPage() {
                           className="text-xs text-ink-soft underline underline-offset-2 hover:text-sanction disabled:opacity-40"
                         >
                           Remove
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))}
@@ -583,7 +589,7 @@ export default function FeesPage() {
               </div>
             )}
 
-            {structures.length > 0 && (
+            {canEdit && structures.length > 0 && (
               <div className="rounded-md border border-brass bg-brass/10 p-3 space-y-2">
                 <p className="text-xs">
                   <b>Changed a fee?</b> Existing invoices keep the amount they were
@@ -607,7 +613,7 @@ export default function FeesPage() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-end gap-3">
+            {canEdit && <div className="flex flex-wrap items-end gap-3">
               <label className="block">
                 <span className="block text-xs text-ink-soft mb-1">Class</span>
                 <select value={newStruct.class_id}
@@ -636,7 +642,7 @@ export default function FeesPage() {
                       className="btn-primary">
                 {busy === "struct" ? "Adding…" : "Add fee for class"}
               </button>
-            </div>
+            </div>}
           </div>
         )}
       </section>
@@ -652,6 +658,7 @@ export default function FeesPage() {
             ))}
           </select>
         </label>
+        {canEdit && <>
         <label className="block">
           <span className="block text-sm font-medium text-ink mb-1.5">Generate invoices for</span>
           <select value={genArmId} onChange={(e) => setGenArmId(e.target.value)}
@@ -669,6 +676,7 @@ export default function FeesPage() {
                 className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-40">
           {busy === "backfill" ? "Checking…" : "Add breakdown to old invoices"}
         </button>
+        </>}
         {notice && (
           <span role="status"
                 className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
@@ -710,13 +718,13 @@ export default function FeesPage() {
 
       {termId && invoices.length === 0 && (
         <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6 max-w-xl">
-          No invoices for this term yet. Set up fee categories and structures, then generate invoices for a class.
+          No invoices for this term yet.{canEdit && " Set up fee categories and structures, then generate invoices for a class."}
         </p>
       )}
 
       {invoices.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-line bg-card">
-          <table className="table-premium min-w-full text-sm">
+          <table className="table-premium w-full min-w-full text-sm">
             <thead>
               <tr className="bg-ink text-white text-left">
                 <th className="px-3 py-2 font-medium">Student</th>
@@ -752,7 +760,7 @@ export default function FeesPage() {
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <div className="flex flex-col items-end gap-0.5">
-                      {inv.balance > 0 && (
+                      {canEdit && inv.balance > 0 && (
                         <button onClick={() => openPay(inv)} disabled={busy !== null}
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
                           Record payment
@@ -911,7 +919,7 @@ export default function FeesPage() {
               {busy === "debtors-xlsx" ? "Preparing…" : "Download Excel"}
             </button>
           )}
-          {debtors && debtors.count > 0 && (
+          {canEdit && debtors && debtors.count > 0 && (
             <button onClick={remindDebtors} disabled={busy !== null}
                     className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-40">
               {busy === "debtors-remind" ? "Sending…" : "Email reminders"}

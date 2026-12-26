@@ -4,6 +4,7 @@ import { FitNumber } from "@/components/Panels";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
+import { useCanEditMoney } from "@/lib/useCanEditMoney";
 import { useToast } from "@/components/Toast";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
@@ -34,6 +35,7 @@ function Stat({ label, value, tone = "ink" }: { label: string; value: string; to
 
 export default function FinancePage() {
   const { ok, err } = useToast();
+  const canEdit = useCanEditMoney();
   const [ov, setOv] = useState<Overview | null>(null);
   const [tab, setTab] = useState<"expenses" | "income">("expenses");
   const [cats, setCats] = useState<Category[]>([]);
@@ -87,7 +89,7 @@ export default function FinancePage() {
         title="Finance"
         subtitle={`This month (${ov.start} to ${ov.end}).`}
         actions={
-          <Link href="/dashboard/finance/payroll" className="shrink-0 btn-secondary">Payroll</Link>
+          canEdit && <Link href="/dashboard/finance/payroll" className="shrink-0 btn-secondary">Payroll</Link>
         } />
 
       {/* overview */}
@@ -121,7 +123,7 @@ export default function FinancePage() {
 
       {tab === "expenses" ? (
         <div className="space-y-4">
-          <div className="bg-card border border-line rounded-xl p-4 space-y-3">
+          {canEdit && <div className="bg-card border border-line rounded-xl p-4 space-y-3">
             <p className="text-sm font-semibold">Record an expense</p>
             <div className="grid sm:grid-cols-3 gap-2">
               <input type="date" className={field} value={exp.spent_on} onChange={e => setExp({ ...exp, spent_on: e.target.value })} />
@@ -137,7 +139,7 @@ export default function FinancePage() {
               <input className="rounded-md border border-line bg-white px-2 py-1.5 text-sm w-40" placeholder="New category" value={newCat} onChange={e => setNewCat(e.target.value)} />
               <button onClick={addCat} className="text-sm text-ink font-medium hover:underline">+ Add category</button>
             </div>
-          </div>
+          </div>}
           {expenses && expenses.expenses.length > 0 ? (
             <div className="overflow-x-auto rounded-xl border border-line bg-card">
               <table className="table-premium w-full text-sm">
@@ -148,7 +150,7 @@ export default function FinancePage() {
                     <td className="px-3 py-2">{e.description}{e.payee && <span className="text-ink-soft text-xs"> · {e.payee}</span>}</td>
                     <td className="px-3 py-2 text-ink-soft">{e.category ?? "—"}</td>
                     <td className="px-3 py-2 text-right tabular font-medium">{naira(e.amount)}</td>
-                    <td className="px-3 py-2 text-right"><button onClick={() => del(`/api/finance/expenses/${e.id}`)} className="text-sanction text-xs hover:underline">Delete</button></td>
+                    <td className="px-3 py-2 text-right">{canEdit && <button onClick={() => del(`/api/finance/expenses/${e.id}`)} className="text-sanction text-xs hover:underline">Delete</button>}</td>
                   </tr>))}</tbody>
               </table>
             </div>
@@ -156,7 +158,7 @@ export default function FinancePage() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="bg-card border border-line rounded-xl p-4 space-y-3">
+          {canEdit && <div className="bg-card border border-line rounded-xl p-4 space-y-3">
             <p className="text-sm font-semibold">Record other income</p>
             <div className="grid sm:grid-cols-3 gap-2">
               <input type="date" className={field} value={inc.received_on} onChange={e => setInc({ ...inc, received_on: e.target.value })} />
@@ -165,7 +167,7 @@ export default function FinancePage() {
               <input className={`${field} sm:col-span-3`} placeholder="Description (optional)" value={inc.description} onChange={e => setInc({ ...inc, description: e.target.value })} />
             </div>
             <button onClick={addIncome} className="btn-primary">Add income</button>
-          </div>
+          </div>}
           {income && income.income.length > 0 ? (
             <div className="overflow-x-auto rounded-xl border border-line bg-card">
               <table className="table-premium w-full text-sm">
@@ -175,7 +177,7 @@ export default function FinancePage() {
                     <td className="px-3 py-2 tabular text-ink-soft">{x.received_on}</td>
                     <td className="px-3 py-2">{x.source}{x.description && <span className="text-ink-soft text-xs"> · {x.description}</span>}</td>
                     <td className="px-3 py-2 text-right tabular font-medium text-ledger">{naira(x.amount)}</td>
-                    <td className="px-3 py-2 text-right"><button onClick={() => del(`/api/finance/income/${x.id}`)} className="text-sanction text-xs hover:underline">Delete</button></td>
+                    <td className="px-3 py-2 text-right">{canEdit && <button onClick={() => del(`/api/finance/income/${x.id}`)} className="text-sanction text-xs hover:underline">Delete</button>}</td>
                   </tr>))}</tbody>
               </table>
             </div>
