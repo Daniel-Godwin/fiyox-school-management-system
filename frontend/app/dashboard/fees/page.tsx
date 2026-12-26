@@ -531,8 +531,8 @@ export default function FeesPage() {
               {canEdit && <>
               <input value={newCat} onChange={(e) => setNewCat(e.target.value)}
                      onKeyDown={(e) => e.key === "Enter" && addCategory()}
-                     placeholder="New category e.g. School Fees"
-                     className="rounded border border-line px-2 py-1.5 text-xs w-52" />
+                     placeholder="New category, e.g. PTA levy"
+                     className="rounded border border-line px-2 py-1.5 text-xs w-60 max-w-full" />
               <button onClick={addCategory} disabled={busy !== null || !newCat.trim()}
                       className="btn-secondary btn-sm">
                 {busy === "cat" ? "Adding…" : "Add category"}
@@ -542,7 +542,8 @@ export default function FeesPage() {
 
             {/* structures for this term */}
             {structures.length > 0 && (
-              <table className="table-premium text-sm">
+              <div className="overflow-x-auto max-w-2xl">
+              <table className="table-premium w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-ink-soft">
                     <th className="pr-6 py-1 font-medium">Class</th>
@@ -566,7 +567,7 @@ export default function FeesPage() {
                             if (!Number.isNaN(v) && v > 0 && v !== s.amount) updateFee(s.id, v);
                             else e.target.value = String(s.amount);
                           }}
-                          className="w-28 rounded border border-line px-2 py-1 text-sm text-right tabular"
+                          className="w-24 sm:w-28 rounded border border-line px-2 py-1 text-sm text-right tabular"
                         />}
                       </td>
                       <td className="py-1 pl-3 text-right">
@@ -585,6 +586,7 @@ export default function FeesPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
 
             {canEdit && structures.length > 0 && (
@@ -738,11 +740,11 @@ export default function FeesPage() {
               {invoices.map((inv, i) => (
                 <FragmentRow key={inv.id} zebra={i % 2 === 1}>
                   <tr className={i % 2 ? "bg-paper" : "bg-card"}>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <span className="tabular text-ink-soft mr-2">{admOf(inv.student_id)}</span>
+                    <td className="px-3 py-2 min-w-[9rem] leading-snug">
                       {nameOf(inv.student_id)}
+                      <span className="block tabular text-xs text-ink-soft whitespace-nowrap">{admOf(inv.student_id)}</span>
                     </td>
-                    <td className="px-3 py-2 tabular">{inv.invoice_number}</td>
+                    <td className="px-3 py-2 tabular whitespace-nowrap">{inv.invoice_number}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.amount)}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.paid)}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${inv.balance > 0 ? "text-sanction" : "text-ledger"}`}>
@@ -757,9 +759,10 @@ export default function FeesPage() {
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <div className="flex flex-col items-end gap-0.5">
                       {canEdit && inv.balance > 0 && (
                         <button onClick={() => openPay(inv)} disabled={busy !== null}
-                                className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 mr-3">
+                                className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
                           Record payment
                         </button>
                       )}
@@ -772,6 +775,7 @@ export default function FeesPage() {
                           Receipt
                         </button>
                       )}
+                      </div>
                     </td>
                   </tr>
                   {payOpen === inv.id && (

@@ -116,8 +116,8 @@ export default function AccountPage() {
             {(user.first_name?.[0] ?? "") + (user.last_name?.[0] ?? "")}
           </div>
           <div className="min-w-0">
-            <p className="text-lg font-semibold truncate">{user.first_name} {user.last_name}</p>
-            <p className="text-sm text-white/70 truncate">{user.email}</p>
+            <p className="text-lg font-semibold leading-snug break-words">{user.first_name} {user.last_name}</p>
+            <p className="text-sm text-white/70 break-all">{user.email}</p>
             <span className="inline-block mt-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-brass">
               {ROLE_LABEL[user.role] ?? user.role}
             </span>

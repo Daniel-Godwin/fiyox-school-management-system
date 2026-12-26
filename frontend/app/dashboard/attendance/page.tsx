@@ -193,18 +193,18 @@ export default function AttendancePage() {
         <div className="block">
           <span className="block text-sm font-medium text-ink mb-1.5">Roll call</span>
           <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
-            {([["full_day", "Full day (AM+PM)"], ["split", "Split (AM / PM)"]] as const).map(([v, lbl]) => (
+            {([["full_day", "Full day", "(AM+PM)"], ["split", "Split", "(AM / PM)"]] as const).map(([v, lbl, part]) => (
               <button key={v} onClick={() => setMode(v)}
-                      className={`rounded px-3 py-1.5 font-medium transition-colors ${
+                      className={`rounded px-3 py-1.5 font-medium whitespace-nowrap transition-colors ${
                         mode === v ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
-                {lbl}
+                {lbl}<span className="hidden sm:inline"> {part}</span>
               </button>
             ))}
           </div>
         </div>
 
         {students.length > 0 && (
-          <div className="flex items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2 [&>button]:whitespace-nowrap">
             <button onClick={() => markAll("present")}
                     className="rounded-md border border-ledger text-ledger px-3 py-2 text-sm font-medium hover:bg-ledger hover:text-white transition-colors">
               Mark all present
@@ -255,18 +255,18 @@ export default function AttendancePage() {
             <div className="grid grid-cols-2 gap-3">
               {([["Boys", summary.boys], ["Girls", summary.girls]] as const).map(([lbl, g]) => (
                 <div key={lbl} className="rounded-lg bg-paper px-3 py-2">
-                  <div className="flex items-center justify-between text-xs text-ink-soft">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-ink-soft">
                     <span className="font-medium text-ink">{lbl}</span>
                     <span>{g.total} enrolled</span>
                   </div>
-                  <div className="mt-1 flex gap-4 text-sm">
+                  <div className="mt-1 flex flex-wrap gap-x-4 text-sm [&>span]:whitespace-nowrap">
                     <span><span className="font-semibold tabular-nums" style={{ color: C.ledger }}>{g.present}</span> <span className="text-ink-soft">present</span></span>
                     <span><span className="font-semibold tabular-nums" style={{ color: C.sanction }}>{g.absent}</span> <span className="text-ink-soft">absent</span></span>
                   </div>
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-between mt-3 text-xs text-ink-soft">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mt-3 text-xs text-ink-soft">
               <button onClick={() => setSortByAdmission((v) => !v)}
                       className="underline decoration-dotted hover:text-ink">
                 Sort by {sortByAdmission ? "name (A–Z)" : "admission no."}

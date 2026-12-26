@@ -233,7 +233,7 @@ export default function EndOfTermPage() {
         <h2 className="text-sm font-medium">Report-card comments</h2>
         <p className="text-xs text-ink-soft">{ai?.message}</p>
         <button onClick={regenerateComments} disabled={busy !== null || !armId || !termId}
-                className="btn-secondary">
+                className="btn-secondary max-w-full !whitespace-normal">
           {busy === "ai" ? "Writing…" : "Regenerate comments for this class"}
         </button>
         <p className="text-xs text-ink-soft">

@@ -1,5 +1,6 @@
 "use client";
 
+import { FitNumber } from "@/components/Panels";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -19,7 +20,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="bg-card border border-line rounded-xl p-4">
       <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <p className="display text-2xl font-bold mt-1 tabular">{value}</p>
+      <div className="mt-1"><FitNumber>{value}</FitNumber></div>
     </div>
   );
 }
@@ -54,7 +55,7 @@ export default function CBTResults() {
         </p>
       </header>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-3 sm:gap-4">
         <Stat label="Sittings" value={String(data.sittings)} />
         <Stat label="Submitted" value={String(data.submitted)} />
         <Stat label="Class average" value={data.average_percent === null ? "—" : `${data.average_percent}%`} />

@@ -5,6 +5,7 @@
  */
 import React from "react";
 import Link from "next/link";
+import { FitNumber } from "@/components/Panels";
 
 /* ---------- PageHeader: the standard top of every panel ---------- */
 export function PageHeader({
@@ -70,7 +71,7 @@ export function StatTile({
         <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
         {icon && <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${t.chip}`}>{icon}</span>}
       </div>
-      <p className={`relative display text-3xl font-bold mt-2 tabular ${t.text}`}>{value}</p>
+      <div className="relative mt-2"><FitNumber max="1.875rem" className={t.text}>{value}</FitNumber></div>
       {hint && <p className="relative mt-1.5 text-sm text-ink-soft">{hint}</p>}
     </>
   );

@@ -254,7 +254,7 @@ export default function ScoreEntryPage() {
       {/* selectors */}
       <div className="card bg-card border border-line rounded-xl p-4 sm:p-5 max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft mb-3">Choose a sheet</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-[1.1fr_0.8fr_1.4fr] gap-3">
           {[
             { label: "Term", value: termId, set: setTermId,
               opts: terms.map((t) => ({ id: t.id, label: `${t.name} term · ${t.session}` })) },
@@ -310,7 +310,7 @@ export default function ScoreEntryPage() {
         <>
           {/* live entry progress */}
           <div className="space-y-2 fiyox-rise max-w-3xl">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-3">
               <Kpi label="Students" value={students.length.toString()} accent={C.ink} />
               <Kpi label="Scores entered" value={`${progress.filled}/${progress.totalCells}`}
                    hint={`${progress.pct}% complete`}

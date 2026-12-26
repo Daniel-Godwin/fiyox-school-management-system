@@ -56,7 +56,13 @@ html, body {
      into a scroll container — which would break `position: sticky` headers. */
   overflow-x: clip;
 }
-* { min-width: 0; }
+/* In @layer base on purpose: unlayered, this cancelled every Tailwind min-w-*
+   class in the app (tables marked min-w-full stopped short of their cards). */
+@layer base {
+  * { min-width: 0; }
+  /* an action in a table row stays on one line; the table scrolls if it must */
+  td button, td a { white-space: nowrap; }
+}
 /* Keep media responsive, but do it in @layer base so Tailwind height/width
    utilities (h-7, h-8…) still win — an unlayered rule here would override them. */
 @layer base {

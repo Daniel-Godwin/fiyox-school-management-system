@@ -534,7 +534,7 @@ export default function UsersPage() {
           );
         })()}
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
           <select value={asg.teacher_id}
                   onChange={(e) => setAsg({ ...asg, teacher_id: e.target.value })}
                   className="rounded border border-line px-2 py-1.5 text-sm bg-white">

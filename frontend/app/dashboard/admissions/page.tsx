@@ -212,9 +212,9 @@ export default function AdmissionsPage() {
       {/* shareable link */}
       {fullLink && (
         <div className="rounded-xl border border-line bg-card p-4 flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 basis-60 flex-1">
             <p className="text-xs text-ink-soft">Your admissions link — share on WhatsApp or your website</p>
-            <p className="font-medium truncate">{fullLink}</p>
+            <p className="font-medium break-all leading-snug">{fullLink}</p>
           </div>
           <button onClick={() => { navigator.clipboard?.writeText(fullLink); ok("Link copied."); }}
                   className="shrink-0 btn-primary">Copy link</button>
@@ -330,10 +330,10 @@ export default function AdmissionsPage() {
                 <input type="checkbox" aria-label={`Select ${a.name}`} checked={sel.has(a.id)}
                        onChange={() => toggle(a.id)} className="h-4 w-4 shrink-0" />
                 <button onClick={() => { setOpenId(openId === a.id ? null : a.id); setAdmNo(""); setAdmArm(""); }}
-                        className="min-w-0 flex-1 flex items-center justify-between gap-3 text-left">
+                        className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-x-3 gap-y-1.5 text-left">
                   <div className="min-w-0">
-                    <p className="font-medium truncate">{a.name} <span className="text-ink-soft text-xs">· {a.applying_class}</span></p>
-                    <p className="text-xs text-ink-soft truncate">{a.application_number} · {a.created_at}</p>
+                    <p className="font-medium leading-snug break-words">{a.name} <span className="text-ink-soft text-xs">· {a.applying_class}</span></p>
+                    <p className="text-xs text-ink-soft"><span className="whitespace-nowrap">{a.application_number}</span> · <span className="whitespace-nowrap">{a.created_at}</span></p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {a.entrance_percent !== null && (

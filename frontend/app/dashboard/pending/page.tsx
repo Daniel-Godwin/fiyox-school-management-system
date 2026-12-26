@@ -87,7 +87,7 @@ export default function PendingChangesPage() {
           {ops.map((op) => (
             <li key={op.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{op.label}</p>
+                <p className="text-sm font-medium leading-snug break-words">{op.label}</p>
                 <p className="text-xs text-ink-soft mt-0.5">
                   Queued {timeAgo(op.createdAt)}
                   {!op.refused && op.tries > 0 && ` · ${op.tries} failed attempt${op.tries === 1 ? "" : "s"}`}

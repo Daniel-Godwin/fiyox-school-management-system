@@ -5,6 +5,7 @@
  * on Fiyox — headline KPIs, platform charts, and an interactive schools
  * leaderboard. Uses the shared SVG Charts, so it stays light and fast.
  */
+import { FitNumber } from "@/components/Panels";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
@@ -43,7 +44,7 @@ function Kpi({ label, value, hint, accent = C.ink }: { label: string; value: str
                     transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <span className="absolute left-0 top-0 h-full w-1" style={{ background: accent }} />
       <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <p className="display text-2xl font-bold mt-1 tabular" style={{ color: accent }}>{value}</p>
+      <div className="mt-1"><FitNumber style={{ color: accent }}>{value}</FitNumber></div>
       {hint && <p className="text-xs text-ink-soft mt-1">{hint}</p>}
     </div>
   );
@@ -105,7 +106,7 @@ export default function OwnerDashboard({ user }: { user: User }) {
 
       {/* HEADLINE KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 fiyox-rise">
-        <Kpi label="Schools" value={(ov?.schools ?? schools?.length ?? 0).toLocaleString()}
+        <Kpi label="Schools" value={(schools?.length ?? ov?.schools ?? 0).toLocaleString()}
              hint={schools ? `${counts.active} active · ${counts.setup} setting up` : undefined} accent={C.ink} />
         <Kpi label="Students" value={(ov?.enrolment.total_students ?? 0).toLocaleString()}
              hint={ov ? `${ov.enrolment.active.toLocaleString()} active` : undefined} accent={C.inkSoft} />
@@ -119,7 +120,7 @@ export default function OwnerDashboard({ user }: { user: User }) {
 
       {/* PLATFORM CHARTS */}
       <div className="grid md:grid-cols-3 gap-3 fiyox-rise">
-        <Card title="Schools by status" className="grid place-items-center">
+        <Card title="Schools by status" className="flex flex-col [&>*:last-child]:my-auto">
           {schools && schools.length > 0 ? (
             <Donut centerSub="schools" data={[
               { label: "Active", value: counts.active, color: C.ledger },
@@ -128,7 +129,7 @@ export default function OwnerDashboard({ user }: { user: User }) {
             ]} />
           ) : <p className="text-sm text-ink-soft">No schools yet.</p>}
         </Card>
-        <Card title="Students — boys & girls" className="grid place-items-center">
+        <Card title="Students — boys & girls" className="flex flex-col [&>*:last-child]:my-auto">
           {ov && ov.enrolment.by_gender.male + ov.enrolment.by_gender.female > 0 ? (
             <Donut centerSub="students" data={[
               { label: "Boys", value: ov.enrolment.by_gender.male, color: C.ink },
@@ -136,7 +137,7 @@ export default function OwnerDashboard({ user }: { user: User }) {
             ]} />
           ) : <p className="text-sm text-ink-soft">No students enrolled yet.</p>}
         </Card>
-        <Card title="Fees collected" className="grid place-items-center">
+        <Card title="Fees collected" className="flex flex-col [&>*:last-child]:my-auto">
           <ProgressRing value={ov?.finance.collection_rate ?? null} sub="collected" label="across all schools"
                         color={ov && ov.finance.collection_rate != null && ov.finance.collection_rate >= 70 ? C.ledger : C.brass} />
         </Card>
@@ -146,9 +147,9 @@ export default function OwnerDashboard({ user }: { user: User }) {
       <section className="fiyox-rise space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">Schools</h2>
-          <div className="flex items-center gap-2">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search school or state…"
-                   className="rounded-md border border-line bg-white px-3 py-1.5 text-sm w-44 focus:border-ink outline-none" />
+          <div className="flex flex-1 sm:flex-none flex-wrap items-center gap-2">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search schools…"
+                   className="rounded-md border border-line bg-white px-3 py-1.5 text-sm flex-1 sm:flex-none sm:w-60 focus:border-ink outline-none" />
             <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}
                     className="rounded-md border border-line bg-white px-2 py-1.5 text-sm">
               <option value="students">Most students</option>
@@ -184,7 +185,7 @@ export default function OwnerDashboard({ user }: { user: User }) {
                   return (
                     <tr key={s.id} className={`${i % 2 ? "bg-paper/50" : "bg-card"} hover:bg-paper transition-colors`}>
                       <td className="px-4 py-2.5">
-                        <div className="font-medium text-ink truncate max-w-[200px]">{s.name}</div>
+                        <div className="font-medium text-ink min-w-[9rem] max-w-[280px] leading-snug">{s.name}</div>
                         {s.state && <div className="text-xs text-ink-soft">{s.state}</div>}
                       </td>
                       <td className="px-4 py-2.5">

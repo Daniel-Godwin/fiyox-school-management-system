@@ -390,7 +390,7 @@ export default function CBTBuilder() {
         <select value={exam.component_id ?? ""}
                 onChange={(e) => setComponent(e.target.value)}
                 className="mt-2 w-full max-w-sm rounded-md border border-line bg-white px-3 py-2 text-sm">
-          <option value="">Practice only — does not count towards results</option>
+          <option value="">Practice only (not in results)</option>
           {components.map((c) => (
             <option key={c.id} value={c.id}>{c.name} (max {c.max_score})</option>
           ))}

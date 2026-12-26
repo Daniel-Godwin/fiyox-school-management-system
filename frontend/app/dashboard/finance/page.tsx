@@ -1,5 +1,6 @@
 "use client";
 
+import { FitNumber } from "@/components/Panels";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
@@ -27,7 +28,7 @@ function Stat({ label, value, tone = "ink" }: { label: string; value: string; to
   return (
     <div className="bg-card border border-line rounded-xl p-4">
       <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <p className={`display text-xl font-bold mt-1 tabular ${t}`}>{value}</p>
+      <div className="mt-1"><FitNumber max="1.25rem" className={t}>{value}</FitNumber></div>
     </div>
   );
 }
@@ -104,7 +105,7 @@ export default function FinancePage() {
           <p className="text-xs text-ink-soft mb-1">Expenses by category</p>
           {ov.expenses_by_category.map((c) => (
             <div key={c.category} className="flex items-center gap-3 text-sm">
-              <span className="w-28 shrink-0 text-ink-soft truncate">{c.category}</span>
+              <span className="w-24 sm:w-44 shrink-0 text-ink-soft leading-snug break-words">{c.category}</span>
               <div className="flex-1 h-5 rounded bg-paper border border-line overflow-hidden">
                 <div className="h-full bg-sanction/70" style={{ width: `${Math.max(2, Math.round(c.amount / maxCat * 100))}%` }} />
               </div>
