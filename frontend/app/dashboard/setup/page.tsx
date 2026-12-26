@@ -973,12 +973,12 @@ export default function SetupPage() {
               can still switch mode on the register for a given day.
             </p>
             <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
-              {([["full_day", "Full day (AM+PM)"], ["split", "Split (AM / PM)"]] as const).map(([v, lbl]) => (
+              {([["full_day", "Full day", "(AM+PM)"], ["split", "Split", "(AM / PM)"]] as const).map(([v, lbl, part]) => (
                 <button key={v} disabled={busy !== null}
                         onClick={() => school.attendance_mode !== v && setAttendanceMode(v)}
-                        className={`rounded px-3 py-1.5 font-medium transition-colors disabled:opacity-60 ${
+                        className={`rounded px-3 py-1.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
                           school.attendance_mode === v ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
-                  {lbl}
+                  {lbl}<span className="hidden sm:inline"> {part}</span>
                 </button>
               ))}
             </div>

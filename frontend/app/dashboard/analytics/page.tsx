@@ -1,5 +1,6 @@
 "use client";
 
+import { FitNumber } from "@/components/Panels";
 import { useEffect, useMemo, useState } from "react";
 import { api, me } from "@/lib/api";
 import { Donut, ProgressRing, Columns, BarRow } from "@/components/Charts";
@@ -64,7 +65,7 @@ function Kpi({ label, value, hint, accent = C.ink }: {
                     transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <span className="absolute left-0 top-0 h-full w-1" style={{ background: accent }} />
       <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <p className="display text-2xl font-bold mt-1 tabular" style={{ color: accent }}>{value}</p>
+      <div className="mt-1"><FitNumber style={{ color: accent }}>{value}</FitNumber></div>
       {hint && <p className="text-xs text-ink-soft mt-1">{hint}</p>}
     </div>
   );
@@ -194,7 +195,7 @@ export default function AnalyticsPage() {
           </p>
         ) : (
           <div className="grid md:grid-cols-3 gap-3">
-            <Card title="Pass rate" className="grid place-items-center">
+            <Card title="Pass rate" className="flex flex-col [&>*:last-child]:my-auto">
               <ProgressRing value={ac.pass_rate} label={`${ac.below_pass} below pass mark`}
                             sub="passing" color={ac.pass_rate !== null && ac.pass_rate >= 60 ? C.ledger : C.brass} />
             </Card>
@@ -203,14 +204,14 @@ export default function AnalyticsPage() {
                 label: g.grade, value: g.count, color: gradeColor(g.grade),
               }))} />
             </Card>
-            <Card title="Overall average" className="grid place-items-center">
+            <Card title="Overall average" className="flex flex-col [&>*:last-child]:my-auto">
               <ProgressRing value={ac.overall_average} label="class average" sub="average" color={C.inkSoft} />
             </Card>
             <Card title="Top students" className="md:col-span-2">
               <ol className="space-y-1.5">
                 {ac.top_students.map((s, i) => (
                   <li key={i} className="flex items-center justify-between text-sm">
-                    <span className="truncate">
+                    <span className="min-w-0 leading-snug">
                       <span className="inline-grid place-items-center h-5 w-5 rounded-full bg-paper text-xs tabular mr-2 text-ink-soft">{i + 1}</span>
                       {s.name}
                       {s.class_label && <span className="text-ink-soft text-xs"> · {s.class_label}</span>}
@@ -231,13 +232,13 @@ export default function AnalyticsPage() {
             <div className="space-y-2.5">
               {sp.map((s) => (
                 <div key={s.subject} className="flex items-center gap-3">
-                  <span className="w-28 shrink-0 text-sm truncate" title={s.subject}>{s.subject}</span>
+                  <span className="w-24 sm:w-48 shrink-0 text-sm leading-snug break-words">{s.subject}</span>
                   <div className="flex-1">
                     <BarRow label="" value={s.average ?? 0} max={maxSubjAvg}
                             color={(s.average ?? 0) >= 50 ? C.ledger : (s.average ?? 0) >= 40 ? C.brass : C.sanction} />
                   </div>
                   <span className="w-12 shrink-0 text-right tabular text-sm font-medium">{s.average ?? "—"}</span>
-                  <span className="w-20 shrink-0 text-right tabular text-xs text-ink-soft">
+                  <span className="w-14 sm:w-20 shrink-0 text-right tabular text-xs text-ink-soft">
                     {s.pass_rate === null ? "—" : `${s.pass_rate}% pass`}
                   </span>
                 </div>
@@ -254,7 +255,7 @@ export default function AnalyticsPage() {
       {/* FINANCE */}
       <Section title="Fees & finance">
         <div className="grid md:grid-cols-3 gap-3">
-          <Card title="Collection rate" className="grid place-items-center">
+          <Card title="Collection rate" className="flex flex-col [&>*:last-child]:my-auto">
             <ProgressRing value={fi.collection_rate} label={`${naira(fi.collected)} of ${naira(fi.expected)}`}
                           sub="collected" color={fi.collection_rate !== null && fi.collection_rate >= 70 ? C.ledger : C.brass} />
           </Card>
@@ -286,7 +287,7 @@ export default function AnalyticsPage() {
       <Section title="Attendance">
         {at.total > 0 ? (
           <div className="grid md:grid-cols-3 gap-3">
-            <Card title="Attendance rate" className="grid place-items-center">
+            <Card title="Attendance rate" className="flex flex-col [&>*:last-child]:my-auto">
               <ProgressRing value={at.rate} label={`${(at.present + at.late).toLocaleString()} of ${at.total.toLocaleString()} marks`}
                             sub="in school" color={at.rate !== null && at.rate >= 85 ? C.ledger : at.rate !== null && at.rate >= 70 ? C.brass : C.sanction} />
             </Card>

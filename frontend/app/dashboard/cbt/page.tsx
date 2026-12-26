@@ -88,7 +88,7 @@ export default function CBTLanding() {
           subtitle="Computer-based tests set for your class. Each one is timed — once you start, the clock keeps running." />
 
         {avail && avail.length > 0 && (
-          <div className="grid grid-cols-3 gap-3 fiyox-rise">
+          <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-3 fiyox-rise">
             <Kpi label="Ready to take" value={studentStats.openNow.toString()}
                  accent={studentStats.openNow > 0 ? C.ledger : C.inkSoft} />
             <Kpi label="Completed" value={studentStats.done.toString()} accent={C.ink} />

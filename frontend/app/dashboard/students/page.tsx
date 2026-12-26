@@ -359,7 +359,7 @@ export default function StudentsPage() {
                   className="h-5 w-5 shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium truncate">{s.first_name} {s.last_name}</p>
+                  <p className="font-medium leading-snug break-words">{s.first_name} {s.last_name}</p>
                   <p className="text-xs text-ink-soft mt-0.5">
                     <span className="tabular">{s.admission_number}</span>
                     <span className="capitalize"> · {s.gender}</span>

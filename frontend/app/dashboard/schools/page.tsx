@@ -320,10 +320,10 @@ export default function SchoolsConsole() {
       <section className="rounded-lg border border-line bg-card p-4 space-y-3">
         <p className="text-sm font-medium">Onboard a new school</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input value={form.name} placeholder="School name — e.g. ECWA Academy Gyawana"
+          <input value={form.name} placeholder="School name"
                  onChange={(e) => setName(e.target.value)}
                  className="rounded border border-line px-2 py-1.5 text-sm sm:col-span-2" />
-          <input value={form.slug} placeholder="slug (web-safe id, auto-filled)"
+          <input value={form.slug} placeholder="Web name (automatic)"
                  onChange={(e) => { setSlugTouched(true); setForm({ ...form, slug: e.target.value }); }}
                  className="rounded border border-line px-2 py-1.5 text-sm font-mono" />
           <input value={form.state} placeholder="State (e.g. Adamawa)"
@@ -345,10 +345,10 @@ export default function SchoolsConsole() {
           <input value={form.admin_email} placeholder="Admin email" type="email"
                  onChange={(e) => setForm({ ...form, admin_email: e.target.value })}
                  className="rounded border border-line px-2 py-1.5 text-sm" />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <input value={form.admin_password} placeholder="Temporary password"
                    onChange={(e) => setForm({ ...form, admin_password: e.target.value })}
-                   className="flex-1 rounded border border-line px-2 py-1.5 text-sm font-mono" />
+                   className="flex-1 basis-52 rounded border border-line px-2 py-1.5 text-sm font-mono" />
             <button onClick={generatePassword}
                     className="rounded-md border border-line px-3 py-1.5 text-xs hover:border-ink">
               Generate
@@ -406,7 +406,7 @@ export default function SchoolsConsole() {
                               aria-checked={!!s.ai_comments_enabled}
                               aria-label={`AI report card comments for ${s.name}`}
                               className="inline-flex items-center gap-2 text-xs disabled:opacity-50">
-                        <span className={`relative h-5 w-9 rounded-full transition-colors ${s.ai_comments_enabled ? "bg-ledger" : "bg-ink-soft/40"}`}>
+                        <span className={`relative shrink-0 h-5 w-9 rounded-full transition-colors ${s.ai_comments_enabled ? "bg-ledger" : "bg-ink-soft/40"}`}>
                           <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${s.ai_comments_enabled ? "translate-x-4" : ""}`} />
                         </span>
                         {s.ai_comments_enabled ? "On" : "Off"}

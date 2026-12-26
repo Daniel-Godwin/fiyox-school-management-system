@@ -222,8 +222,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   key={n.href}
                   href={n.href}
                   title={mini ? n.label : undefined}
-                  className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] md:text-sm transition-colors ${
-                    mini ? "md:justify-center md:px-0 md:py-2.5" : ""
+                  className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] lg:text-sm transition-colors ${
+                    mini ? "lg:justify-center lg:px-0 lg:py-2.5" : ""
                   } ${
                     active
                       ? "bg-white text-ink font-semibold shadow-sm"
@@ -257,10 +257,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </button>
       </div>
     )}
-    <div className="min-h-screen md:h-screen md:overflow-hidden md:flex bg-paper">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden lg:flex bg-paper">
       {/* ---- desktop sidebar ---- */}
       <aside
-        className="dash-rail hidden md:flex md:flex-col shrink-0 md:h-screen text-white transition-[width] duration-200 ease-out"
+        className="dash-rail hidden lg:flex lg:flex-col shrink-0 lg:h-screen text-white transition-[width] duration-200 ease-out"
         style={{ width: collapsed ? 72 : 244 }}
       >
         <div className={`flex items-center gap-2 py-5 ${collapsed ? "justify-center px-2" : "px-5"}`}>
@@ -285,7 +285,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           )}
           <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"}`}>
             <button onClick={signOut} title="Sign out"
-                    className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-brass hover:bg-white/10">
+                    className="flex items-center gap-2 rounded-md whitespace-nowrap px-2 py-1.5 text-xs text-brass hover:bg-white/10">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
                    strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
@@ -305,9 +305,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </aside>
 
       {/* ---- content column ---- */}
-      <div className="flex-1 min-w-0 flex flex-col md:h-screen md:min-h-0 md:overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:min-h-0 lg:overflow-hidden">
         {/* phone/tablet top bar */}
-        <header className="dash-topbar md:hidden sticky top-0 z-40 flex items-center justify-between text-white px-4 py-3 shadow-sm">
+        <header className="dash-topbar lg:hidden sticky top-0 z-40 flex items-center justify-between text-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3">
             <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 30, width: "auto" }} />
             <SyncStatus />
@@ -326,7 +326,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
         </header>
 
-        <main className="dash-canvas flex-1 md:min-h-0 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden md:overflow-y-auto">
+        <main className="dash-canvas flex-1 lg:min-h-0 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden lg:overflow-y-auto">
           {user.must_change_password ? (
             <ForcePasswordChange onDone={refreshUser} />
           ) : (
@@ -347,7 +347,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     </div>
 
     {/* ---- phone/tablet slide-out drawer (from the left) ---- */}
-    <div className={`md:hidden fixed inset-0 z-50 ${menuOpen ? "" : "pointer-events-none"}`}
+    <div className={`lg:hidden fixed inset-0 z-50 ${menuOpen ? "" : "pointer-events-none"}`}
          aria-hidden={!menuOpen}>
       <div className={`absolute inset-0 bg-black/50 transition-opacity duration-200 ${menuOpen ? "opacity-100" : "opacity-0"}`}
            onClick={() => setMenuOpen(false)} />

@@ -202,7 +202,7 @@ export default function AssignmentsPage() {
               <option value="">Class…</option>
               {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2">
               <label className="block text-xs text-ink-soft">From (optional)
                 <input type="date" value={subjForm.starts_on}
                   onChange={(e) => setSubjForm({ ...subjForm, starts_on: e.target.value })}
@@ -235,7 +235,7 @@ export default function AssignmentsPage() {
               <option value="">Class…</option>
               {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2">
               <label className="block text-xs text-ink-soft">From (optional)
                 <input type="date" value={fmForm.starts_on}
                   onChange={(e) => setFmForm({ ...fmForm, starts_on: e.target.value })}

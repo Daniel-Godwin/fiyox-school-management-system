@@ -125,7 +125,7 @@ export default function DeliveryLogPage() {
 
 
       {rows && rows.length > 0 && (
-        <div className="grid grid-cols-3 gap-3 fiyox-rise">
+        <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-3 fiyox-rise">
           <Kpi label="Delivered" value={counts.sent.toString()} accent={C.ledger} />
           <Kpi label="Failed" value={counts.failed.toString()} accent={counts.failed > 0 ? C.sanction : C.inkSoft} />
           <Kpi label="Not sent (preview)" value={counts.mock.toString()} accent={C.brass} />

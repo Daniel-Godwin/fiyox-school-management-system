@@ -136,7 +136,7 @@ export default function NewCBT() {
         <div>
           <label className={label}>Title</label>
           <input className={field} value={title} onChange={(e) => setTitle(e.target.value)}
-                 placeholder="e.g. Mathematics — First CA test" />
+                 placeholder="e.g. Maths: First CA test" />
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
@@ -158,7 +158,7 @@ export default function NewCBT() {
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-4">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr] gap-4 sm:[&>*:first-child]:col-span-2 lg:[&>*:first-child]:col-span-1">
           <div>
             <label className={label}>Term</label>
             <select className={field} value={termId} onChange={(e) => setTermId(e.target.value)}>
