@@ -46,7 +46,7 @@ async def create_category(
 
 
 @router.get("/categories", response_model=list[CategoryOut])
-async def list_categories(db: DbDep, user: Annotated[User, FinanceRoles]):
+async def list_categories(db: DbDep, user: Annotated[User, FinanceView]):
     school_id = tenant_scope(user)
     rows = await db.execute(select(FeeCategory).where(
         FeeCategory.school_id == school_id, FeeCategory.deleted_at.is_(None)))
@@ -77,7 +77,7 @@ async def create_structure(
 
 @router.get("/structures", response_model=list[StructureOut])
 async def list_structures(
-    db: DbDep, user: Annotated[User, FinanceRoles],
+    db: DbDep, user: Annotated[User, FinanceView],
     term_id: str | None = Query(None), class_id: str | None = Query(None),
 ):
     school_id = tenant_scope(user)
@@ -1007,7 +1007,7 @@ class RemindDebtorsIn(BaseModel):
 @router.post("/debtors/remind")
 async def remind_debtors(
     payload: RemindDebtorsIn, request: Request, db: DbDep,
-    user: Annotated[User, FinanceView],
+    user: Annotated[User, FinanceRoles],
 ):
     """Email every debtor's parent/guardian a fees reminder. Each message is
     logged in the delivery log. Debtors whose parent has no email on file are
