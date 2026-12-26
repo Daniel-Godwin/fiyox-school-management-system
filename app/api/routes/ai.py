@@ -132,7 +132,10 @@ async def regenerate_comments(
 
 @router.get("/at-risk")
 async def at_risk_register(
-    db: DbDep, user: Annotated[User, StaffOnly],
+    db: DbDep,
+    # the principal too: this list is made for the head of the school
+    user: Annotated[User, Depends(require_roles(
+        Role.TEACHER, Role.SCHOOL_ADMIN, Role.PRINCIPAL))],
     term_id: str = Query(...),
     arm_id: str | None = Query(None),
 ):

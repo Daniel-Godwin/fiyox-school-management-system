@@ -2,12 +2,11 @@
 
 Two principles:
 
-1. **Position drives the message, not just the raw average.** A 64% that is 3rd
-   in a strong class deserves praise; the same 64% that is 20th of 22 deserves a
-   warning. So the comment is chosen from a blend of the student's *standing*
-   (percentile in the class) and their *absolute* mark — because both matter to
-   a Nigerian parent: "how did my child do" and "how did my child do compared to
-   the others".
+1. **The mark sets the tone, position adjusts it.** Both matter to a Nigerian
+   parent: "how did my child do" and "how did my child do compared to the
+   others". But somebody is always last, and in a class of five the 4th place
+   is no failure: a credit-level mark is never called disappointing because
+   others did even better. A low position is stated as a fact, kindly.
 
 2. **One coherent voice.** The old version stapled a relative clause onto a
    band sentence and could contradict itself ("A fair performance ... Among the
@@ -27,13 +26,30 @@ import random
 TOP = "top"            # 1st, or top ~10% — outstanding
 UPPER = "upper"        # comfortably above the class
 MIDDLE = "middle"      # around the class average
-LOWER = "lower"        # below the class, but passing
+SOLID = "solid"        # a good mark, though many in the class scored higher
+PASS = "pass"          # a clear pass (50-59), but behind most of the class
+LOWER = "lower"        # below the class, and only just passing
 BOTTOM = "bottom"      # failing and near the foot of the class
 
 
 def _tier(average: float, position: int, class_size: int,
           class_average: float) -> str:
     """Blend standing with the absolute mark so the two never contradict."""
+    tier = _tier_by_standing(average, position, class_size, class_average)
+    if class_size > 1:
+        # a good mark is not turned into a warning by a strong class
+        if average >= 70 and tier == MIDDLE:
+            return SOLID
+        if tier in (LOWER, BOTTOM):
+            if average >= 60:
+                return SOLID
+            if average >= 50:
+                return PASS
+    return tier
+
+
+def _tier_by_standing(average: float, position: int, class_size: int,
+                      class_average: float) -> str:
     if class_size <= 1:
         # no meaningful class to compare against — fall back to the mark alone
         if average >= 70:
@@ -61,7 +77,7 @@ def _tier(average: float, position: int, class_size: int,
         return MIDDLE if average >= 45 else LOWER
     if percentile >= 0.15:
         return LOWER
-    return LOWER if average >= 50 else BOTTOM
+    return LOWER     # last in the class, but still a pass
 
 
 # ---------------------------------------------------------------- teacher
@@ -92,6 +108,22 @@ _TEACHER = {
         "A satisfactory performance. {first} should ask questions in class more "
         "readily and begin revising earlier in the term.",
     ],
+    SOLID: [
+        "{first} has earned a good result this term and should be pleased with it. "
+        "Extra practice in the weaker subjects would lift it further.",
+        "A good term's work. {first} understands most of what was taught, and "
+        "steady revision at home would raise the marks again.",
+        "{first} has worked well this term. The next step is to choose the one or "
+        "two weakest subjects and give them a little time every day.",
+    ],
+    PASS: [
+        "{first} has passed this term, and there is room to grow. Regular revision "
+        "at home and more questions in class would bring better marks.",
+        "A fair pass. {first} should give the weaker subjects extra time each week "
+        "and hand in every assignment.",
+        "{first} has passed, but can do better than this. A fixed time for study "
+        "each evening would make a real difference.",
+    ],
     LOWER: [
         "{first} has fallen behind the class this term. The weaker subjects need "
         "daily attention, and {first} should see the subject teachers for help "
@@ -103,10 +135,10 @@ _TEACHER = {
     ],
     BOTTOM: [
         "{first} has had a very poor term and is far behind the class. Urgent "
-        "support is needed at home and in school, beginning with attendance and "
-        "the completion of every assignment.",
-        "This is a very weak result. {first} has not engaged with the work, and "
-        "close daily supervision is now necessary if the next term is to be better.",
+        "support is needed at home and in school, beginning with the completion "
+        "of every assignment.",
+        "This is a very weak result. {first} needs close daily supervision and "
+        "extra help if the next term is to be better.",
         "{first} needs immediate intervention. The parents should meet the form "
         "teacher so that a plan for recovery can be agreed.",
     ],
@@ -129,6 +161,16 @@ _PRINCIPAL = {
         "A fair result. More effort is expected of you next term.",
         "Satisfactory, but you can do considerably better.",
         "Acceptable. Work harder to improve your position.",
+    ],
+    SOLID: [
+        "A good result. Keep working steadily.",
+        "Good work this term. Aim a little higher next term.",
+        "A pleasing result. Give your weaker subjects more time.",
+    ],
+    PASS: [
+        "A pass. Work harder next term to improve on it.",
+        "You have passed, but you can do better. Revise regularly.",
+        "A fair result. More steady effort is expected next term.",
     ],
     LOWER: [
         "This result is below expectation. Serious improvement is required.",

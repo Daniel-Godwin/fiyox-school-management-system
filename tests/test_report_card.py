@@ -224,3 +224,25 @@ async def test_class_report_cards_bundle(ctx):
     th = await headers(client, "teacher@gss-ikeja.ng", "teach123")
     assert (await client.get("/api/report-cards.pdf", headers=th, params={
         "arm_id": ids["arm_id"], "term_id": ids["term_id"]})).status_code == 403
+
+
+def test_a_good_mark_is_never_called_disappointing():
+    """Somebody is always last. In a strong class of five, 68.67% in 4th place
+    used to read 'A disappointing term ... You must work much harder'."""
+    harsh = ("disappointing", "struggling", "fallen behind", "poor", "weak result",
+             "intervention", "unacceptable", "not acceptable", "below expectation",
+             "much harder", "invite your parents")
+    for average in (50, 55, 60, 68.67, 75, 90):
+        for position in range(1, 21):
+            for seed in range(6):
+                t, p = generate_comments(first_name="Grace", average=average, position=position,
+                                         class_size=20, class_average=average + 1, seed=str(seed))
+                said = f"{t} {p}".lower()
+                assert not any(w in said for w in harsh), (average, position, said)
+
+
+def test_only_a_failing_mark_brings_the_strongest_words():
+    for seed in range(6):
+        _, passed = generate_comments(first_name="Tobi", average=46, position=5, class_size=5,
+                                      class_average=70, seed=str(seed))
+        assert "acceptable" not in passed.lower() and "invite" not in passed
