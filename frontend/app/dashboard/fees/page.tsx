@@ -9,6 +9,7 @@ import { Donut, ProgressRing } from "@/components/Charts";
 import { PageHeader } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
+import OnlinePayments from "@/components/OnlinePayments";
 import CashClosing from "@/components/CashClosing";
 import NavIcon from "@/components/NavIcons";
 
@@ -20,7 +21,7 @@ type Summary = {
   collection_rate: number; by_status: Record<string, number>;
   debtors: { student_id: string; invoice_number: string; balance: number }[];
 };
-type EntryKind = "payment" | "cancellation" | "credit";
+type EntryKind = "payment" | "cancellation" | "credit" | "refund";
 type CancelRequest = {
   payment_id: string; student: string; admission_number: string; invoice_number: string;
   amount: number; reference: string; method: string; paid_at: string; reason: string;
@@ -74,7 +75,7 @@ const localToday = () => {
 const isLate = (day: string) =>
   (Date.parse(localToday()) - Date.parse(day)) / 86400000 > 7;
 const entryLabel = (p: { kind: EntryKind; amount: number }) =>
-  p.kind === "cancellation" ? "Cancellation" : p.kind === "credit"
+  p.kind === "cancellation" ? "Cancellation" : p.kind === "refund" ? "Refunded by Paystack" : p.kind === "credit"
     ? (p.amount < 0 ? "Credit moved out" : "Credit brought in") : null;
 
 export default function FeesPage() {
@@ -1129,6 +1130,8 @@ export default function FeesPage() {
           </div>
         )}
       </section>
+
+      <OnlinePayments canAct={canEdit === true} />
 
       {/* end-of-day reconciliation: paper vs system */}
       <section className="rounded-lg border border-line bg-card p-4 space-y-3">

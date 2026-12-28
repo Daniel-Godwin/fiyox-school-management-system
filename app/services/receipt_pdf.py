@@ -112,6 +112,14 @@ def build_receipt_pdf(data: dict) -> bytes:
                            textColor=colors.white, backColor=colors.HexColor("#B4232A"))))
         story.append(Spacer(1, 4))
 
+    if data.get("refunded"):
+        story.append(Paragraph(
+            f"<b>NGN {data['refunded']:,.2f} of this payment was refunded.</b>",
+            ParagraphStyle("back", parent=styles["Normal"], alignment=1, fontSize=9,
+                           spaceAfter=6, borderPadding=4, leading=12,
+                           textColor=colors.white, backColor=colors.HexColor("#B4232A"))))
+        story.append(Spacer(1, 4))
+
     method = str(data["method"]).split(".")[-1].upper()
     meta = [
         [Paragraph(f"<b>Receipt No:</b> {_t(data['receipt_number'])}", small),

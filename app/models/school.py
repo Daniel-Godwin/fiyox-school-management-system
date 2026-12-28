@@ -109,6 +109,16 @@ class School(Base, UUIDMixin, TimestampMixin):
     parent_notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     # the last receipt number issued (see services/receipts.py)
     receipt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    # where this school's online money settles (services/online.py). Set by the
+    # platform owner from Paystack's own answer; the account number is not kept.
+    paystack_subaccount: Mapped[str | None] = mapped_column(String(60))
+    paystack_mode: Mapped[str | None] = mapped_column(String(8))
+    paystack_name: Mapped[str | None] = mapped_column(String(200))
+    paystack_bank: Mapped[str | None] = mapped_column(String(120))
+    paystack_last4: Mapped[str | None] = mapped_column(String(4))
+    paystack_bearer: Mapped[str] = mapped_column(String(12), default="subaccount",
+                                                 server_default="subaccount")
     # whether nursery & primary report cards show competitive class positions.
     # On by default (unchanged behaviour); a school can switch it off so young
     # pupils' report cards carry grades and remarks without ranking.

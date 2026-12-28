@@ -5,7 +5,7 @@ import { openPdf } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 
 type Paid = {
-  id: string; kind: "payment" | "credit"; amount: number; date: string; method: string;
+  id: string; kind: "payment" | "credit" | "refund"; amount: number; date: string; method: string;
   receipt_number: string | null; cancelled_on: string | null;
 };
 export type Bill = {
@@ -24,7 +24,7 @@ export default function PaymentHistory({ money }: { money: WardMoney }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
-  const count = money.bills.reduce((n, b) => n + b.payments.length, 0);
+  const count = money.bills.reduce((n, b) => n + b.payments.filter((p) => p.kind === "payment").length, 0);
 
   async function receipt(p: Paid) {
     setBusy(p.id);
@@ -69,7 +69,7 @@ export default function PaymentHistory({ money }: { money: WardMoney }) {
                         <p>
                           <b className={`tabular ${p.cancelled_on ? "line-through text-ink-soft" : ""}`}>{ngn(p.amount)}</b>{" "}
                           <span className="text-xs text-ink-soft">
-                            {p.kind === "credit" ? (p.amount < 0 ? "credit used on another bill" : "credit from another bill") : p.method}
+                            {p.kind === "refund" ? "refunded to you by Paystack" : p.kind === "credit" ? (p.amount < 0 ? "credit used on another bill" : "credit from another bill") : p.method}
                           </span>
                         </p>
                         <p className="text-xs text-ink-soft">{nice(p.date)}{p.receipt_number && <>, <span className="whitespace-nowrap">{p.receipt_number}</span></>}</p>

@@ -111,7 +111,8 @@ async def notify_result_published(db: AsyncSession, *, school_id: str,
 async def notify_payment_received(db: AsyncSession, *, school_id: str,
                                   student_id: str, amount: float, balance: float,
                                   invoice_number: str, payment_id: str | None,
-                                  created_by: str | None = None) -> dict:
+                                  created_by: str | None = None,
+                                  receipt: str | None = None) -> dict:
     """Confirm a recorded fee payment to the student's parent."""
     school = await db.get(School, school_id)
     if not school or not school.parent_notifications_enabled:
@@ -131,11 +132,14 @@ async def notify_payment_received(db: AsyncSession, *, school_id: str,
     bal_txt = ("Your balance is fully paid." if balance <= 0
                else f"Outstanding balance: NGN {balance:,.2f}.")
     sms = (f"Dear {who}, {name} confirms payment of NGN {amount:,.2f} for "
-           f"{student_name} (Invoice {invoice_number}). {bal_txt} Thank you.")
+           f"{student_name} (Invoice {invoice_number}{f', receipt {receipt}' if receipt else ''}). "
+           f"{bal_txt} Thank you.")
     email_body = (
         f"Dear {who},\n\n"
         f"{name} confirms receipt of a payment of NGN {amount:,.2f} towards the "
         f"school fees for {student_name} (Invoice {invoice_number}).\n\n{bal_txt}\n\n"
+        + (f"Receipt {receipt} is in Fiyox under My wards, Payment history.\n\n"
+           if receipt else "") +
         f"Thank you.")
     sent = await _send_to_guardian(
         db, school_id=school_id, guardian=g, sms_body=sms,
@@ -171,4 +175,28 @@ async def notify_payment_cancelled(db: AsyncSession, *, school_id: str,
         email_subject=f"Payment entry cancelled: {student_name}",
         email_body=f"Dear {who},\n\n{text}\n\nThank you.",
         purpose=MessagePurpose.CUSTOM, related_id=payment_id, created_by=created_by)
+    return {"notified": 1 if sent else 0}
+
+
+async def notify_refund(db: AsyncSession, *, school_id: str, student_id: str,
+                        amount: float, balance: float, invoice_number: str,
+                        payment_id: str) -> dict:
+    """Paystack has sent money back to whoever paid."""
+    school = await db.get(School, school_id)
+    student = await db.get(Student, student_id)
+    if not school or not school.parent_notifications_enabled or not student:
+        return {"notified": 0}
+    g = (await _guardians_for(db, school_id, [student_id])).get(student_id)
+    if not g or (not g.phone and not g.email):
+        return {"notified": 0}
+    who = f"{g.first_name} {g.last_name}".strip() or "Parent/Guardian"
+    name = f"{student.first_name} {student.last_name}"
+    bal_txt = ("Nothing is owed on this invoice." if balance <= 0
+               else f"Outstanding balance: NGN {balance:,.2f}.")
+    text = (f"NGN {amount:,.2f} paid online to {school.name} for {name} (Invoice "
+            f"{invoice_number}) has been refunded to the account or card it came from. {bal_txt}")
+    sent = await _send_to_guardian(
+        db, school_id=school_id, guardian=g, sms_body=f"Dear {who}, {text}",
+        email_subject=f"Refund: {name}", email_body=f"Dear {who},\n\n{text}\n\nThank you.",
+        purpose=MessagePurpose.CUSTOM, related_id=payment_id, created_by=None)
     return {"notified": 1 if sent else 0}

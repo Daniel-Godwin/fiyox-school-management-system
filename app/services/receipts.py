@@ -34,12 +34,16 @@ def receipt_number(p: Payment) -> str:
     return f"RCT-{p.receipt_no:06d}" if p.receipt_no else f"RCP-{p.reference}"
 
 
-def check_url(code: str) -> str:
+def site_address() -> str:
     # printed on paper for years, so never a preview or old address
     origin = (settings.FRONTEND_ORIGIN or "").split(",")[0].strip().rstrip("/")
     if settings.ENV == "prod" or not origin or origin == "*":
         origin = "https://fiyox.app"
-    return f"{origin}/receipt/{code}"
+    return origin
+
+
+def check_url(code: str) -> str:
+    return f"{site_address()}/receipt/{code}"
 
 
 async def next_receipt_no(db: AsyncSession, school_id: str) -> int:

@@ -6,6 +6,7 @@ from app.core.deps import DbDep, require_roles
 from app.core.security import hash_password, create_access_token
 from app.models.school import School, User, Role, DEFAULT_GRADING, PRIMARY_GRADING_BANDS
 from app.schemas import SchoolCreate, SchoolOut
+from app.services.online import connected
 from app.services.audit import record_audit
 from app.services.erasure import (
     EraseError, closed_schools, erase_school_records, erased_schools,
@@ -199,6 +200,10 @@ async def my_school(
         "has_signature": bool(school.signature_url),
         "has_stamp": bool(school.stamp_url),
         "logo_url": school.logo_url,
+        # where online fees go, so the admin can check it before switching on
+        "settlement": (f"{school.paystack_name}, {school.paystack_bank}, account ending "
+                       f"{school.paystack_last4}" if connected(school) else None),
+        "settlement_mode": school.paystack_mode,
     }
 
 
@@ -215,6 +220,10 @@ async def update_my_school(
     changes = {}
     for field, value in payload.model_dump(exclude_unset=True).items():
         old = getattr(school, field)
+        if field == "online_payments_enabled" and value and not connected(school):
+            raise HTTPException(status_code=409, detail=(
+                "This school has no settlement account yet. Fiyox support must connect "
+                "the school's bank account before parents can pay online."))
         if value is not None and value != old:
             changes[field] = {"old": old, "new": value}
             setattr(school, field, value)

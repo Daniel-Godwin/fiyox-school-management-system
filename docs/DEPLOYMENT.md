@@ -71,9 +71,11 @@ each layer needs a value from the previous one.
 ## 4. Go-live extras (when ready)
 
 - **Paystack**: set `PAYSTACK_SECRET_KEY` on Render, and in the Paystack
-  dashboard set the webhook URL to
-  `https://<your-render-url>/api/fees/paystack/webhook`. "Pay online" turns on
-  by itself.
+  dashboard set the webhook URL to `https://<your-render-url>/api/online/webhook`.
+  If Paystack shows a signing secret (`whsec_...`), set it as
+  `PAYSTACK_WEBHOOK_SECRET`. Then create one subaccount per school on Paystack
+  and connect it on the Schools page. Try everything with the test key first;
+  a school connected with the test key must be connected again for the live one.
 - **Termii SMS**: set `TERMII_API_KEY` (+ `TERMII_SENDER_ID`) on Render;
   announcements and fee reminders start transmitting for real.
 - **Custom domain** (e.g. `fiyox.ng`): add it in Vercel (frontend) and Render
