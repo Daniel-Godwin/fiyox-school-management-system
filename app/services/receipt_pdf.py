@@ -8,6 +8,7 @@ the same branding assets used on the report card — so the receipt reads as an
 official school document, not a bare printout. A5, pure reportlab.
 """
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5
@@ -46,6 +47,12 @@ def _image_flowable(uri: str | None, max_w: float, max_h: float):
         return None
 
 
+def _t(value) -> str:
+    """Typed-in text made safe for a Paragraph, which reads < and & as markup.
+    The built-in fonts have no naira sign, so it is written out."""
+    return escape(str(value if value is not None else "").replace("\u20a6", "NGN "))
+
+
 def build_receipt_pdf(data: dict) -> bytes:
     """Expected keys (as passed by the fees router):
     school{name,address,state,color,logo_url,signature_url,stamp_url,principal_name},
@@ -76,10 +83,10 @@ def build_receipt_pdf(data: dict) -> bytes:
 
     # ---- header: crest + school name ----
     logo = _image_flowable(school.get("logo_url"), 18 * mm, 18 * mm)
-    name_block = [Paragraph(school["name"], h_school)]
+    name_block = [Paragraph(_t(school["name"]), h_school)]
     addr = " · ".join(x for x in [school.get("address"), school.get("state")] if x)
     if addr:
-        name_block.append(Paragraph(addr, h_sub_left))
+        name_block.append(Paragraph(_t(addr), h_sub_left))
     if logo:
         head = Table([[logo, name_block]], colWidths=[20 * mm, 104 * mm])
         head.setStyle(TableStyle([
@@ -97,12 +104,12 @@ def build_receipt_pdf(data: dict) -> bytes:
 
     method = str(data["method"]).split(".")[-1].upper()
     meta = [
-        [Paragraph(f"<b>Receipt No:</b> {data['receipt_number']}", small),
+        [Paragraph(f"<b>Receipt No:</b> {_t(data['receipt_number'])}", small),
          Paragraph(f"<b>Date:</b> {data['paid_at'] or ''}", small)],
-        [Paragraph(f"<b>Student:</b> {data['student_name']}", small),
-         Paragraph(f"<b>Admission No:</b> {data['admission_number']}", small)],
-        [Paragraph(f"<b>Invoice:</b> {data['invoice_number']}", small),
-         Paragraph(f"<b>Method:</b> {method} · Ref: {data['reference']}", small)],
+        [Paragraph(f"<b>Student:</b> {_t(data['student_name'])}", small),
+         Paragraph(f"<b>Admission No:</b> {_t(data['admission_number'])}", small)],
+        [Paragraph(f"<b>Invoice:</b> {_t(data['invoice_number'])}", small),
+         Paragraph(f"<b>Method:</b> {method} · Ref: {_t(data['reference'])}", small)],
     ]
     mt = Table(meta, colWidths=[62 * mm, 62 * mm])
     mt.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
@@ -137,7 +144,7 @@ def build_receipt_pdf(data: dict) -> bytes:
     items = data.get("items") or []
     if items:
         rows = [["FEES BILLED", ""]]
-        rows += [[i["name"], f"{i['amount']:,.2f}"] for i in items]
+        rows += [[str(i["name"]).replace("\u20a6", "NGN "), f"{i['amount']:,.2f}"] for i in items]
         it = Table(rows, colWidths=[70 * mm, 40 * mm])
         it.setStyle(TableStyle([
             ("FONTSIZE", (0, 0), (-1, -1), 8.5),
@@ -178,14 +185,14 @@ def build_receipt_pdf(data: dict) -> bytes:
     received_by = data.get("received_by") or ""
     sig_img = _image_flowable(school.get("signature_url"), 34 * mm, 12 * mm)
     stamp_img = _image_flowable(school.get("stamp_url"), 22 * mm, 22 * mm)
-    principal = school.get("principal_name") or "Principal"
+    principal = _t(school.get("principal_name") or "Principal")
 
     line = "____________________"
 
     bursar_cell = [
         Spacer(1, 12),
         Paragraph(line, sig_style),
-        Paragraph(f"Received by{(': ' + received_by) if received_by else ''}", sig_style),
+        Paragraph(f"Received by{(': ' + _t(received_by)) if received_by else ''}", sig_style),
         Paragraph("Bursar / Cashier", sig_style),
     ]
     principal_cell = ([sig_img, Paragraph(principal, sig_style),

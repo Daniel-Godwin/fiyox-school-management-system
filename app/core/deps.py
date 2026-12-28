@@ -28,7 +28,9 @@ async def get_current_user(
     try:
         payload = decode_access_token(token)
         user_id = payload.get("sub")
-        if not user_id:
+        # a token minted for one purpose (the 2FA challenge handed out after the
+        # password, before the emailed code) is never a sign-in
+        if not user_id or payload.get("purpose"):
             raise cred_err
     except Exception:
         raise cred_err

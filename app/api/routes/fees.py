@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from app.core.config import settings
 from app.core.deps import DbDep, require_roles, tenant_scope
+from app.models.academics import SchoolClass, Term
 from app.models.school import School, User, Role
 from app.models.notifications import MessagePurpose
 from app.models.student import Student
@@ -19,8 +20,10 @@ from app.schemas import (
     CategoryIn, CategoryOut, StructureIn, StructureOut,
     GenerateInvoicesIn, InvoiceOut, PaymentIn,
 )
+from app.services.audit import record_audit
 from app.services.fees import (
     generate_invoices, record_payment, invoice_view, paid_total,
+    replace_invoice_lines,
 )
 from app.services.receipt_pdf import build_receipt_pdf
 
@@ -35,11 +38,17 @@ FinanceView = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN, Role.PRINCIP
 @router.post("/categories", response_model=CategoryOut,
              status_code=status.HTTP_201_CREATED)
 async def create_category(
-    payload: CategoryIn, db: DbDep, user: Annotated[User, FinanceRoles],
+    payload: CategoryIn, request: Request, db: DbDep,
+    user: Annotated[User, FinanceRoles],
 ):
     school_id = tenant_scope(user)
     cat = FeeCategory(school_id=school_id, name=payload.name, created_by=user.id)
     db.add(cat)
+    await db.flush()
+    await record_audit(db, school_id=school_id, user_id=user.id, action="create",
+                       table_name="fee_categories", record_id=cat.id,
+                       changes={"name": {"old": None, "new": cat.name}},
+                       ip_address=request.client.host if request.client else None)
     await db.commit()
     await db.refresh(cat)
     return cat
@@ -57,19 +66,41 @@ async def list_categories(db: DbDep, user: Annotated[User, FinanceView]):
 @router.post("/structures", response_model=StructureOut,
              status_code=status.HTTP_201_CREATED)
 async def create_structure(
-    payload: StructureIn, db: DbDep, user: Annotated[User, FinanceRoles],
+    payload: StructureIn, request: Request, db: DbDep,
+    user: Annotated[User, FinanceRoles],
 ):
     school_id = tenant_scope(user)
+    # every id must be this school's own: a foreign key only proves the row
+    # exists somewhere, not that it belongs here
+    for model, row_id, label in ((SchoolClass, payload.class_id, "Class"),
+                                 (Term, payload.term_id, "Term"),
+                                 (FeeCategory, payload.category_id, "Category")):
+        row = await db.get(model, row_id)
+        if not row or row.school_id != school_id or row.deleted_at:
+            raise HTTPException(status_code=404, detail=f"{label} not found")
+
     exists = (await db.execute(select(FeeStructure).where(
         FeeStructure.school_id == school_id,
         FeeStructure.class_id == payload.class_id,
         FeeStructure.term_id == payload.term_id,
         FeeStructure.category_id == payload.category_id))).scalars().first()
-    if exists:
+    if exists and exists.deleted_at is None:
         raise HTTPException(status_code=409,
                             detail="Structure already exists for this class/term/category")
-    fs = FeeStructure(school_id=school_id, created_by=user.id, **payload.model_dump())
-    db.add(fs)
+    if exists:
+        # a removed fee added back: the same row returns at the new amount
+        fs = exists
+        fs.deleted_at = None
+        fs.amount = payload.amount
+        fs.updated_by = user.id
+    else:
+        fs = FeeStructure(school_id=school_id, created_by=user.id, **payload.model_dump())
+        db.add(fs)
+    await db.flush()
+    await record_audit(db, school_id=school_id, user_id=user.id, action="create",
+                       table_name="fee_structures", record_id=fs.id,
+                       changes={"amount": {"old": None, "new": fs.amount}},
+                       ip_address=request.client.host if request.client else None)
     await db.commit()
     await db.refresh(fs)
     return fs
@@ -198,7 +229,9 @@ async def payment_receipt(
         "items": await _invoice_items(db, school_id, inv.id) if inv else [],
         "received_by": f"{receiver.first_name} {receiver.last_name}" if receiver else None,
     })
-    fname = f"receipt_{pay.reference}.pdf"
+    safe_ref = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_"
+                       for ch in str(pay.reference))
+    fname = f"receipt_{safe_ref}.pdf"
     disposition = "attachment" if download else "inline"
     return StreamingResponse(
         BytesIO(pdf), media_type="application/pdf",
@@ -491,12 +524,16 @@ async def reissue_invoices(
     school_id = tenant_scope(user)
     ip = request.client.host if request.client else None
 
-    new_total = (await db.execute(
-        select(func.coalesce(func.sum(FeeStructure.amount), 0.0)).where(
-            FeeStructure.school_id == school_id,
-            FeeStructure.class_id == payload.class_id,
-            FeeStructure.term_id == payload.term_id,
-            FeeStructure.deleted_at.is_(None)))).scalar() or 0.0
+    structures = (await db.execute(select(FeeStructure).where(
+        FeeStructure.school_id == school_id,
+        FeeStructure.class_id == payload.class_id,
+        FeeStructure.term_id == payload.term_id,
+        FeeStructure.deleted_at.is_(None)))).scalars().all()
+    new_total = round(float(sum(s.amount for s in structures)), 2)
+    cat_names = {c.id: c.name for c in (await db.execute(select(FeeCategory).where(
+        FeeCategory.school_id == school_id))).scalars().all()}
+    lines = [(s.category_id, cat_names.get(s.category_id, "Fee"), float(s.amount))
+             for s in structures]
 
     arms = (await db.execute(select(ClassArm).where(
         ClassArm.school_id == school_id,
@@ -542,6 +579,8 @@ async def reissue_invoices(
         inv.amount = round(target, 2)
         inv.updated_by = user.id
         inv.status = status_for(inv.amount, inv.discount, paid)
+        # the lines follow the bill, so a parent's breakdown always adds up
+        await replace_invoice_lines(db, inv, lines, user.id)
         await record_audit(db, school_id=school_id, user_id=user.id,
                            action="update", table_name="invoices",
                            record_id=inv.id,

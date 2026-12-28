@@ -214,6 +214,8 @@ async def set_salary(payload: SalaryIn, db: DbDep, user: Annotated[User, Finance
     staff = await db.get(User, payload.staff_user_id)
     if staff is None or staff.school_id != school_id:
         raise HTTPException(404, "Staff member not found")
+    if payload.deduction > payload.gross:
+        raise HTTPException(422, "The deduction cannot be more than the gross salary")
     s = (await db.execute(select(SalaryStructure).where(
         SalaryStructure.school_id == school_id,
         SalaryStructure.staff_user_id == payload.staff_user_id,
@@ -313,6 +315,8 @@ async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn, db
         p.gross = payload.gross
     if payload.deduction is not None:
         p.deduction = payload.deduction
+    if p.deduction > p.gross:
+        raise HTTPException(422, "The deduction cannot be more than the gross pay")
     p.net = round(p.gross - p.deduction, 2)
     await _recount_run(db, run)
     await db.commit()
@@ -332,6 +336,9 @@ async def pay_slip(run_id: str, slip_id: str, db: DbDep,
     p = await db.get(Payslip, slip_id)
     if p is None or p.run_id != run_id or p.school_id != school_id or p.deleted_at:
         raise HTTPException(404, "Payslip not found")
+    if p.paid:
+        # a second click must not move the payment to another day
+        return {"id": p.id, "paid": True}
     p.paid = True
     p.paid_on = date.today()
     p.updated_by = user.id

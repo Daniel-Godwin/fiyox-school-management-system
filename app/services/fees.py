@@ -104,6 +104,33 @@ async def invoice_view(db: AsyncSession, inv: Invoice) -> dict:
     }
 
 
+async def replace_invoice_lines(db: AsyncSession, inv: Invoice,
+                                lines: list[tuple[str | None, str, float]],
+                                user_id: str) -> None:
+    """Swap an invoice's stored lines for new ones that sum to inv.amount.
+
+    The old lines are retired, not erased. When the bill was held at what the
+    parent had already paid, the difference is shown as its own line."""
+    from datetime import datetime, timezone
+    from app.models.fees import InvoiceItem
+
+    now = datetime.now(timezone.utc)
+    for old in (await db.execute(select(InvoiceItem).where(
+            InvoiceItem.invoice_id == inv.id,
+            InvoiceItem.deleted_at.is_(None)))).scalars().all():
+        old.deleted_at = now
+        old.updated_by = user_id
+
+    rows = [ln for ln in lines if ln[2] != 0]
+    diff = round(inv.amount - sum(ln[2] for ln in rows), 2)
+    if diff:
+        rows.append((None, "Other / adjustment", diff))
+    for category_id, name, amount in rows:
+        db.add(InvoiceItem(school_id=inv.school_id, invoice_id=inv.id,
+                           category_id=category_id, category_name=name,
+                           amount=amount, created_by=user_id))
+
+
 async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
                             arm_id: str, term_id: str,
                             due_date: date | None = None,
@@ -117,7 +144,8 @@ async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
     structures = (await db.execute(select(FeeStructure).where(
         FeeStructure.school_id == school_id,
         FeeStructure.class_id == arm.class_id,
-        FeeStructure.term_id == term_id))).scalars().all()
+        FeeStructure.term_id == term_id,
+        FeeStructure.deleted_at.is_(None)))).scalars().all()
     total = float(sum(s.amount for s in structures))
     if total <= 0:
         return {"error": "no fee structure defined for this class and term"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCanEditMoney } from "@/lib/useCanEditMoney";
+import { useCanEditMoney, useIsSchoolAdmin } from "@/lib/useCanEditMoney";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, openPdf, downloadFile, ApiError } from "@/lib/api";
 import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
@@ -59,6 +59,7 @@ export default function FeesPage() {
   const [debtors, setDebtors] = useState<DebtorsResult | null>(null);
   const [debtorArm, setDebtorArm] = useState("");
   const canEdit = useCanEditMoney();
+  const isAdmin = useIsSchoolAdmin();
   const [debtorTermScope, setDebtorTermScope] = useState<"all" | "current">("all");
 
   const [arms, setArms] = useState<Arm[]>([]);
@@ -515,7 +516,7 @@ export default function FeesPage() {
                 <span key={c.id}
                       className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
                   {c.name}
-                  {canEdit && <button
+                  {isAdmin && <button
                     onClick={() => {
                       if (confirm(`Retire "${c.name}"? Fees under it are removed from future invoices. Existing invoices are not changed.`))
                         retireCategory(c.id, c.name);
@@ -557,7 +558,7 @@ export default function FeesPage() {
                       <td className="pr-6 py-1">{className(s.class_id)}</td>
                       <td className="pr-6 py-1">{catName(s.category_id)}</td>
                       <td className="py-1 text-right tabular">
-                        {!canEdit ? ngn(s.amount) : <input
+                        {!isAdmin ? ngn(s.amount) : <input
                           type="text"
                           inputMode="decimal"
                           defaultValue={s.amount}
@@ -571,7 +572,7 @@ export default function FeesPage() {
                         />}
                       </td>
                       <td className="py-1 pl-3 text-right">
-                        {canEdit && <button
+                        {isAdmin && <button
                           onClick={() => {
                             if (confirm(`Remove ${catName(s.category_id)} from ${className(s.class_id)}? Existing invoices are not changed.`))
                               removeFee(s.id);
@@ -589,7 +590,7 @@ export default function FeesPage() {
               </div>
             )}
 
-            {canEdit && structures.length > 0 && (
+            {isAdmin && structures.length > 0 && (
               <div className="rounded-md border border-brass bg-brass/10 p-3 space-y-2">
                 <p className="text-xs">
                   <b>Changed a fee?</b> Existing invoices keep the amount they were
@@ -671,11 +672,11 @@ export default function FeesPage() {
                 className="btn-primary">
           {busy === "generate" ? "Generating…" : "Generate invoices"}
         </button>
-        <button onClick={backfillBreakdown} disabled={!termId || busy !== null}
+        {isAdmin && <button onClick={backfillBreakdown} disabled={!termId || busy !== null}
                 title="Invoices issued before Fiyox stored the breakdown show only a total on their receipts. This records what that total was made up of, without changing any amount."
                 className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-40">
           {busy === "backfill" ? "Checking…" : "Add breakdown to old invoices"}
-        </button>
+        </button>}
         </>}
         {notice && (
           <span role="status"

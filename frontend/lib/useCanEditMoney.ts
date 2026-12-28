@@ -16,3 +16,15 @@ export function useCanEditMoney(): boolean | null {
   }, []);
   return can;
 }
+
+/** Changing, removing or re-issuing fees is the school admin's alone; the bursar
+ *  sets new fees, bills and collects. The server enforces this too. */
+export function useIsSchoolAdmin(): boolean | null {
+  const [is, setIs] = useState<boolean | null>(null);
+  useEffect(() => {
+    cachedGet<User>("/api/auth/me")
+      .then((u) => setIs(u.data.role === "school_admin"))
+      .catch(() => setIs(false));
+  }, []);
+  return is;
+}
