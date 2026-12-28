@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, openPdf, ApiError, me, User } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import PaymentHistory, { type WardMoney } from "@/components/PaymentHistory";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Ward = { student_id: string; name: string; admission_number: string; class_label: string };
@@ -27,6 +28,7 @@ export default function WardsPage() {
   const [fees, setFees] = useState<Record<string, FeeView>>({});
   const [attendance, setAttendance] = useState<Record<string, AttSummary>>({});
   const [results, setResults] = useState<Record<string, ResultState>>({});
+  const [money, setMoney] = useState<Record<string, WardMoney>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [self, setSelf] = useState<User | null>(null);
@@ -91,6 +93,8 @@ export default function WardsPage() {
   }, []);
 
   useEffect(() => {
+    api<WardMoney[]>("/api/my/payments")
+      .then((m) => setMoney(Object.fromEntries(m.map((x) => [x.student_id, x])))).catch(() => {});
     Promise.all([api<Term[]>("/api/academics/terms"), api<Ward[]>("/api/my/wards")])
       .then(([t, w]) => {
         setTerms(t);
@@ -327,6 +331,8 @@ export default function WardsPage() {
                   <p className="text-sm text-ink-soft">No invoice for this term.</p>
                 )}
               </div>
+
+              {money[w.student_id] && <PaymentHistory money={money[w.student_id]} />}
             </section>
           );
         })}

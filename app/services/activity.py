@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academics import ClassArm, SchoolClass, Subject
 from app.models.audit import AuditLog
-from app.models.fees import FeeCategory, FeeStructure, Invoice, Payment
+from app.models.fees import CashClosing, FeeCategory, FeeStructure, Invoice, Payment
 from app.models.finance import (
     Expense, ExpenseCategory, IncomeEntry, PayrollRun, Payslip, SalaryStructure,
 )
@@ -146,6 +146,8 @@ async def _subjects(db: AsyncSession, rows: list[AuditLog]) -> dict[tuple[str, s
             ("payroll_runs", await _by_id(db, PayrollRun, get("payroll_runs")), "label")):
         for i, x in rows_.items():
             put(table, i, getattr(x, attr))
+    for i, c in (await _by_id(db, CashClosing, get("cash_closings"))).items():
+        put("cash_closings", i, str(c.day))
     return out
 
 

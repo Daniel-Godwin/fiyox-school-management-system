@@ -9,6 +9,7 @@ import { Donut, ProgressRing } from "@/components/Charts";
 import { PageHeader } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
+import CashClosing from "@/components/CashClosing";
 import NavIcon from "@/components/NavIcons";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
@@ -559,10 +560,10 @@ export default function FeesPage() {
     } finally { setBusy(null); }
   }
 
-  async function loadRecon() {
+  async function loadRecon(day = reconDate) {
     setReconBusy(true);
     try {
-      setRecon(await api<Recon>(`/api/fees/reconciliation?date=${reconDate}`));
+      setRecon(await api<Recon>(`/api/fees/reconciliation?date=${day}`));
     } catch {
       setRecon(null);
     } finally { setReconBusy(false); }
@@ -991,7 +992,8 @@ export default function FeesPage() {
                             <b className={`tabular ${p.cancelled ? "line-through text-ink-soft" : ""}`}>{ngn(p.amount)}</b>
                             {label
                               ? <span className="ml-2 text-xs text-ink-soft">{label}</span>
-                              : <><span className="ml-2 text-xs text-ink-soft uppercase">{p.method}</span>
+                              : <><span className="ml-2 text-xs font-medium whitespace-nowrap">{p.receipt_number}</span>
+                                  <span className="ml-2 text-xs text-ink-soft uppercase">{p.method}</span>
                                   <span className="ml-2 text-xs text-ink-soft font-mono break-all">{p.reference}</span></>}
                             {p.cancelled && <span className="ml-2 rounded-full bg-sanction/10 px-2 py-0.5 text-xs font-medium text-sanction">Cancelled</span>}
                           </p>
@@ -1145,7 +1147,7 @@ export default function FeesPage() {
                    onChange={(e) => setReconDate(e.target.value)}
                    className="rounded border border-line px-2 py-1.5 text-sm bg-white" />
           </label>
-          <button onClick={loadRecon} disabled={reconBusy}
+          <button onClick={() => loadRecon()} disabled={reconBusy}
                   className="btn-secondary">
             {reconBusy ? "Loading…" : "Show the day"}
           </button>
@@ -1250,6 +1252,9 @@ export default function FeesPage() {
             </div>
           </>
         )}
+        <CashClosing day={reconDate} canCount={canEdit === true} isAdmin={isAdmin === true}
+                     refresh={invoices}
+                     onPickDay={(d) => { setReconDate(d); void loadRecon(d); }} />
       </section>
     </div>
   );
