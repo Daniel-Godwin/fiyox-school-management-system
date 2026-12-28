@@ -20,6 +20,8 @@ Requests in the demo list are not part of a school's records and are not removed
 
 A new table is covered automatically if it has a `school_id` column. `tests/test_erase_school.py` fails if one is added without it.
 
+Payments and the audit log are append-only in the database: a delete, or a change to an amount, date, reference or bill, is refused even for someone with direct database access. Only step 4 lifts this, for that one transaction.
+
 ## What stays on a device after sign-out
 
 Signing out, or being signed out after 30 minutes idle, clears the pupil data saved for offline use. Two things can remain:

@@ -16,7 +16,7 @@ Design decisions:
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Table, delete, func, select
+from sqlalchemy import Table, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,6 +105,10 @@ async def erase_school_records(
     name, closed_at = school.name, school.deleted_at.isoformat()
     deleted: dict[str, int] = {}
     try:
+        # payments and the audit log refuse deletion in the database itself; this
+        # lifts the guard for this one transaction (see the money_guards migration)
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(text("SELECT set_config('fiyox.erasing', 'on', true)"))
         for table in school_owned_tables():
             result = await db.execute(
                 delete(table).where(table.c.school_id == school_id))

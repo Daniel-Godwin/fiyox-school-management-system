@@ -22,6 +22,7 @@ const PATHS: Record<string, React.ReactNode> = {
   timetable: <>{P("M8 2v4M16 2v4M3 10h18")}<rect x="3" y="4" width="18" height="18" rx="2" />{P("M8 14h2M14 14h2M8 18h2M14 18h2")}</>,
   fees: <>{P("M2 7h20v12H2z")}{P("M2 11h20")}<circle cx="12" cy="15" r="1.5" /></>,
   finance: <>{P("M3 3v18h18")}{P("M7 15l3-3 2 2 5-6")}{P("M17 8h3v3")}</>,
+  activity: <>{P("M3 12a9 9 0 1 0 3-6.7L3 8")}{P("M3 3v5h5")}{P("M12 7v5l3 2")}</>,
   delivery: <>{P("M22 2L11 13")}{P("M22 2l-7 20-4-9-9-4z")}</>,
   endterm: <>{P("M22 10L12 5 2 10l10 5 10-5z")}{P("M6 12v5c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-5")}{P("M22 10v6")}</>,
   users: <>{P("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2")}<circle cx="9" cy="7" r="4" /><circle cx="18" cy="8" r="2.5" />{P("M22 19a3.5 3.5 0 0 0-5-3.2")}</>,

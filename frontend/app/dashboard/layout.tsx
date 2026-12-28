@@ -53,6 +53,9 @@ const NAV: NavItem[] = [
   { href: "/dashboard/analytics", label: "Analytics", icon: "analytics", group: "Insight",
     roles: ["super_admin", "school_admin", "principal"] },
 
+  { href: "/dashboard/activity", label: "Activity log", icon: "activity", group: "Insight",
+    roles: ["school_admin", "principal"] },
+
   { href: "/dashboard/fees", label: "Fees", icon: "fees", group: "Money",
     roles: ["super_admin", "school_admin", "principal", "bursar"] },
   { href: "/dashboard/finance", label: "Finance", icon: "finance", group: "Money",

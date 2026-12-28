@@ -10,10 +10,10 @@
 import enum
 from datetime import date, datetime
 from sqlalchemy import (
-    Date, DateTime, Float, ForeignKey, Index, String, UniqueConstraint, text,
+    Date, DateTime, ForeignKey, Index, String, UniqueConstraint, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
-from app.models.base import Base, UUIDMixin, TimestampMixin, TenantMixin
+from app.models.base import Base, Money, UUIDMixin, TimestampMixin, TenantMixin
 
 
 class InvoiceStatus(str, enum.Enum):
@@ -49,7 +49,7 @@ class FeeStructure(Base, UUIDMixin, TimestampMixin, TenantMixin):
     class_id: Mapped[str] = mapped_column(ForeignKey("school_classes.id"))
     term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"))
     category_id: Mapped[str] = mapped_column(ForeignKey("fee_categories.id"))
-    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Money, default=0.0)
 
 
 class Invoice(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -63,8 +63,8 @@ class Invoice(Base, UUIDMixin, TimestampMixin, TenantMixin):
     student_id: Mapped[str] = mapped_column(ForeignKey("students.id"))
     term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"))
     invoice_number: Mapped[str] = mapped_column(String(40))
-    amount: Mapped[float] = mapped_column(Float, default=0.0)
-    discount: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Money, default=0.0)
+    discount: Mapped[float] = mapped_column(Money, default=0.0)
     status: Mapped[InvoiceStatus] = mapped_column(String(12), default=InvoiceStatus.UNPAID)
     due_date: Mapped[date | None] = mapped_column(Date)
 
@@ -82,7 +82,7 @@ class InvoiceItem(Base, UUIDMixin, TimestampMixin, TenantMixin):
     invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
     category_id: Mapped[str | None] = mapped_column(ForeignKey("fee_categories.id"))
     category_name: Mapped[str] = mapped_column(String(100))
-    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Money, default=0.0)
 
 
 class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -103,7 +103,7 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
     invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"))
     method: Mapped[PaymentMethod] = mapped_column(String(15))
     reference: Mapped[str] = mapped_column(String(80))
-    amount: Mapped[float] = mapped_column(Float)
+    amount: Mapped[float] = mapped_column(Money)
     paid_at: Mapped[date | None] = mapped_column(Date)
     received_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     note: Mapped[str | None] = mapped_column(String(300))
