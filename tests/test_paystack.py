@@ -229,6 +229,16 @@ async def test_paid_twice_is_kept_and_raised(shop):
     assert (await m.c.post(url, headers=m.admin, json={"note": "again"})).status_code == 409
 
 
+async def test_an_old_larger_checkout_is_raised(shop):
+    m = shop
+    ref = (await m.begin()).json()["reference"]             # all 35,000
+    await m.pay(m.inv, "TELLER-9", 5000)
+    m.bank.pays(ref)
+    await m.back(ref)
+    assert (await m.paid())["balance"] == -5000
+    assert "The extra NGN 5,000" in (await m.seen())["payments"][0]["problem"]
+
+
 async def test_wrong_amount_currency_or_account_is_raised(shop):
     m = shop
     a = (await m.begin(10000)).json()["reference"]
@@ -340,6 +350,9 @@ async def test_connecting_a_school(shop, monkeypatch):
     r = await m.c.post("/api/online/platform/look-up", headers=m.owner,
                             json={"code": "ACCT_unknown1"})
     assert r.status_code == 404
+    m.bank.subs[SUB]["is_verified"] = False
+    r = await m.c.post("/api/online/platform/look-up", headers=m.owner, json={"code": SUB})
+    assert r.json()["verified"] is False
 
     # a test connection is worth nothing once the live key is in place
     monkeypatch.setattr(settings, "PAYSTACK_SECRET_KEY", "sk_live_x")

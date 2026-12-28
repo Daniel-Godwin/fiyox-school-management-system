@@ -20,10 +20,10 @@ type LogRow = {
   error: string | null; created_at: string;
 };
 
-function statusPill(live: boolean) {
+function statusPill({ live, provider }: { live: boolean; provider?: string }) {
   return live
     ? <Badge tone="success" dot>Live</Badge>
-    : <Badge tone="warning" dot>Preview</Badge>;
+    : <Badge tone="warning" dot>{provider && provider !== "mock" ? "Not working" : "Preview"}</Badge>;
 }
 
 function rowBadge(s: LogRow["status"]) {
@@ -137,7 +137,7 @@ export default function DeliveryLogPage() {
           <div className="rounded-lg border border-line bg-card p-4">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium">Email</p>
-              {statusPill(status.email.live)}
+              {statusPill(status.email)}
             </div>
             <p className="text-xs text-ink-soft mt-1">{status.email.message}</p>
             {status.email.sender && (
@@ -147,7 +147,7 @@ export default function DeliveryLogPage() {
           <div className="rounded-lg border border-line bg-card p-4">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium">SMS</p>
-              {statusPill(status.sms.live)}
+              {statusPill(status.sms)}
             </div>
             <p className="text-xs text-ink-soft mt-1">{status.sms.message}</p>
           </div>

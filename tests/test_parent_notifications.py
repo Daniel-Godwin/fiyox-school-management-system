@@ -108,3 +108,30 @@ async def test_notifications_can_be_switched_off(ctx):
     assert pub["published"] == 3
     assert pub["parents_notified"] == 0
     assert await _logs(ids, MessagePurpose.RESULT_PUBLISHED) == []
+
+
+async def test_a_refused_sms_key_is_not_called_live(ctx, monkeypatch):
+    from app.models.notifications import Channel, MessageLog, MessagePurpose, MessageStatus
+    from app.services import notify
+    client, ids = ctx
+    h = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    monkeypatch.setattr(notify.settings, "TERMII_API_KEY", "wrong-key")
+
+    async def look(status=None, error=None):
+        if status:
+            async with ids["session_factory"]() as db:
+                db.add(MessageLog(school_id=ids["school_id"], channel=Channel.SMS,
+                                  recipient="234", body="x", purpose=MessagePurpose.CUSTOM,
+                                  status=status, provider="termii", error=error))
+                await db.commit()
+        sms = (await client.get("/api/notifications/status", headers=h)).json()["sms"]
+        can = (await client.get("/api/verify/availability", headers=h)).json()["phone"]
+        assert can is sms["live"]
+        return sms["live"], sms["message"]
+
+    assert (await look())[0]
+    live, text = await look(MessageStatus.FAILED, "HTTP 401: {'code': 'INVALID_API_KEY'}")
+    assert not live and "refused" in text
+    assert (await look(MessageStatus.SENT))[0]              # the new key works
+    live, text = await look(MessageStatus.FAILED, "HTTP 400: bad number")
+    assert live and "not sent" in text                      # one bad number, not the key

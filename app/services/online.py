@@ -171,6 +171,10 @@ async def confirm(db: AsyncSession, reference: str) -> OnlinePayment | None:
     if not res["duplicate"] and owed <= 0:
         _flag(o, f"The bill was already paid when this {naira(o.amount_paid)} arrived. "
                  "It is kept as credit. Refund it on Paystack if the parent asks.")
+    elif not res["duplicate"] and o.amount_paid > owed:
+        _flag(o, f"The bill owed only {naira(owed)} when this {naira(o.amount_paid)} arrived. "
+                 f"The extra {naira(o.amount_paid - owed)} is kept as credit. Refund it on "
+                 "Paystack if the parent asks.")
     await db.commit()
 
     if not res["duplicate"]:

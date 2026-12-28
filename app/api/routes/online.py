@@ -254,6 +254,8 @@ async def _look_up(code: str) -> dict:
             "business": str(a.get("business_name") or "")[:200],
             "bank": str(a.get("settlement_bank") or "")[:120],
             "last4": str(a.get("account_number") or "")[-4:],
+            # None when Paystack does not say
+            "verified": a.get("is_verified"),
             "kyshlox_percent": float(a.get("percentage_charge") or 0),
             "mode": paystack.gateway_mode()}
 
