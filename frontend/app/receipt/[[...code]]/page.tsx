@@ -7,7 +7,7 @@ import KyshloxCredit from "@/components/KyshloxCredit";
 
 type Receipt = {
   school: string; receipt_number: string; amount: number; paid_on: string;
-  method: string; student: string; cancelled_on: string | null;
+  method: string; student: string; cancelled_on: string | null; refunded: number;
 };
 type State = { kind: "ask" } | { kind: "checking" } | { kind: "found"; r: Receipt }
   | { kind: "missing" } | { kind: "offline" };
@@ -49,6 +49,8 @@ export default function CheckReceiptPage() {
             <p className="mt-1 text-sm text-ink-soft">
               {r.cancelled_on
                 ? `${r.school} cancelled it on ${nice(r.cancelled_on)}. It is not proof of payment.`
+                : r.refunded > 0
+                ? `${ngn(r.refunded)} of it was later refunded to the payer.`
                 : "Compare these details with the paper. If anything is different, the paper was altered."}
             </p>
             <dl className="mt-4 divide-y divide-line text-sm">

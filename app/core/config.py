@@ -24,6 +24,9 @@ class Settings(BaseSettings):
 
     # Nigerian integrations (filled in later phases)
     PAYSTACK_SECRET_KEY: str | None = None
+    # the whsec_ signing secret, once the Paystack account has one; until then
+    # messages are checked with the older signature made from the key above
+    PAYSTACK_WEBHOOK_SECRET: str | None = None
     TERMII_API_KEY: str | None = None
     # Termii gives every account its own base URL — it is shown on your Termii
     # dashboard. Newer accounts are typically https://v3.api.termii.com; older

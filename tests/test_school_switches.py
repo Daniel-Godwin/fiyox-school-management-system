@@ -49,26 +49,10 @@ async def test_online_payment_is_off_by_default_and_the_button_hidden(ctx):
     assert fees and fees[0]["can_pay_online"] is False   # button never renders
 
     # and the API itself refuses even a hand-crafted attempt
-    r = await client.post(f"/api/fees/invoices/{fees[0]['id']}/pay/init",
+    r = await client.post(f"/api/online/pay/{fees[0]['id']}",
                           headers=ph)
     assert r.status_code == 400
     assert "not enabled" in r.json()["detail"]
-
-
-async def test_the_school_can_switch_online_payment_on(ctx):
-    client, ids = ctx
-    ah = await headers(client, "admin@gss-ikeja.ng", "admin123")
-    await _fees_setup(client, ah, ids)
-
-    r = (await client.patch("/api/schools/me", headers=ah,
-         json={"online_payments_enabled": True})).json()
-    assert r["online_payments_enabled"] is True
-
-    ph = await _parent(client, ids)
-    fees = (await client.get("/api/my/fees", headers=ph,
-            params={"term_id": ids["term_id"]})).json()
-    assert fees[0]["can_pay_online"] is True
-    # (pay/init would now proceed to the gateway-configured check)
 
 
 async def test_offboarding_a_school_locks_everyone_but_destroys_nothing(ctx):

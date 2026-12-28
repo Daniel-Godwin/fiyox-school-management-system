@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, openPdf, ApiError, me, User } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import PayOnline, { PaymentReturn } from "@/components/PayOnline";
 import PaymentHistory, { type WardMoney } from "@/components/PaymentHistory";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
@@ -78,23 +79,13 @@ export default function WardsPage() {
       toast.err(e instanceof ApiError ? e.message : "That code was not accepted.");
     } finally { setBusy(null); }
   }
-  const [justPaid, setJustPaid] = useState(false);
-
-  // Paystack returns the parent here with ?paid=1 after checkout. The payment
-  // itself is recorded by the signed webhook, so we simply reassure and refresh —
-  // the balance updates as soon as Paystack's call lands (usually seconds).
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("paid") === "1") {
-      setJustPaid(true);
-      window.history.replaceState({}, "", "/dashboard/wards");
-    }
+  const loadMoney = useCallback(() => {
+    api<WardMoney[]>("/api/my/payments")
+      .then((m) => setMoney(Object.fromEntries(m.map((x) => [x.student_id, x])))).catch(() => {});
   }, []);
 
   useEffect(() => {
-    api<WardMoney[]>("/api/my/payments")
-      .then((m) => setMoney(Object.fromEntries(m.map((x) => [x.student_id, x])))).catch(() => {});
+    loadMoney();
     Promise.all([api<Term[]>("/api/academics/terms"), api<Ward[]>("/api/my/wards")])
       .then(([t, w]) => {
         setTerms(t);
@@ -103,7 +94,7 @@ export default function WardsPage() {
         if (current) setTermId(current.id);
       })
       .catch(() => setError("Could not load your wards. Is the backend running?"));
-  }, []);
+  }, [loadMoney]);
 
   const load = useCallback(async () => {
     if (!termId || wards.length === 0) return;
@@ -148,21 +139,6 @@ export default function WardsPage() {
     } finally { setBusy(null); }
   }
 
-  async function payOnline(fee: FeeView) {
-    setBusy(`pay-${fee.student_id}`);
-    setError(null);
-    try {
-      const res = await api<{ authorization_url: string }>(
-        `/api/fees/invoices/${fee.id}/pay/init`, { method: "POST" });
-      window.location.href = res.authorization_url;   // off to Paystack checkout
-    } catch (e) {
-      setError(e instanceof ApiError
-        ? e.message   // e.g. "Online payments are not enabled yet — please pay at the school bursary"
-        : "Could not start the payment.");
-      setBusy(null);
-    }
-  }
-
   return (
     <div className="space-y-5">
       <header>
@@ -182,16 +158,7 @@ export default function WardsPage() {
         </select>
       </label>
 
-      {justPaid && (
-        <div className="rounded-lg border border-ledger/40 bg-ledger/10 p-3 text-sm">
-          <b>Thank you — your payment is being confirmed.</b>
-          <span className="block text-xs text-ink-soft mt-0.5">
-            The balance below updates as soon as the school&apos;s system confirms it
-            with Paystack, usually within a few seconds. Refresh if it still shows
-            the old balance.
-          </span>
-        </div>
-      )}
+      <PaymentReturn onPaid={() => { load(); loadMoney(); }} />
 
       {smsAvailable && self && self.role === "parent" && self.phone && self.phone_verified === false && (
         <div className="rounded-lg border border-brass bg-brass/10 p-3 text-sm space-y-2">
@@ -319,13 +286,10 @@ export default function WardsPage() {
                         : "bg-sanction/10 text-sanction"}`}>
                       {fee.status.replace("_", " ")}
                     </span>
-                    {fee.balance > 0 && payAvailable && fee.can_pay_online && (
-                      <button onClick={() => payOnline(fee)} disabled={busy !== null}
-                              className="btn-primary btn-sm">
-                        {busy === `pay-${fee.student_id}` ? "Starting…" : "Pay online"}
-                      </button>
-                    )}
                   </div>
+                  {fee.balance > 0 && payAvailable && fee.can_pay_online && (
+                    <PayOnline invoiceId={fee.id} balance={fee.balance} />
+                  )}
                   </>
                 ) : (
                   <p className="text-sm text-ink-soft">No invoice for this term.</p>

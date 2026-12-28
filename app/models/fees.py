@@ -128,6 +128,8 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
     reversed_by: Mapped[str | None] = mapped_column(String(36))
     # set on the opposite entry: the id of the payment it cancels
     reversal_of: Mapped[str | None] = mapped_column(String(36))
+    # set on a refund entry: the id of the online payment it returns
+    refund_of: Mapped[str | None] = mapped_column(String(36))
 
 
 class CashClosing(Base, UUIDMixin, TimestampMixin, TenantMixin):

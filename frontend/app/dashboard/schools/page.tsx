@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
+import SchoolPayouts from "@/components/SchoolPayouts";
 import { openSchoolAsAdmin } from "@/lib/session";
 
 type SchoolRow = {
@@ -434,6 +435,8 @@ export default function SchoolsConsole() {
           </div>
         )}
       </section>
+
+      <SchoolPayouts schools={schools} />
 
       {/* schools that have left: delete their records, keep the proof */}
       {departed && (departed.closed.length > 0 || departed.erased.length > 0) && (

@@ -14,6 +14,7 @@ from app.models.student import Student, Guardian
 from app.models.academics import AcademicSession, ClassArm, SchoolClass, Term
 from app.models.fees import Invoice, Payment
 from app.services.fees import invoice_view
+from app.services.online import available
 from app.services.payments import entered_day, payment_kind
 from app.services.receipts import receipt_number
 
@@ -51,7 +52,7 @@ async def my_wards(db: DbDep, user: Annotated[User, PortalRoles]):
 
     from app.models.school import School as _School
     _sch = await db.get(_School, school_id)
-    can_pay_online = bool(_sch and _sch.online_payments_enabled)
+    can_pay_online = available(_sch)
 
     out = []
     for st in students:
@@ -76,7 +77,7 @@ async def my_fees(db: DbDep, user: Annotated[User, PortalRoles],
     # the Pay online button only exists when the school has switched it on
     from app.models.school import School as _School
     _sch = await db.get(_School, school_id)
-    can_pay_online = bool(_sch and _sch.online_payments_enabled)
+    can_pay_online = available(_sch)
 
     out = []
     for st in students:

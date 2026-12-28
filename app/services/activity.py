@@ -22,7 +22,7 @@ from app.models.student import Student
 AREAS: dict[str, tuple[str, ...]] = {
     "money": ("payments", "invoices", "invoice_items", "fee_categories",
               "fee_structures", "expenses", "expense_categories", "income_entries",
-              "cash_closings"),
+              "cash_closings", "online_payments"),
     "payroll": ("salary_structures", "payroll_runs", "payslips"),
     "results": ("score_entries", "term_results", "cbt_exams", "cbt_questions"),
     "people": ("students", "users", "guardians", "teaching_assignments", "applicants"),
@@ -37,6 +37,7 @@ _THING = {
     "fee_categories": "fee category", "fee_structures": "class fee",
     "expenses": "expense", "expense_categories": "expense category",
     "income_entries": "other income", "cash_closings": "daily cash count",
+    "online_payments": "online payment",
     "salary_structures": "salary", "payroll_runs": "payroll", "payslips": "payslip",
     "score_entries": "score", "term_results": "result", "cbt_exams": "CBT test",
     "cbt_questions": "CBT question", "students": "student", "users": "account",
@@ -52,7 +53,9 @@ _DID = {
     "cancel_decline": "declined to cancel", "credit": "moved credit to",
     "export": "downloaded", "impersonate": "opened the school as",
     "offboard": "closed", "reopen": "reopened", "pay": "marked as paid",
-    "sign": "signed",
+    "sign": "signed", "refund": "refunded", "handle": "dealt with",
+    "connect": "changed where online money goes in",
+    "disconnect": "stopped online money in",
 }
 _SPECIAL = {("create", "payments"): "recorded", ("create", "invoices"): "issued",
             ("create", "expenses"): "recorded", ("create", "income_entries"): "recorded",

@@ -38,8 +38,10 @@ from app.models.finance import (
     SalaryStructure, PayrollRun, Payslip, RUN_DRAFT, RUN_PAID,
 )
 
+from app.models.online import OnlinePayment, GatewayCheck
+
 __all__ = [
-    "Base", "School", "User", "Role", "DEFAULT_GRADING",
+    "Base", "OnlinePayment", "GatewayCheck", "School", "User", "Role", "DEFAULT_GRADING",
     "AcademicSession", "Term", "SchoolClass", "ClassArm", "Subject",
     "ClassCategory", "TermName",
     "Student", "Enrollment", "Guardian", "TeachingAssignment", "AssignmentKind", "Gender",

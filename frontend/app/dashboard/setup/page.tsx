@@ -22,6 +22,8 @@ type SchoolSettings = {
   withhold_results_on_debt: boolean;
   result_approval_required: boolean;
   online_payments_enabled: boolean;
+  settlement: string | null;
+  settlement_mode: string | null;
   parent_notifications_enabled: boolean;
   rank_nursery_primary: boolean;
   attendance_mode: "full_day" | "split";
@@ -696,9 +698,11 @@ export default function SetupPage() {
             {[
               {
                 label: "Online payments (Paystack)",
-                live: Boolean(integrations.online_payments.live && school?.online_payments_enabled),
+                live: Boolean(school?.settlement && school?.online_payments_enabled),
                 message: !integrations.online_payments.live
                   ? integrations.online_payments.message
+                  : !school?.settlement
+                    ? "No settlement account is connected for this school yet."
                   : school?.online_payments_enabled
                     ? "Parents can pay online with Paystack."
                     : "The payment gateway is configured, but online payment is switched OFF for this school — parents are asked to pay at the bursary.",
@@ -723,14 +727,20 @@ export default function SetupPage() {
           <div className="mt-3 flex items-start gap-3 rounded-md border border-line bg-paper p-3">
             <input type="checkbox" id="onlinepay"
                    checked={school?.online_payments_enabled ?? false}
-                   disabled={busy !== null}
+                   disabled={busy !== null || (!school?.settlement && !school?.online_payments_enabled)}
                    onChange={(e) => toggleOnlinePayments(e.target.checked)}
                    className="mt-0.5 h-4 w-4" />
             <label htmlFor="onlinepay" className="text-xs">
               <span className="font-medium block text-sm">Allow parents to pay online</span>
               <span className="text-ink-soft">
-                Off by default. Leave it off until the school is ready for online
-                collections — parents then see no Pay online button at all.
+                {school?.settlement ? <>
+                  Money parents pay online goes to <b className="text-ink">{school.settlement}</b>.
+                  Check that this is the school&apos;s own account before you switch it on.
+                  {school.settlement_mode === "test" && " This is a test connection: no real money moves."}
+                </> : <>
+                  To use this, Fiyox support must first connect the school&apos;s own bank
+                  account. Until then parents see no pay button.
+                </>}
               </span>
             </label>
           </div>

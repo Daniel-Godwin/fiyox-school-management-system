@@ -20,7 +20,7 @@ from app.services.audit import record_audit
 # a payment dated further back than this needs a reason
 BACKDATE_DAYS = 7
 # references Fiyox writes itself; a person may not type one
-RESERVED_PREFIXES = ("PSK-", "REV-", "CR-")
+RESERVED_PREFIXES = ("PSK-", "REV-", "CR-", "REF-")
 _CENT = 0.009
 
 
@@ -62,6 +62,8 @@ def naira(amount: float) -> str:
 def payment_kind(p: Payment) -> str:
     if p.reversal_of:
         return "cancellation"
+    if p.refund_of:
+        return "refund"
     if str(getattr(p.method, "value", p.method)) == PaymentMethod.CREDIT.value:
         return "credit"
     return "payment"
@@ -76,7 +78,7 @@ async def _refresh_status(db: AsyncSession, inv: Invoice, user_id: str | None) -
     return paid
 
 
-async def _add_opposite(db: AsyncSession, p: Payment, *, actor: str,
+async def _add_opposite(db: AsyncSession, p: Payment, *, actor: str | None,
                         note: str) -> Payment:
     now = datetime.now(timezone.utc)
     p.reversed_at, p.reversed_by, p.updated_by = now, actor, actor
@@ -88,7 +90,7 @@ async def _add_opposite(db: AsyncSession, p: Payment, *, actor: str,
     return opposite
 
 
-async def _take_back_credit(db: AsyncSession, inv: Invoice, actor: str) -> None:
+async def _take_back_credit(db: AsyncSession, inv: Invoice, actor: str | None) -> None:
     """If credit from this bill was already moved on, bring back enough that the
     bill is not left having received less than nothing."""
     from app.services.fees import paid_total
@@ -104,7 +106,7 @@ async def _take_back_credit(db: AsyncSession, inv: Invoice, actor: str) -> None:
         into = (await db.execute(select(Payment).where(
             Payment.school_id == inv.school_id, Payment.reference == out.reference,
             Payment.id != out.id, Payment.reversed_at.is_(None)))).scalars().first()
-        note = "Credit returned: the payment it came from was cancelled"
+        note = "Credit returned: the payment it came from was cancelled or refunded"
         await _add_opposite(db, out, actor=actor, note=note)
         if into is not None:
             await _add_opposite(db, into, actor=actor, note=note)
@@ -190,3 +192,39 @@ async def move_credit(db: AsyncSession, school_id: str, student_id: str, *,
                          "to_invoice": {"old": None, "new": target.invoice_number}},
                 ip_address=ip)
     return moved
+
+
+async def refunded_total(db: AsyncSession, payment_id: str) -> float:
+    total = (await db.execute(select(func.sum(Payment.amount)).where(
+        Payment.refund_of == payment_id))).scalar()
+    return round(-float(total or 0), 2)
+
+
+async def refund_payment(db: AsyncSession, p: Payment, *, amount: float,
+                         key: str) -> tuple[Invoice, Payment] | None:
+    """Money Paystack has already sent back, in whole or in part. Returns None
+    when this refund is on record. The caller commits."""
+    inv = (await db.execute(select(Invoice).where(
+        Invoice.id == p.invoice_id).with_for_update())).scalar_one()
+    reference = f"REF-{key}"[:80]
+    if (await db.execute(select(Payment.id).where(
+            Payment.invoice_id == inv.id, Payment.reference == reference))).first():
+        return None
+    left = round(p.amount - await refunded_total(db, p.id), 2)
+    amount = min(round(amount, 2), left)
+    if amount <= 0:
+        return None
+    old_status = inv.status
+    entry = Payment(school_id=p.school_id, invoice_id=inv.id, method=p.method,
+                    reference=reference, amount=-amount, paid_at=school_today(),
+                    refund_of=p.id, note="Refunded to the payer by Paystack")
+    db.add(entry)
+    await _take_back_credit(db, inv, None)
+    await _refresh_status(db, inv, None)
+    await record_audit(
+        db, school_id=p.school_id, user_id=None, action="refund",
+        table_name="payments", record_id=p.id,
+        changes={"amount": {"old": None, "new": amount},
+                 "reference": {"old": None, "new": p.reference},
+                 "invoice_status": {"old": old_status, "new": inv.status}})
+    return inv, entry

@@ -21,6 +21,8 @@ services:
         sync: false                  # your Vercel URL, e.g. https://fiyox.vercel.app
       - key: PAYSTACK_SECRET_KEY
         sync: false                  # optional until you enable online payments
+      - key: PAYSTACK_WEBHOOK_SECRET
+        sync: false                  # optional until you enable online payments
       - key: TERMII_API_KEY
         sync: false                  # optional until you enable SMS
       # Email: Render blocks outbound SMTP ports, so verification / sign-in /
