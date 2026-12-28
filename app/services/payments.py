@@ -125,6 +125,12 @@ async def cancel_payment(db: AsyncSession, p: Payment, *, actor: str, reason: st
     if p.reversed_at is not None:
         raise MoneyRefused(409, "This payment was already cancelled.", "cancelled")
 
+    # the cancellation belongs to today's cash, so today must still be open
+    from app.services.cash import lock_school, refuse_if_closed
+    await lock_school(db, p.school_id)
+    await refuse_if_closed(db, p.school_id, p.method, school_today(),
+                           "Cancel this payment tomorrow, or reopen today first.")
+
     old_status = inv.status
     await _add_opposite(db, p, actor=actor, note=reason)
     await _take_back_credit(db, inv, actor)

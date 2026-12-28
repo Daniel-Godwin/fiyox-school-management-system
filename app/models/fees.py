@@ -10,7 +10,7 @@
 import enum
 from datetime import date, datetime
 from sqlalchemy import (
-    Date, DateTime, ForeignKey, Index, String, UniqueConstraint, text,
+    JSON, Date, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, Money, UUIDMixin, TimestampMixin, TenantMixin
@@ -98,6 +98,12 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
         Index("uq_payment_reversal_of", "reversal_of", unique=True,
               postgresql_where=text("reversal_of IS NOT NULL"),
               sqlite_where=text("reversal_of IS NOT NULL")),
+        Index("uq_payment_receipt_no", "school_id", "receipt_no", unique=True,
+              postgresql_where=text("receipt_no IS NOT NULL"),
+              sqlite_where=text("receipt_no IS NOT NULL")),
+        Index("uq_payment_receipt_code", "receipt_code", unique=True,
+              postgresql_where=text("receipt_code IS NOT NULL"),
+              sqlite_where=text("receipt_code IS NOT NULL")),
     )
 
     invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"))
@@ -108,6 +114,12 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
     received_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     note: Mapped[str | None] = mapped_column(String(300))
 
+    # the receipt: its number in the school, the code its QR carries, and the
+    # bill as it stood then (services/receipts.py). Balancing entries have none.
+    receipt_no: Mapped[int | None] = mapped_column(Integer)
+    receipt_code: Mapped[str | None] = mapped_column(String(16))
+    receipt_snapshot: Mapped[dict | None] = mapped_column(JSON)
+
     # cancelling: the bursar asks, the admin approves
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_requested_by: Mapped[str | None] = mapped_column(String(36))
@@ -116,3 +128,25 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
     reversed_by: Mapped[str | None] = mapped_column(String(36))
     # set on the opposite entry: the id of the payment it cancels
     reversal_of: Mapped[str | None] = mapped_column(String(36))
+
+
+class CashClosing(Base, UUIDMixin, TimestampMixin, TenantMixin):
+    """The cash counted at the end of a day. created_by counted it; someone else
+    signs. A reopened count stays on record beside the new one."""
+    __tablename__ = "cash_closings"
+    __table_args__ = (
+        Index("uq_cash_closing_day", "school_id", "day", unique=True,
+              postgresql_where=text("reopened_at IS NULL"),
+              sqlite_where=text("reopened_at IS NULL")),
+    )
+
+    day: Mapped[date] = mapped_column(Date)
+    expected: Mapped[float] = mapped_column(Money)
+    counted: Mapped[float] = mapped_column(Money)
+    entries: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(300))
+    signed_by: Mapped[str | None] = mapped_column(String(36))
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reopened_by: Mapped[str | None] = mapped_column(String(36))
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reopen_reason: Mapped[str | None] = mapped_column(String(300))

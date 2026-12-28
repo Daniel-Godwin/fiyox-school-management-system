@@ -10,6 +10,8 @@ official school document, not a bare printout. A5, pure reportlab.
 from io import BytesIO
 from xml.sax.saxutils import escape
 
+from reportlab.graphics.barcode import qr
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -143,7 +145,7 @@ def build_receipt_pdf(data: dict) -> bytes:
     story.append(Spacer(1, 8))
 
     inv = data["invoice"]
-    status = str(inv["status"]).split(".")[-1].upper()
+    status = str(inv["status"]).split(".")[-1].replace("_", " ").upper()
 
     # ---- what the fees are actually for ----
     # A parent handed a receipt should see the bill itemised, not a bare total.
@@ -169,8 +171,9 @@ def build_receipt_pdf(data: dict) -> bytes:
     totals = [
         ["Invoice amount", f"{inv['amount']:,.2f}"],
         ["Discount", f"{inv['discount']:,.2f}"],
-        ["Total paid to date", f"{inv['paid']:,.2f}"],
-        ["Outstanding balance", f"{inv['balance']:,.2f}"],
+        ["Paid so far", f"{inv['paid']:,.2f}"],
+        (["Kept as credit", f"{-inv['balance']:,.2f}"] if inv["balance"] < 0
+         else ["Outstanding balance", f"{inv['balance']:,.2f}"]),
         ["Invoice status", status],
     ]
     tt = Table(totals, colWidths=[70 * mm, 40 * mm])
@@ -222,9 +225,24 @@ def build_receipt_pdf(data: dict) -> bytes:
     ]))
     story.append(foot)
     story.append(Spacer(1, 6))
-    story.append(Paragraph(
-        "Computer-generated receipt. Verified by the school stamp and signatures above.",
-        h_sub))
+    if data.get("as_of_today"):
+        story.append(Paragraph("The invoice figures are as they stand on the day of "
+                               "printing.", h_sub))
+    if data.get("check_url"):
+        size = 21 * mm
+        code = qr.QrCodeWidget(data["check_url"], barLevel="M", barBorder=0)
+        x0, y0, x1, y1 = code.getBounds()
+        art = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
+        art.add(code)
+        where = data["check_url"].split("//")[-1].rsplit("/", 1)[0]
+        check = Table([[art, Paragraph(
+            "<b>Is this receipt genuine?</b><br/>Scan the code, or open "
+            f"{_t(where)} and type<br/><b>{_t(data['check_code'])}</b>", small)]],
+            colWidths=[size + 5 * mm, 80 * mm])
+        check.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                   ("LEFTPADDING", (0, 0), (0, 0), 0)]))
+        check.hAlign = "LEFT"
+        story.append(check)
 
     doc.build(story)
     return buf.getvalue()

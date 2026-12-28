@@ -23,6 +23,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.receipts import receipt_number
 from app.models.academics import ClassArm, SchoolClass, Subject, Term
 from app.models.attendance import Attendance
 from app.models.fees import Invoice, Payment
@@ -165,9 +166,9 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
         Payment.deleted_at.is_(None)))).scalars().all()
     inv_by_id = {i.id: i for i in invoices}
     _sheet(wb, "Payments",
-           ["Reference", "Invoice No", "Student", "Amount", "Method",
+           ["Receipt No", "Reference", "Invoice No", "Student", "Amount", "Method",
             "Paid on", "Received by", "Note"],
-           [[p.reference,
+           [[receipt_number(p) if p.receipt_no else "", p.reference,
              inv_by_id[p.invoice_id].invoice_number if p.invoice_id in inv_by_id else "",
              student_name(inv_by_id[p.invoice_id].student_id)
              if p.invoice_id in inv_by_id else "",

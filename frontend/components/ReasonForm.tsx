@@ -3,8 +3,8 @@
 import { useState } from "react";
 
 /** Ask why before undoing something about money. The reason is kept with it. */
-export default function ReasonForm({ title, action, initial = "", busy, onSubmit, onClose }: {
-  title: string; action: string; initial?: string; busy: boolean;
+export default function ReasonForm({ title, action, initial = "", hint = "e.g. typed 3,500 instead of 35,000", busy, onSubmit, onClose }: {
+  title: string; action: string; initial?: string; hint?: string; busy: boolean;
   onSubmit: (reason: string) => void; onClose: () => void;
 }) {
   const [reason, setReason] = useState(initial);
@@ -15,7 +15,7 @@ export default function ReasonForm({ title, action, initial = "", busy, onSubmit
       <label className="block">
         <span className="block text-sm font-medium text-ink mb-1">{title}</span>
         <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300}
-               placeholder="Why? e.g. typed 3,500 instead of 35,000"
+               placeholder={`Why? ${hint}`}
                className="w-full rounded border border-line bg-white px-3 py-2 text-sm" />
       </label>
       <div className="flex flex-wrap gap-2">

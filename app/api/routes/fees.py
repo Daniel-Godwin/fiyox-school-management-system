@@ -33,6 +33,7 @@ from app.services.payments import (
     MoneyRefused, cancel_payment, entered_day, naira, payment_kind, school_day_bounds,
 )
 from app.services.receipt_pdf import build_receipt_pdf
+from app.services.receipts import check_url, person, receipt_number, show_code
 
 router = APIRouter(prefix="/api/fees", tags=["fees"])
 
@@ -173,11 +174,7 @@ def _refused(e: MoneyRefused) -> HTTPException:
 def _name_of(u: User | None, missing: str) -> str:
     """Who handled the money, for people to read. The platform owner working
     inside a school is never shown as one of its staff."""
-    if u is None:
-        return missing
-    if u.role == Role.SUPER_ADMIN:
-        return "Fiyox support"
-    return f"{u.first_name} {u.last_name}"
+    return person(u) or missing
 
 
 @router.post("/payments")
@@ -776,6 +773,7 @@ async def reconciliation(
             "method": method,
             "recorded_by": rec_name,
             "payment_id": p.id,
+            "receipt_number": receipt_number(p) if p.receipt_no else None,
             "kind": payment_kind(p),
             "cancelled": p.reversed_at is not None,
             "note": p.note,
@@ -839,7 +837,7 @@ async def invoice_payments(
     out = [{
         "payment_id": p.id,
         "reference": p.reference,
-        "receipt_number": f"RCP-{p.reference}",
+        "receipt_number": receipt_number(p),
         "amount": p.amount,
         "method": str(getattr(p.method, "value", p.method)),
         "paid_at": str(p.paid_at) if p.paid_at else None,
@@ -863,29 +861,35 @@ async def invoice_payments(
 async def _receipt_bytes_for(db, school_id: str, pay: Payment) -> tuple[str, bytes]:
     """Render one payment's receipt, returning (filename, pdf bytes)."""
     inv = await db.get(Invoice, pay.invoice_id)
-    student = await db.get(Student, inv.student_id) if inv else None
+    student = await db.get(Student, inv.student_id)
     school = await db.get(School, school_id)
-    receiver = await db.get(User, pay.received_by) if pay.received_by else None
-    inv_view = await invoice_view(db, inv) if inv else {
-        "amount": 0, "discount": 0, "paid": 0, "balance": 0, "status": ""}
-
+    branding = {"color": school.primary_color, "logo_url": school.logo_url,
+                "signature_url": school.signature_url, "stamp_url": school.stamp_url,
+                "principal_name": school.principal_name}
+    snap = pay.receipt_snapshot
+    if snap:
+        body = {**snap, "school": {**snap["school"], **branding}}
+    else:
+        # recorded before Fiyox kept a copy: the bill can only be shown as it is now
+        receiver = await db.get(User, pay.received_by) if pay.received_by else None
+        body = {
+            "school": {"name": school.name, "address": school.address,
+                       "state": school.state, **branding},
+            "student_name": f"{student.first_name} {student.last_name}",
+            "admission_number": student.admission_number,
+            "invoice_number": inv.invoice_number,
+            "invoice": await invoice_view(db, inv),
+            "items": await _invoice_items(db, school_id, inv.id),
+            "received_by": person(receiver),
+            "as_of_today": True,
+        }
     pdf = build_receipt_pdf({
-        "school": {"name": school.name, "address": school.address,
-                   "state": school.state, "color": school.primary_color,
-                   "logo_url": school.logo_url,
-                   "signature_url": school.signature_url,
-                   "stamp_url": school.stamp_url,
-                   "principal_name": school.principal_name},
-        "receipt_number": f"RCP-{pay.reference}",
-        "student_name": (f"{student.first_name} {student.last_name}"
-                         if student else "?"),
-        "admission_number": student.admission_number if student else "",
-        "invoice_number": inv.invoice_number if inv else "",
+        **body,
+        "receipt_number": receipt_number(pay),
         "method": pay.method, "reference": pay.reference,
         "amount": pay.amount, "paid_at": pay.paid_at,
-        "invoice": inv_view,
-        "items": await _invoice_items(db, school_id, inv.id) if inv else [],
-        "received_by": _name_of(receiver, "") or None,
+        "check_url": check_url(pay.receipt_code) if pay.receipt_code else None,
+        "check_code": show_code(pay.receipt_code) if pay.receipt_code else None,
         "cancelled": (f"{entered_day(pay.reversed_at)}: {pay.cancel_reason or ''}"
                       if pay.reversed_at else None),
     })

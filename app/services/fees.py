@@ -19,6 +19,10 @@ from app.services.payments import (
 )
 
 
+from app.services.cash import refuse_if_closed  # noqa: E402  (needs payments)
+from app.services.receipts import new_code, next_receipt_no, snapshot  # noqa: E402
+
+
 async def paid_total(db: AsyncSession, invoice_id: str) -> float:
     total = (await db.execute(select(func.coalesce(func.sum(Payment.amount), 0.0))
                               .where(Payment.invoice_id == invoice_id,
@@ -293,6 +297,12 @@ async def record_payment(db: AsyncSession, school_id: str, user_id: str | None,
                   created_by=user_id, note=(note or "").strip() or None)
     try:
         async with db.begin_nested():
+            pay.receipt_no = await next_receipt_no(db, school_id)
+            # checked under the lock just taken, so a day cannot close meanwhile
+            await refuse_if_closed(
+                db, school_id, method, pay.paid_at,
+                "Enter it under today's date, or ask the admin to reopen that day.")
+            pay.receipt_code = new_code()
             db.add(pay)
     except IntegrityError:
         # the same message arrived twice at the same instant
@@ -307,6 +317,7 @@ async def record_payment(db: AsyncSession, school_id: str, user_id: str | None,
     old_status = inv.status
     inv.status = status_for(inv.amount, inv.discount, paid)
     inv.updated_by = user_id
+    pay.receipt_snapshot = await snapshot(db, pay, inv, paid)
 
     changes = {"amount": {"old": None, "new": amount},
                "reference": {"old": None, "new": reference},
