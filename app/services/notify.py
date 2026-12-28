@@ -8,6 +8,7 @@ Every message, real or mock, lands in message_logs.
 """
 import asyncio
 import smtplib
+from datetime import timedelta
 from email.message import EmailMessage
 
 import httpx
@@ -86,6 +87,29 @@ def get_provider():
         channel = (getattr(settings, "TERMII_CHANNEL", None) or "dnd").strip()
         return TermiiProvider(key, sender, channel)
     return MockProvider()
+
+
+async def sms_state(db: AsyncSession) -> tuple[bool, str]:
+    """Can SMS go out, judged by what happened to the last one? A key being
+    present says nothing about whether Termii accepts it."""
+    if get_provider().name == "mock":
+        return False, ("SMS is in preview mode: messages are composed and logged, "
+                       "but not delivered. Set TERMII_API_KEY to go live.")
+    # the key belongs to the whole platform, so any school's last SMS will do
+    last = (await db.execute(select(MessageLog).where(
+        MessageLog.channel == Channel.SMS, MessageLog.provider == "termii")
+        .order_by(MessageLog.created_at.desc()).limit(1))).scalars().first()
+    if last is None:
+        return True, ("SMS is set up but nothing has been sent yet. Send a test "
+                      "from School setup.")
+    day = f"{last.created_at + timedelta(hours=1):%d %B %Y}"
+    if last.status == MessageStatus.SENT:
+        return True, f"SMS is working. Termii accepted the last message on {day}."
+    if "HTTP 401" in (last.error or "") or "API_KEY" in (last.error or "").upper():
+        return False, (f"SMS is NOT going out. Termii refused Fiyox's key on {day}. Fiyox "
+                       "support must replace TERMII_API_KEY, then send a test from School setup.")
+    return True, (f"The last SMS, on {day}, was not sent. The reason is in the Delivery "
+                  "log. Send a test from School setup to check.")
 
 
 async def send_sms_and_log(db: AsyncSession, *, school_id: str, to: str,

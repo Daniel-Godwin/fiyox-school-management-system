@@ -133,6 +133,7 @@ async def clear_delivery_logs(
 
 @router.get("/status")
 async def notification_status(
+    db: DbDep,
     user: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN, Role.BURSAR))],
 ):
     """Is SMS actually going out, or only being logged?
@@ -141,20 +142,17 @@ async def notification_status(
     'messages pretended', which is exactly the sort of thing you discover on the
     day fees are due.
     """
-    from app.services.notify import get_provider, get_email_provider
+    from app.services.notify import get_provider, get_email_provider, sms_state
     from app.services.paystack import gateway_configured
     provider = get_provider()
-    live = provider.name != "mock"
+    live, sms_message = await sms_state(db)
     email_provider = get_email_provider()
     email_live = email_provider.name != "mock"
     return {
         "sms": {
             "provider": provider.name,
             "live": live,
-            "message": ("SMS messages are being delivered via Termii."
-                        if live else
-                        "SMS is in preview mode: messages are composed and logged, "
-                        "but not delivered. Set TERMII_API_KEY to go live."),
+            "message": sms_message,
             "sender_id": settings.TERMII_SENDER_ID if live else None,
         },
         "email": {

@@ -10,7 +10,7 @@ type View = {
   mode: "test" | "live" | null; schools: Row[]; unmatched: OnlineRow[];
   last_check: { day: string; transactions: number; total: number; problems: number } | null;
 };
-type Found = { code: string; name: string; business: string; bank: string; last4: string; kyshlox_percent: number; mode: string };
+type Found = { code: string; name: string; business: string; bank: string; last4: string; kyshlox_percent: number; mode: string; verified: boolean | null };
 
 const ngn = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(n);
@@ -117,6 +117,13 @@ export default function SchoolPayouts({ schools }: { schools: unknown }) {
                             : "Kyshlox keeps nothing from these payments."}
                         </p>
                       </div>
+                      {found.verified === false && (
+                        <p role="alert" className="rounded border border-sanction/40 bg-sanction/5 p-3">
+                          <b>Paystack marks this account as unverified.</b>{" "}
+                          {found.mode === "test" ? "That is fine for a test."
+                            : "Confirm with the school that the account is its own, then use Verify Subaccounts on Paystack before connecting it."}
+                        </p>
+                      )}
                       <label className="block">
                         <span className="block text-xs text-ink-soft mb-1">Who pays Paystack&apos;s fee</span>
                         <select value={bearer} onChange={(e) => setBearer(e.target.value)}

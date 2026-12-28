@@ -184,17 +184,17 @@ async def confirm_code(payload: ConfirmIn, request: Request, db: DbDep,
 
 
 @router.get("/availability")
-async def verification_availability(user: CurrentUser):
+async def verification_availability(db: DbDep, user: CurrentUser):
     """Which verification channels can actually deliver right now?
 
     The parent-facing UI must not invite anyone to "send a code" that cannot
-    arrive. When SMS is in preview mode (no Termii key), phone verification is
+    arrive. When there is no Termii key, or Termii refuses it, phone verification is
     reported unavailable and the banner simply does not render.
     """
-    from app.services.notify import get_provider, get_email_provider
+    from app.services.notify import get_email_provider, sms_state
     from app.services.paystack import gateway_configured
     return {
-        "phone": get_provider().name != "mock",
+        "phone": (await sms_state(db))[0],
         "email": get_email_provider().name != "mock",   # true once SMTP is set
         "online_payments": gateway_configured(),
     }
