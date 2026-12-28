@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.acting import acting_owner
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.school import User, Role
@@ -38,6 +39,7 @@ async def get_current_user(
     user = await db.get(User, user_id)
     if user is None or not user.is_active:
         raise cred_err
+    acting_owner.set(payload.get("imp"))
     return user
 
 

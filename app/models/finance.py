@@ -43,6 +43,8 @@ class Expense(Base, UUIDMixin, TimestampMixin, TenantMixin):
     payee: Mapped[str | None] = mapped_column(String(160))
     method: Mapped[str] = mapped_column(String(16), default="cash")
     note: Mapped[str | None] = mapped_column(Text)
+    # deleted_at marks it cancelled; it stays listed, out of the totals
+    cancel_reason: Mapped[str | None] = mapped_column(String(300))
 
 
 class IncomeEntry(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -54,6 +56,7 @@ class IncomeEntry(Base, UUIDMixin, TimestampMixin, TenantMixin):
     description: Mapped[str | None] = mapped_column(String(300))
     amount: Mapped[float] = mapped_column(Float, default=0.0)
     method: Mapped[str] = mapped_column(String(16), default="cash")
+    cancel_reason: Mapped[str | None] = mapped_column(String(300))
 
 
 class SalaryStructure(Base, UUIDMixin, TimestampMixin, TenantMixin):

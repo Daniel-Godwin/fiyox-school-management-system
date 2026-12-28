@@ -35,10 +35,10 @@ async def test_debtors_sum_live_and_rank_by_amount(ctx):
     # one pays in full, one pays part, the rest owe the lot
     await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": invs[0]["id"], "amount": 50000, "method": "cash",
-        "reference": "D-1", "paid_at": "2026-07-18"})
+        "reference": "D-1", "paid_at": "2026-07-18", "note": "old teller"})
     await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": invs[1]["id"], "amount": 20000, "method": "cash",
-        "reference": "D-2", "paid_at": "2026-07-18"})
+        "reference": "D-2", "paid_at": "2026-07-18", "note": "old teller"})
 
     d = (await client.get("/api/fees/debtors", headers=ah)).json()
     n = len(ids["student_ids"])

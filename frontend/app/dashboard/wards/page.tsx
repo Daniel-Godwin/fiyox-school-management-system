@@ -307,7 +307,7 @@ export default function WardsPage() {
                     <span>Invoice <b className="tabular">{fee.invoice_number}</b></span>
                     <span>Paid <b className="tabular">{ngn(fee.paid)}</b></span>
                     <span className={fee.balance > 0 ? "text-sanction" : "text-ledger"}>
-                      Balance <b className="tabular">{ngn(fee.balance)}</b>
+                      {fee.balance < 0 ? "Credit" : "Balance"} <b className="tabular">{ngn(Math.abs(fee.balance))}</b>
                     </span>
                     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
                       fee.status === "paid" ? "bg-ledger/10 text-ledger"

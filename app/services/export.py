@@ -166,7 +166,7 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
     inv_by_id = {i.id: i for i in invoices}
     _sheet(wb, "Payments",
            ["Reference", "Invoice No", "Student", "Amount", "Method",
-            "Paid on", "Received by"],
+            "Paid on", "Received by", "Note"],
            [[p.reference,
              inv_by_id[p.invoice_id].invoice_number if p.invoice_id in inv_by_id else "",
              student_name(inv_by_id[p.invoice_id].student_id)
@@ -174,7 +174,9 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
              p.amount, str(getattr(p.method, "value", p.method)),
              str(p.paid_at) if p.paid_at else "",
              (f"{users[p.received_by].first_name} {users[p.received_by].last_name}"
-              if p.received_by and p.received_by in users else "")]
+              if p.received_by and p.received_by in users else ""),
+             ("Cancelled: " + (p.cancel_reason or "") if p.reversed_at
+              else p.note or "")]
             for p in payments])
 
     # ---- Attendance ---------------------------------------------------------------

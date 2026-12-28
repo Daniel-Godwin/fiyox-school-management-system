@@ -5,7 +5,7 @@
  * - Static assets (Next build output, images, fonts): stale-while-revalidate.
  * - API calls (/api/*) are never cached — data must always be live.
  */
-const VERSION = "fiyox-v4";
+const VERSION = "fiyox-v5";
 const SYNC_TAG = "fiyox-outbox";
 const PRECACHE = [
   "/offline.html",
@@ -135,6 +135,7 @@ async function drainOutbox() {
         if (!fault || op.tries >= 5) {
           const detail = fault ? null : (await res.json().catch(() => ({}))).detail;
           op.refused = typeof detail === "string" ? detail
+            : detail && detail.message ? detail.message
             : fault ? "The server had a problem saving this." : "The server did not accept this.";
         }
         const store = db.transaction("outbox", "readwrite").objectStore("outbox");

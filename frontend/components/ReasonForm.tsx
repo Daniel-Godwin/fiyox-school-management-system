@@ -1,0 +1,29 @@
+"use client";
+
+import { useState } from "react";
+
+/** Ask why before undoing something about money. The reason is kept with it. */
+export default function ReasonForm({ title, action, initial = "", busy, onSubmit, onClose }: {
+  title: string; action: string; initial?: string; busy: boolean;
+  onSubmit: (reason: string) => void; onClose: () => void;
+}) {
+  const [reason, setReason] = useState(initial);
+  const ready = reason.trim().length >= 5;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (ready && !busy) onSubmit(reason.trim()); }}
+          className="w-full rounded-md border border-sanction/40 bg-sanction/5 p-3 space-y-2">
+      <label className="block">
+        <span className="block text-sm font-medium text-ink mb-1">{title}</span>
+        <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300}
+               placeholder="Why? e.g. typed 3,500 instead of 35,000"
+               className="w-full rounded border border-line bg-white px-3 py-2 text-sm" />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={!ready || busy} className="btn-danger-outline btn-sm">
+          {busy ? "Saving…" : action}
+        </button>
+        <button type="button" onClick={onClose} disabled={busy} className="btn-secondary btn-sm">Keep it</button>
+      </div>
+    </form>
+  );
+}
