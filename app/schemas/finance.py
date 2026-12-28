@@ -33,7 +33,7 @@ class SalaryIn(BaseModel):
 
 
 class PayrollRunIn(BaseModel):
-    month: str = Field(pattern=r"^\d{4}-\d{2}$")   # YYYY-MM
+    month: str = Field(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")   # YYYY-MM
     note: str | None = Field(default=None, max_length=300)
 
 
