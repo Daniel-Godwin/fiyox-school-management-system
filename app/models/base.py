@@ -6,7 +6,7 @@ never read or write another school's data.
 """
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, Numeric, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -16,6 +16,11 @@ def _uuid() -> str:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+# Money is stored exactly, to the kobo. Python still sees a float, which holds
+# any amount a school will meet to well under a kobo; sums are rounded to 2.
+Money = Numeric(14, 2, asdecimal=False)
 
 
 class Base(DeclarativeBase):

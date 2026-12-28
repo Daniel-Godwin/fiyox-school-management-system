@@ -16,10 +16,10 @@ a migration.
 from datetime import date, datetime
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, Float, ForeignKey, String, Text,
+    Boolean, Date, DateTime, ForeignKey, String, Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
-from app.models.base import Base, UUIDMixin, TimestampMixin, TenantMixin
+from app.models.base import Base, Money, UUIDMixin, TimestampMixin, TenantMixin
 
 # payroll run lifecycle
 RUN_DRAFT = "draft"
@@ -39,7 +39,7 @@ class Expense(Base, UUIDMixin, TimestampMixin, TenantMixin):
     spent_on: Mapped[date] = mapped_column(Date)
     category_id: Mapped[str | None] = mapped_column(ForeignKey("expense_categories.id"))
     description: Mapped[str] = mapped_column(String(300))
-    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Money, default=0.0)
     payee: Mapped[str | None] = mapped_column(String(160))
     method: Mapped[str] = mapped_column(String(16), default="cash")
     note: Mapped[str | None] = mapped_column(Text)
@@ -54,7 +54,7 @@ class IncomeEntry(Base, UUIDMixin, TimestampMixin, TenantMixin):
     received_on: Mapped[date] = mapped_column(Date)
     source: Mapped[str] = mapped_column(String(160))
     description: Mapped[str | None] = mapped_column(String(300))
-    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Money, default=0.0)
     method: Mapped[str] = mapped_column(String(16), default="cash")
     cancel_reason: Mapped[str | None] = mapped_column(String(300))
 
@@ -64,10 +64,10 @@ class SalaryStructure(Base, UUIDMixin, TimestampMixin, TenantMixin):
     __tablename__ = "salary_structures"
 
     staff_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    gross: Mapped[float] = mapped_column(Float, default=0.0)
+    gross: Mapped[float] = mapped_column(Money, default=0.0)
     # a flat standing deduction (tax, pension…) applied each run; per-run
     # adjustments live on the payslip
-    deduction: Mapped[float] = mapped_column(Float, default=0.0)
+    deduction: Mapped[float] = mapped_column(Money, default=0.0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -79,7 +79,7 @@ class PayrollRun(Base, UUIDMixin, TimestampMixin, TenantMixin):
     label: Mapped[str] = mapped_column(String(40))  # "November 2026"
     status: Mapped[str] = mapped_column(String(12), default=RUN_DRAFT)
     note: Mapped[str] = mapped_column(String(300), default="")
-    total_net: Mapped[float] = mapped_column(Float, default=0.0)
+    total_net: Mapped[float] = mapped_column(Money, default=0.0)
 
 
 class Payslip(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -89,8 +89,8 @@ class Payslip(Base, UUIDMixin, TimestampMixin, TenantMixin):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("payroll_runs.id", ondelete="CASCADE"), index=True)
     staff_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    gross: Mapped[float] = mapped_column(Float, default=0.0)
-    deduction: Mapped[float] = mapped_column(Float, default=0.0)
-    net: Mapped[float] = mapped_column(Float, default=0.0)
+    gross: Mapped[float] = mapped_column(Money, default=0.0)
+    deduction: Mapped[float] = mapped_column(Money, default=0.0)
+    net: Mapped[float] = mapped_column(Money, default=0.0)
     paid: Mapped[bool] = mapped_column(Boolean, default=False)
     paid_on: Mapped[date | None] = mapped_column(Date)
