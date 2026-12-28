@@ -60,8 +60,15 @@ class PaymentIn(BaseModel):
     invoice_id: str
     method: PaymentMethod
     reference: str = Field(min_length=3, max_length=80)
-    amount: float = Field(gt=0)
+    amount: float = Field(ge=0.01)
     paid_at: date | None = None
+    # the day it was typed in, when that was offline and it reaches us later
+    entered_on: date | None = None
+    note: str | None = Field(default=None, max_length=300)
+    # the bursar's answers to "that is more than the bill" and "that transfer
+    # already paid for another child"
+    allow_credit: bool = False
+    shared_reference: bool = False
 
 
 class PaymentOut(BaseModel):

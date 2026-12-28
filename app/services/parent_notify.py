@@ -143,3 +143,32 @@ async def notify_payment_received(db: AsyncSession, *, school_id: str,
         email_body=email_body, purpose=MessagePurpose.PAYMENT_RECEIVED,
         related_id=payment_id, created_by=created_by)
     return {"notified": 1 if sent else 0, "messages": sent, "enabled": True}
+
+
+async def notify_payment_cancelled(db: AsyncSession, *, school_id: str,
+                                   student_id: str, amount: float, balance: float,
+                                   invoice_number: str, payment_id: str,
+                                   created_by: str | None = None) -> dict:
+    """The parent was told this money arrived, so they are told it was undone.
+    If it really was paid, they can speak up the same day."""
+    school = await db.get(School, school_id)
+    student = await db.get(Student, student_id)
+    if not school or not school.parent_notifications_enabled or not student:
+        return {"notified": 0}
+    g = (await _guardians_for(db, school_id, [student_id])).get(student_id)
+    if not g or (not g.phone and not g.email):
+        return {"notified": 0}
+
+    who = f"{g.first_name} {g.last_name}".strip() or "Parent/Guardian"
+    student_name = f"{student.first_name} {student.last_name}"
+    bal_txt = ("Nothing is owed on this invoice." if balance <= 0
+               else f"Outstanding balance: NGN {balance:,.2f}.")
+    text = (f"{school.name} has cancelled a payment entry of NGN {amount:,.2f} for "
+            f"{student_name} (Invoice {invoice_number}). {bal_txt} If you made this "
+            f"payment, please contact the school with your proof of payment.")
+    sent = await _send_to_guardian(
+        db, school_id=school_id, guardian=g, sms_body=f"Dear {who}, {text}",
+        email_subject=f"Payment entry cancelled: {student_name}",
+        email_body=f"Dear {who},\n\n{text}\n\nThank you.",
+        purpose=MessagePurpose.CUSTOM, related_id=payment_id, created_by=created_by)
+    return {"notified": 1 if sent else 0}

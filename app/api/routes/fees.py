@@ -2,9 +2,11 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
+from datetime import datetime, timezone
 from io import BytesIO
-from pydantic import BaseModel
-from sqlalchemy import func, select
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, or_, select
+from app.core.acting import actor_id
 from app.core.config import settings
 from app.core.deps import DbDep, require_roles, tenant_scope
 from app.models.academics import SchoolClass, Term
@@ -12,9 +14,11 @@ from app.models.school import School, User, Role
 from app.models.notifications import MessagePurpose
 from app.models.student import Student
 from app.services.notify import send_email_and_log
-from app.services.parent_notify import notify_payment_received
+from app.services.parent_notify import (
+    notify_payment_cancelled, notify_payment_received,
+)
 from app.models.fees import (
-    FeeCategory, FeeStructure, Invoice, Payment, InvoiceStatus,
+    FeeCategory, FeeStructure, Invoice, Payment, InvoiceStatus, PaymentMethod,
 )
 from app.schemas import (
     CategoryIn, CategoryOut, StructureIn, StructureOut,
@@ -24,6 +28,9 @@ from app.services.audit import record_audit
 from app.services.fees import (
     generate_invoices, record_payment, invoice_view, paid_total,
     replace_invoice_lines,
+)
+from app.services.payments import (
+    MoneyRefused, cancel_payment, entered_day, naira, payment_kind, school_day_bounds,
 )
 from app.services.receipt_pdf import build_receipt_pdf
 
@@ -129,7 +136,7 @@ async def generate(
 ):
     school_id = tenant_scope(user)
     res = await generate_invoices(
-        db, school_id, user.id, payload.arm_id, payload.term_id,
+        db, school_id, actor_id(user), payload.arm_id, payload.term_id,
         due_date=payload.due_date,
         ip=request.client.host if request.client else None)
     if "error" in res:
@@ -158,18 +165,40 @@ async def list_invoices(
 
 
 # ---------- Payments ----------
+def _refused(e: MoneyRefused) -> HTTPException:
+    return HTTPException(status_code=e.status,
+                         detail={"message": e.message, "code": e.code})
+
+
+def _name_of(u: User | None, missing: str) -> str:
+    """Who handled the money, for people to read. The platform owner working
+    inside a school is never shown as one of its staff."""
+    if u is None:
+        return missing
+    if u.role == Role.SUPER_ADMIN:
+        return "Fiyox support"
+    return f"{u.first_name} {u.last_name}"
+
+
 @router.post("/payments")
 async def pay(
     payload: PaymentIn, request: Request, db: DbDep,
     user: Annotated[User, FinanceRoles],
 ):
     school_id = tenant_scope(user)
-    res, err = await record_payment(
-        db, school_id, user.id,
-        invoice_id=payload.invoice_id, method=payload.method,
-        reference=payload.reference, amount=payload.amount,
-        paid_at=payload.paid_at,
-        ip=request.client.host if request.client else None)
+    if payload.method == PaymentMethod.CREDIT:
+        raise HTTPException(status_code=422, detail="Fiyox moves credit by itself")
+    try:
+        res, err = await record_payment(
+            db, school_id, actor_id(user),
+            invoice_id=payload.invoice_id, method=payload.method,
+            reference=payload.reference, amount=payload.amount,
+            paid_at=payload.paid_at, entered_on=payload.entered_on, note=payload.note,
+            allow_credit=payload.allow_credit,
+            shared_reference=payload.shared_reference,
+            ip=request.client.host if request.client else None)
+    except MoneyRefused as e:
+        raise _refused(e)
     if err:
         raise HTTPException(status_code=404, detail=err)
 
@@ -185,6 +214,125 @@ async def pay(
         await db.commit()
         res["parent_notified"] = bool(notice.get("notified"))
     return res
+
+
+# ---------- Cancelling a payment ----------
+class CancelIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+
+async def _cancellable(db, school_id: str, payment_id: str) -> Payment:
+    p = await db.get(Payment, payment_id)
+    if not p or p.school_id != school_id or p.deleted_at:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if p.reversed_at:
+        raise HTTPException(status_code=409, detail="This payment was already cancelled.")
+    if payment_kind(p) != "payment":
+        raise HTTPException(status_code=409, detail="Fiyox made this entry itself. "
+                            "Cancel the payment it came from instead.")
+    if p.received_by is None:
+        raise HTTPException(status_code=409, detail="This money was paid online. "
+                            "It must be refunded through Paystack, not cancelled here.")
+    return p
+
+
+@router.get("/payments/cancel-requests")
+async def cancel_requests(db: DbDep, user: Annotated[User, FinanceView]):
+    """Payments a bursar has asked to cancel, waiting for the admin."""
+    school_id = tenant_scope(user)
+    pays = (await db.execute(select(Payment).where(
+        Payment.school_id == school_id, Payment.deleted_at.is_(None),
+        Payment.cancel_requested_at.is_not(None), Payment.reversed_at.is_(None))
+        .order_by(Payment.cancel_requested_at))).scalars().all()
+    out = []
+    for p in pays:
+        inv = await db.get(Invoice, p.invoice_id)
+        st = await db.get(Student, inv.student_id)
+        out.append({
+            "payment_id": p.id, "invoice_id": inv.id,
+            "invoice_number": inv.invoice_number,
+            "student": f"{st.first_name} {st.last_name}",
+            "admission_number": st.admission_number,
+            "amount": p.amount, "reference": p.reference,
+            "method": str(getattr(p.method, "value", p.method)),
+            "paid_at": str(p.paid_at), "reason": p.cancel_reason,
+            "recorded_by": _name_of(await db.get(User, p.received_by), ""),
+            "requested_by": _name_of(await db.get(User, p.cancel_requested_by), ""),
+            "requested_on": str(entered_day(p.cancel_requested_at)),
+        })
+    return out
+
+
+@router.post("/payments/{payment_id}/cancel-request")
+async def request_cancel(payment_id: str, payload: CancelIn, request: Request,
+                         db: DbDep, user: Annotated[User, FinanceRoles]):
+    """The bursar asks for a payment to be cancelled. Nothing changes until the
+    school admin approves."""
+    school_id = tenant_scope(user)
+    p = await _cancellable(db, school_id, payment_id)
+    if p.cancel_requested_at:
+        raise HTTPException(status_code=409,
+                            detail="The admin has already been asked to cancel this payment.")
+    p.cancel_requested_at = datetime.now(timezone.utc)
+    p.cancel_requested_by = actor_id(user)
+    p.cancel_reason = payload.reason.strip()
+    await record_audit(db, school_id=school_id, user_id=actor_id(user),
+                       action="cancel_request", table_name="payments", record_id=p.id,
+                       changes={"amount": p.amount, "reference": p.reference,
+                                "reason": p.cancel_reason},
+                       ip_address=request.client.host if request.client else None)
+    await db.commit()
+    return {"requested": True}
+
+
+@router.post("/payments/{payment_id}/cancel-decline")
+async def decline_cancel(
+    payment_id: str, request: Request, db: DbDep,
+    admin: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN))],
+):
+    school_id = tenant_scope(admin)
+    p = await _cancellable(db, school_id, payment_id)
+    if not p.cancel_requested_at:
+        raise HTTPException(status_code=409, detail="Nobody has asked to cancel this payment.")
+    await record_audit(db, school_id=school_id, user_id=actor_id(admin),
+                       action="cancel_decline", table_name="payments", record_id=p.id,
+                       changes={"amount": p.amount, "reference": p.reference,
+                                "reason": p.cancel_reason,
+                                "requested_by": p.cancel_requested_by},
+                       ip_address=request.client.host if request.client else None)
+    p.cancel_requested_at = p.cancel_requested_by = p.cancel_reason = None
+    await db.commit()
+    return {"declined": True}
+
+
+@router.post("/payments/{payment_id}/cancel")
+async def approve_cancel(
+    payment_id: str, payload: CancelIn, request: Request, db: DbDep,
+    admin: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN))],
+):
+    """Cancel a payment, whether a bursar asked or the admin saw the mistake.
+    The original stays on record beside an opposite entry, and the parent, who
+    was told the money arrived, is told it was cancelled."""
+    school_id = tenant_scope(admin)
+    p = await _cancellable(db, school_id, payment_id)
+    amount, reason = p.amount, payload.reason.strip()
+    try:
+        inv = await cancel_payment(
+            db, p, actor=actor_id(admin), reason=reason,
+            ip=request.client.host if request.client else None)
+    except MoneyRefused as e:
+        raise _refused(e)
+    p.cancel_reason = reason
+    await db.commit()
+    view = await invoice_view(db, inv)
+    notice = await notify_payment_cancelled(
+        db, school_id=school_id, student_id=inv.student_id, amount=amount,
+        balance=view["balance"], invoice_number=inv.invoice_number,
+        payment_id=payment_id, created_by=actor_id(admin))
+    await db.commit()
+    return {"cancelled": True, "invoice": view,
+            "note": f"{naira(amount)} cancelled.",
+            "parent_notified": bool(notice.get("notified"))}
 
 
 # ---------- Receipt PDF ----------
@@ -206,29 +354,10 @@ async def payment_receipt(
     pay = await db.get(Payment, payment_id)
     if not pay or pay.school_id != school_id:
         raise HTTPException(status_code=404, detail="Payment not found")
-    inv = await db.get(Invoice, pay.invoice_id)
-    student = await db.get(Student, inv.student_id)
-    school = await db.get(School, school_id)
-    receiver = await db.get(User, pay.received_by) if pay.received_by else None
-
-    inv_view = await invoice_view(db, inv)
-    pdf = build_receipt_pdf({
-        "school": {"name": school.name, "address": school.address,
-                   "state": school.state, "color": school.primary_color,
-                   "logo_url": school.logo_url,
-                   "signature_url": school.signature_url,
-                   "stamp_url": school.stamp_url,
-                   "principal_name": school.principal_name},
-        "receipt_number": f"RCP-{pay.reference}",
-        "student_name": f"{student.first_name} {student.last_name}",
-        "admission_number": student.admission_number,
-        "invoice_number": inv.invoice_number,
-        "method": pay.method, "reference": pay.reference,
-        "amount": pay.amount, "paid_at": pay.paid_at,
-        "invoice": inv_view,
-        "items": await _invoice_items(db, school_id, inv.id) if inv else [],
-        "received_by": f"{receiver.first_name} {receiver.last_name}" if receiver else None,
-    })
+    if payment_kind(pay) != "payment":
+        raise HTTPException(status_code=409, detail="This entry moves money already "
+                            "receipted, so it has no receipt of its own.")
+    _, pdf = await _receipt_bytes_for(db, school_id, pay)
     safe_ref = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_"
                        for ch in str(pay.reference))
     fname = f"receipt_{safe_ref}.pdf"
@@ -283,7 +412,6 @@ import json as _json
 import uuid as _uuid
 from app.core.deps import CurrentUser
 from app.models.student import Guardian
-from app.models.fees import PaymentMethod
 from app.services.paystack import (
     gateway_configured, initialize_payment, verify_signature,
 )
@@ -373,7 +501,7 @@ async def paystack_webhook(request: Request, db: DbDep):
     res, err = await record_payment(
         db, school_id, None,
         invoice_id=invoice_id, method=PaymentMethod.PAYSTACK,
-        reference=reference, amount=amount_naira,
+        reference=reference, amount=amount_naira, online=True,
         ip=request.client.host if request.client else None)
     if err:
         raise HTTPException(status_code=400, detail=err)
@@ -615,10 +743,15 @@ async def reconciliation(
         raise HTTPException(status_code=400, detail="Date must look like 2026-07-17")
 
     school_id = tenant_scope(user)
+    # also what was typed in that day under another date, so nothing can be
+    # kept out of the day's count by changing its date
+    opened, closed = school_day_bounds(day)
     pays = (await db.execute(select(Payment).where(
         Payment.school_id == school_id,
-        Payment.paid_at == day,
+        or_(Payment.paid_at == day,
+            and_(Payment.created_at >= opened, Payment.created_at < closed)),
         Payment.deleted_at.is_(None)))).scalars().all()
+    other_dates = []
 
     students = {}
     rows = []
@@ -632,9 +765,9 @@ async def reconciliation(
             students[inv.student_id] = st
         rec = await db.get(User, p.received_by) if p.received_by else None
         method = str(getattr(p.method, "value", p.method))
-        rec_name = f"{rec.first_name} {rec.last_name}" if rec else "system (webhook)"
+        rec_name = _name_of(rec, "system (webhook)")
 
-        rows.append({
+        row = {
             "reference": p.reference,
             "student": f"{st.first_name} {st.last_name}" if st else "?",
             "admission_number": st.admission_number if st else "",
@@ -643,7 +776,16 @@ async def reconciliation(
             "method": method,
             "recorded_by": rec_name,
             "payment_id": p.id,
-        })
+            "kind": payment_kind(p),
+            "cancelled": p.reversed_at is not None,
+            "note": p.note,
+            "paid_at": str(p.paid_at),
+            "entered_on": str(entered_day(p.created_at)),
+        }
+        if p.paid_at != day:
+            other_dates.append(row)     # typed in today, dated another day
+            continue
+        rows.append(row)
         m = by_method.setdefault(method, {"method": method, "count": 0, "total": 0.0})
         m["count"] += 1
         m["total"] = round(m["total"] + p.amount, 2)
@@ -660,8 +802,9 @@ async def reconciliation(
         "by_method": sorted(by_method.values(), key=lambda m: -m["total"]),
         "by_recorder": sorted(by_recorder.values(),
                               key=lambda r: (r["recorded_by"], r["method"])),
-        "grand_total": round(sum(p.amount for p in pays), 2),
-        "count": len(pays),
+        "grand_total": round(sum(r["amount"] for r in rows), 2),
+        "count": len(rows),
+        "entered_under_other_dates": sorted(other_dates, key=lambda r: r["paid_at"]),
     }
 
 
@@ -689,9 +832,9 @@ async def invoice_payments(
         Payment.invoice_id == invoice_id,
         Payment.deleted_at.is_(None)))).scalars().all()
 
-    users = {u.id: f"{u.first_name} {u.last_name}"
-             for u in (await db.execute(select(User).where(
-                 User.school_id == school_id))).scalars().all()}
+    ids = {x for p in rows for x in (p.received_by, p.cancel_requested_by, p.reversed_by) if x}
+    users = {u.id: u for u in (await db.execute(select(User).where(
+        User.id.in_(ids)))).scalars().all()} if ids else {}
 
     out = [{
         "payment_id": p.id,
@@ -700,8 +843,18 @@ async def invoice_payments(
         "amount": p.amount,
         "method": str(getattr(p.method, "value", p.method)),
         "paid_at": str(p.paid_at) if p.paid_at else None,
-        "recorded_by": (users.get(p.received_by) if p.received_by
-                        else "system (online payment)"),
+        "entered_on": str(entered_day(p.created_at)),
+        "recorded_by": _name_of(users.get(p.received_by), "system (online payment)"),
+        "note": p.note,
+        "kind": payment_kind(p),
+        "cancelled": ({"on": str(entered_day(p.reversed_at)),
+                       "by": _name_of(users.get(p.reversed_by), "")}
+                      if p.reversed_at else None),
+        "cancel_request": ({"by": _name_of(users.get(p.cancel_requested_by), ""),
+                            "on": str(entered_day(p.cancel_requested_at)),
+                            "reason": p.cancel_reason}
+                           if p.cancel_requested_at and not p.reversed_at else None),
+        "cancel_reason": p.cancel_reason if p.reversed_at else None,
     } for p in rows]
     out.sort(key=lambda r: (r["paid_at"] or "", r["reference"]), reverse=True)
     return out
@@ -732,8 +885,9 @@ async def _receipt_bytes_for(db, school_id: str, pay: Payment) -> tuple[str, byt
         "amount": pay.amount, "paid_at": pay.paid_at,
         "invoice": inv_view,
         "items": await _invoice_items(db, school_id, inv.id) if inv else [],
-        "received_by": (f"{receiver.first_name} {receiver.last_name}"
-                        if receiver else None),
+        "received_by": _name_of(receiver, "") or None,
+        "cancelled": (f"{entered_day(pay.reversed_at)}: {pay.cancel_reason or ''}"
+                      if pay.reversed_at else None),
     })
     safe_ref = "".join(ch if ch.isalnum() or ch in "-_" else "_"
                        for ch in str(pay.reference))
@@ -796,7 +950,9 @@ async def bulk_receipts(
         stmt = stmt.where(Payment.invoice_id.in_(invoice_ids))
         label = "receipts-term"
 
-    payments = (await db.execute(stmt)).scalars().all()
+    # standing payments only: not cancelled ones, nor Fiyox's own balancing entries
+    payments = [p for p in (await db.execute(stmt)).scalars().all()
+                if payment_kind(p) == "payment" and p.reversed_at is None]
     if not payments:
         raise HTTPException(status_code=404,
                             detail="No payments found for that selection")

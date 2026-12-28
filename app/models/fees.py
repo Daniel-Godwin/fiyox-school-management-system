@@ -2,12 +2,16 @@
 
 1. An invoice's balance is always derived: amount - discount - sum(payments).
    We never store a mutable 'balance' that can drift out of sync.
-2. Payments are idempotent by (school_id, reference): replaying a webhook or a
+2. Payments are idempotent by reference on a bill: replaying a webhook or a
    double-click can never record money twice.
+3. Payments are a ledger. A mistake is cancelled by an opposite entry; the
+   original stays. See services/payments.py.
 """
 import enum
-from datetime import date
-from sqlalchemy import Date, Float, ForeignKey, String, UniqueConstraint
+from datetime import date, datetime
+from sqlalchemy import (
+    Date, DateTime, Float, ForeignKey, Index, String, UniqueConstraint, text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, UUIDMixin, TimestampMixin, TenantMixin
 
@@ -24,6 +28,7 @@ class PaymentMethod(str, enum.Enum):
     POS = "pos"
     PAYSTACK = "paystack"
     FLUTTERWAVE = "flutterwave"
+    CREDIT = "credit"      # money moved between a student's own bills, by Fiyox
 
 
 class FeeCategory(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -81,10 +86,18 @@ class InvoiceItem(Base, UUIDMixin, TimestampMixin, TenantMixin):
 
 
 class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
-    """A received payment against an invoice. reference is the idempotency key."""
+    """A received payment against an invoice. reference is the idempotency key.
+
+    One transfer may cover several children, so the same reference can appear on
+    different bills, but only once on each while it stands."""
     __tablename__ = "payments"
     __table_args__ = (
-        UniqueConstraint("school_id", "reference", name="uq_payment_reference"),
+        Index("uq_payment_live_reference", "school_id", "invoice_id", "reference",
+              unique=True, postgresql_where=text("reversed_at IS NULL"),
+              sqlite_where=text("reversed_at IS NULL")),
+        Index("uq_payment_reversal_of", "reversal_of", unique=True,
+              postgresql_where=text("reversal_of IS NOT NULL"),
+              sqlite_where=text("reversal_of IS NOT NULL")),
     )
 
     invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"))
@@ -93,3 +106,13 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
     amount: Mapped[float] = mapped_column(Float)
     paid_at: Mapped[date | None] = mapped_column(Date)
     received_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    note: Mapped[str | None] = mapped_column(String(300))
+
+    # cancelling: the bursar asks, the admin approves
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_by: Mapped[str | None] = mapped_column(String(36))
+    cancel_reason: Mapped[str | None] = mapped_column(String(300))
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reversed_by: Mapped[str | None] = mapped_column(String(36))
+    # set on the opposite entry: the id of the payment it cancels
+    reversal_of: Mapped[str | None] = mapped_column(String(36))

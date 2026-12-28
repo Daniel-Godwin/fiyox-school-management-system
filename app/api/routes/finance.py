@@ -5,7 +5,7 @@ Finance is for the bursar and the school admin; the principal may read the
 overview for oversight.
 """
 import calendar
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -22,9 +22,30 @@ from app.schemas import (
     ExpenseCategoryIn, ExpenseIn, IncomeIn, SalaryIn, PayrollRunIn, PayslipAdjustIn,
 )
 from app.services.finance import build_overview, generate_payslips
+from app.core.acting import actor_id
 from app.services.audit import record_audit
+from app.services.payments import MoneyRefused, check_not_future, entered_day, school_today
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
+
+
+async def _log(db, request: Request, user: User, action: str, table: str,
+               record_id: str | None, changes: dict) -> None:
+    await record_audit(db, school_id=user.school_id, user_id=actor_id(user),
+                       action=action, table_name=table, record_id=record_id,
+                       changes=changes,
+                       ip_address=request.client.host if request.client else None)
+
+
+def _money_day(day: date) -> None:
+    try:
+        check_not_future(day)
+    except MoneyRefused as e:
+        raise HTTPException(e.status, e.message)
+
+
+Reason = Annotated[str, Query(min_length=5, max_length=300,
+                              description="why the entry is being cancelled")]
 
 FinanceRoles = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN))
 # the principal oversees the money but changes nothing; payroll, which shows what
@@ -49,24 +70,28 @@ async def list_categories(db: DbDep, user: Annotated[User, OverviewRoles]):
 
 
 @router.post("/expense-categories", status_code=201)
-async def add_category(payload: ExpenseCategoryIn, db: DbDep,
+async def add_category(payload: ExpenseCategoryIn, request: Request, db: DbDep,
                        user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
     c = ExpenseCategory(school_id=school_id, name=payload.name.strip(), created_by=user.id)
     db.add(c)
+    await db.flush()
+    await _log(db, request, user, "create", "expense_categories", c.id,
+               {"name": {"old": None, "new": c.name}})
     await db.commit()
     await db.refresh(c)
     return {"id": c.id, "name": c.name}
 
 
 @router.delete("/expense-categories/{cat_id}", status_code=204)
-async def del_category(cat_id: str, db: DbDep, user: Annotated[User, FinanceRoles]):
+async def del_category(cat_id: str, request: Request, db: DbDep, user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
     c = await db.get(ExpenseCategory, cat_id)
     if c is None or c.school_id != school_id or c.deleted_at:
         raise HTTPException(404, "Category not found")
-    from datetime import datetime, timezone
     c.deleted_at = datetime.now(timezone.utc)
+    await _log(db, request, user, "delete", "expense_categories", c.id,
+               {"name": {"old": c.name, "new": None}})
     await db.commit()
 
 
@@ -83,7 +108,8 @@ async def list_expenses(db: DbDep, user: Annotated[User, OverviewRoles],
                         start: date | None = Query(None), end: date | None = Query(None),
                         category_id: str | None = Query(None)):
     school_id = tenant_scope(user)
-    stmt = select(Expense).where(Expense.school_id == school_id, Expense.deleted_at.is_(None))
+    # cancelled entries stay listed, out of the total
+    stmt = select(Expense).where(Expense.school_id == school_id)
     if start:
         stmt = stmt.where(Expense.spent_on >= start)
     if end:
@@ -93,11 +119,13 @@ async def list_expenses(db: DbDep, user: Annotated[User, OverviewRoles],
     rows = (await db.execute(stmt)).scalars().all()
     rows = sorted(rows, key=lambda e: str(e.spent_on), reverse=True)
     names = await _cat_names(db, school_id)
-    total = sum(e.amount for e in rows)
+    total = sum(e.amount for e in rows if e.deleted_at is None)
     return {"total": round(total, 2), "expenses": [{
         "id": e.id, "spent_on": str(e.spent_on), "category": names.get(e.category_id),
         "category_id": e.category_id, "description": e.description, "amount": e.amount,
         "payee": e.payee, "method": e.method, "note": e.note,
+        "cancelled": ({"on": str(entered_day(e.deleted_at)), "reason": e.cancel_reason}
+                      if e.deleted_at else None),
     } for e in rows]}
 
 
@@ -105,6 +133,7 @@ async def list_expenses(db: DbDep, user: Annotated[User, OverviewRoles],
 async def add_expense(payload: ExpenseIn, request: Request, db: DbDep,
                       user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
+    _money_day(payload.spent_on)
     if payload.category_id:
         c = await db.get(ExpenseCategory, payload.category_id)
         if c is None or c.school_id != school_id:
@@ -115,24 +144,33 @@ async def add_expense(payload: ExpenseIn, request: Request, db: DbDep,
                 payee=(payload.payee or "").strip() or None, method=payload.method,
                 note=(payload.note or "").strip() or None)
     db.add(e)
-    await record_audit(db, school_id=school_id, user_id=user.id, action="create",
-                       table_name="expenses", record_id=None,
-                       changes={"amount": payload.amount, "description": payload.description},
-                       ip_address=request.client.host if request.client else None)
+    await db.flush()
+    await _log(db, request, user, "create", "expenses", e.id, {
+        "amount": {"old": None, "new": e.amount},
+        "description": {"old": None, "new": e.description},
+        "spent_on": {"old": None, "new": str(e.spent_on)}})
     await db.commit()
     await db.refresh(e)
     return {"id": e.id}
 
 
-@router.delete("/expenses/{expense_id}", status_code=204)
-async def del_expense(expense_id: str, db: DbDep, user: Annotated[User, FinanceRoles]):
+@router.delete("/expenses/{expense_id}")
+async def del_expense(expense_id: str, reason: Reason, request: Request, db: DbDep,
+              user: Annotated[User, FinanceRoles]):
+    """Cancel an entry. It stays on the list with the reason, out of the totals."""
     school_id = tenant_scope(user)
     e = await db.get(Expense, expense_id)
     if e is None or e.school_id != school_id or e.deleted_at:
         raise HTTPException(404, "Expense not found")
-    from datetime import datetime, timezone
     e.deleted_at = datetime.now(timezone.utc)
+    e.updated_by = actor_id(user)
+    e.cancel_reason = reason.strip()
+    await _log(db, request, user, "cancel", "expenses", e.id, {
+        "amount": {"old": e.amount, "new": 0},
+        "description": {"old": e.description, "new": None},
+        "reason": {"old": None, "new": e.cancel_reason}})
     await db.commit()
+    return {"id": e.id, "cancelled": True}
 
 
 # ==================================================================
@@ -142,43 +180,59 @@ async def del_expense(expense_id: str, db: DbDep, user: Annotated[User, FinanceR
 async def list_income(db: DbDep, user: Annotated[User, OverviewRoles],
                       start: date | None = Query(None), end: date | None = Query(None)):
     school_id = tenant_scope(user)
-    stmt = select(IncomeEntry).where(IncomeEntry.school_id == school_id,
-                                     IncomeEntry.deleted_at.is_(None))
+    stmt = select(IncomeEntry).where(IncomeEntry.school_id == school_id)
     if start:
         stmt = stmt.where(IncomeEntry.received_on >= start)
     if end:
         stmt = stmt.where(IncomeEntry.received_on <= end)
     rows = (await db.execute(stmt)).scalars().all()
     rows = sorted(rows, key=lambda i: str(i.received_on), reverse=True)
-    total = sum(i.amount for i in rows)
+    total = sum(i.amount for i in rows if i.deleted_at is None)
     return {"total": round(total, 2), "income": [{
         "id": i.id, "received_on": str(i.received_on), "source": i.source,
         "description": i.description, "amount": i.amount, "method": i.method,
+        "cancelled": ({"on": str(entered_day(i.deleted_at)), "reason": i.cancel_reason}
+                      if i.deleted_at else None),
     } for i in rows]}
 
 
 @router.post("/income", status_code=201)
-async def add_income(payload: IncomeIn, db: DbDep, user: Annotated[User, FinanceRoles]):
+async def add_income(payload: IncomeIn, request: Request, db: DbDep,
+                     user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
+    _money_day(payload.received_on)
     i = IncomeEntry(school_id=school_id, created_by=user.id,
                     received_on=payload.received_on, source=payload.source.strip(),
                     description=(payload.description or "").strip() or None,
                     amount=payload.amount, method=payload.method)
     db.add(i)
+    await db.flush()
+    await _log(db, request, user, "create", "income_entries", i.id, {
+        "amount": {"old": None, "new": i.amount},
+        "source": {"old": None, "new": i.source},
+        "received_on": {"old": None, "new": str(i.received_on)}})
     await db.commit()
     await db.refresh(i)
     return {"id": i.id}
 
 
-@router.delete("/income/{income_id}", status_code=204)
-async def del_income(income_id: str, db: DbDep, user: Annotated[User, FinanceRoles]):
+@router.delete("/income/{income_id}")
+async def del_income(income_id: str, reason: Reason, request: Request, db: DbDep,
+              user: Annotated[User, FinanceRoles]):
+    """Cancel an entry. It stays on the list with the reason, out of the totals."""
     school_id = tenant_scope(user)
     i = await db.get(IncomeEntry, income_id)
     if i is None or i.school_id != school_id or i.deleted_at:
         raise HTTPException(404, "Income not found")
-    from datetime import datetime, timezone
     i.deleted_at = datetime.now(timezone.utc)
+    i.updated_by = actor_id(user)
+    i.cancel_reason = reason.strip()
+    await _log(db, request, user, "cancel", "income_entries", i.id, {
+        "amount": {"old": i.amount, "new": 0},
+        "source": {"old": i.source, "new": None},
+        "reason": {"old": None, "new": i.cancel_reason}})
     await db.commit()
+    return {"id": i.id, "cancelled": True}
 
 
 # ==================================================================
@@ -208,7 +262,8 @@ async def list_salaries(db: DbDep, user: Annotated[User, FinanceRoles]):
 
 
 @router.put("/salaries")
-async def set_salary(payload: SalaryIn, db: DbDep, user: Annotated[User, FinanceRoles]):
+async def set_salary(payload: SalaryIn, request: Request, db: DbDep,
+                     user: Annotated[User, FinanceRoles]):
     """Create or update a staff member's standing salary."""
     school_id = tenant_scope(user)
     staff = await db.get(User, payload.staff_user_id)
@@ -224,10 +279,18 @@ async def set_salary(payload: SalaryIn, db: DbDep, user: Annotated[User, Finance
         s = SalaryStructure(school_id=school_id, staff_user_id=payload.staff_user_id,
                             created_by=user.id)
         db.add(s)
+    before = {"gross": s.gross, "deduction": s.deduction, "is_active": s.is_active}
     s.gross = payload.gross
     s.deduction = payload.deduction
     s.is_active = payload.is_active
-    s.updated_by = user.id
+    s.updated_by = actor_id(user)
+    await db.flush()
+    after = {"gross": s.gross, "deduction": s.deduction, "is_active": s.is_active}
+    if before != after:
+        await _log(db, request, user, "update", "salary_structures", s.id, {
+            "staff": {"old": None, "new": f"{staff.first_name} {staff.last_name}"},
+            **{k: {"old": before[k], "new": after[k]}
+               for k in after if before[k] != after[k]}})
     await db.commit()
     return {"staff_user_id": payload.staff_user_id, "gross": s.gross,
             "deduction": s.deduction, "net": round(s.gross - s.deduction, 2)}
@@ -251,7 +314,7 @@ async def list_runs(db: DbDep, user: Annotated[User, FinanceRoles]):
 
 
 @router.post("/payroll", status_code=201)
-async def create_run(payload: PayrollRunIn, db: DbDep,
+async def create_run(payload: PayrollRunIn, request: Request, db: DbDep,
                      user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
     existing = (await db.execute(select(PayrollRun).where(
@@ -272,6 +335,9 @@ async def create_run(payload: PayrollRunIn, db: DbDep,
         count = len((await db.execute(select(Payslip).where(Payslip.run_id == run.id))).scalars().all())
         if count == 0:
             raise HTTPException(409, "No active staff salaries are set up yet")
+    await _log(db, request, user, "create", "payroll_runs", run.id, {
+        "month": {"old": None, "new": run.month},
+        "total_net": {"old": None, "new": run.total_net}})
     await db.commit()
     await db.refresh(run)
     return _run_out(run)
@@ -300,7 +366,8 @@ async def run_detail(run_id: str, db: DbDep, user: Annotated[User, FinanceRoles]
 
 
 @router.patch("/payroll/{run_id}/payslips/{slip_id}")
-async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn, db: DbDep,
+async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn,
+                         request: Request, db: DbDep,
                          user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
     run = await db.get(PayrollRun, run_id)
@@ -311,6 +378,7 @@ async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn, db
         raise HTTPException(404, "Payslip not found")
     if p.paid:
         raise HTTPException(409, "This payslip is already paid")
+    old = {"gross": p.gross, "deduction": p.deduction}
     if payload.gross is not None:
         p.gross = payload.gross
     if payload.deduction is not None:
@@ -319,6 +387,10 @@ async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn, db
         raise HTTPException(422, "The deduction cannot be more than the gross pay")
     p.net = round(p.gross - p.deduction, 2)
     await _recount_run(db, run)
+    await _log(db, request, user, "update", "payslips", p.id, {
+        "staff_user_id": {"old": None, "new": p.staff_user_id},
+        "gross": {"old": old["gross"], "new": p.gross},
+        "deduction": {"old": old["deduction"], "new": p.deduction}})
     await db.commit()
     return {"id": p.id, "net": p.net, "run_total": run.total_net}
 
@@ -330,18 +402,23 @@ async def _recount_run(db, run: PayrollRun):
 
 
 @router.post("/payroll/{run_id}/payslips/{slip_id}/pay")
-async def pay_slip(run_id: str, slip_id: str, db: DbDep,
+async def pay_slip(run_id: str, slip_id: str, request: Request, db: DbDep,
                    user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
+    run = await db.get(PayrollRun, run_id)
     p = await db.get(Payslip, slip_id)
-    if p is None or p.run_id != run_id or p.school_id != school_id or p.deleted_at:
+    if (run is None or run.deleted_at or p is None or p.run_id != run_id
+            or p.school_id != school_id or p.deleted_at):
         raise HTTPException(404, "Payslip not found")
     if p.paid:
         # a second click must not move the payment to another day
         return {"id": p.id, "paid": True}
     p.paid = True
-    p.paid_on = date.today()
-    p.updated_by = user.id
+    p.paid_on = school_today()
+    p.updated_by = actor_id(user)
+    await _log(db, request, user, "pay", "payslips", p.id, {
+        "staff_user_id": {"old": None, "new": p.staff_user_id},
+        "net": {"old": None, "new": p.net}, "month": {"old": None, "new": run.month}})
     await _settle_run(db, run_id, school_id)
     await db.commit()
     return {"id": p.id, "paid": True}
@@ -356,7 +433,7 @@ async def pay_all(run_id: str, request: Request, db: DbDep,
         raise HTTPException(404, "Payroll run not found")
     slips = (await db.execute(select(Payslip).where(
         Payslip.run_id == run_id, Payslip.deleted_at.is_(None)))).scalars().all()
-    today = date.today()
+    today = school_today()
     n = 0
     for p in slips:
         if not p.paid:
@@ -364,10 +441,10 @@ async def pay_all(run_id: str, request: Request, db: DbDep,
             p.paid_on = today
             n += 1
     run.status = RUN_PAID
-    await record_audit(db, school_id=school_id, user_id=user.id, action="update",
-                       table_name="payroll_runs", record_id=run.id,
-                       changes={"paid_slips": n, "total_net": run.total_net},
-                       ip_address=request.client.host if request.client else None)
+    await _log(db, request, user, "pay", "payroll_runs", run.id, {
+        "month": {"old": None, "new": run.month},
+        "paid_slips": {"old": None, "new": n},
+        "total_net": {"old": None, "new": run.total_net}})
     await db.commit()
     return {"id": run.id, "status": run.status, "paid": n}
 
@@ -381,20 +458,26 @@ async def _settle_run(db, run_id: str, school_id: str):
         run.status = RUN_PAID
 
 
-@router.delete("/payroll/{run_id}", status_code=204)
-async def delete_run(run_id: str, db: DbDep, user: Annotated[User, FinanceRoles]):
+@router.delete("/payroll/{run_id}")
+async def delete_run(run_id: str, request: Request, db: DbDep, user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
     run = await db.get(PayrollRun, run_id)
     if run is None or run.school_id != school_id or run.deleted_at:
         raise HTTPException(404, "Payroll run not found")
     if run.status == RUN_PAID:
         raise HTTPException(409, "A paid payroll run cannot be deleted")
-    from datetime import datetime, timezone
+    slips = (await db.execute(select(Payslip).where(Payslip.run_id == run_id))).scalars().all()
+    if any(p.paid for p in slips):
+        raise HTTPException(409, "Someone in this run has been paid, so it cannot be deleted")
     now = datetime.now(timezone.utc)
     run.deleted_at = now
-    for p in (await db.execute(select(Payslip).where(Payslip.run_id == run_id))).scalars().all():
+    for p in slips:
         p.deleted_at = now
+    await _log(db, request, user, "delete", "payroll_runs", run.id, {
+        "month": {"old": run.month, "new": None},
+        "total_net": {"old": run.total_net, "new": None}})
     await db.commit()
+    return {"id": run.id, "deleted": True}
 
 
 # ==================================================================

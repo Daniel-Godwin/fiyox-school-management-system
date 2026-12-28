@@ -102,6 +102,14 @@ def build_receipt_pdf(data: dict) -> bytes:
     story.append(Spacer(1, 3))
     story.append(Paragraph("&nbsp;OFFICIAL PAYMENT RECEIPT&nbsp;", h_title))
 
+    if data.get("cancelled"):
+        story.append(Paragraph(
+            f"<b>CANCELLED</b> {_t(data['cancelled'])}<br/>This is not proof of payment.",
+            ParagraphStyle("void", parent=styles["Normal"], alignment=1, fontSize=9,
+                           spaceAfter=6, borderPadding=4, leading=12,
+                           textColor=colors.white, backColor=colors.HexColor("#B4232A"))))
+        story.append(Spacer(1, 4))
+
     method = str(data["method"]).split(".")[-1].upper()
     meta = [
         [Paragraph(f"<b>Receipt No:</b> {_t(data['receipt_number'])}", small),

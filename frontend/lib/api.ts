@@ -80,9 +80,12 @@ export function exitImpersonation() {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** set when the server names the problem, so a screen can offer the answer */
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -98,13 +101,16 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API}${path}`, { ...init, headers });
   if (!res.ok) {
     let detail = res.statusText;
+    let code: string | undefined;
     try {
       const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      const d = body.detail;
+      code = d?.code;
+      detail = typeof d === "string" ? d : d?.message ?? JSON.stringify(d);
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, code);
   }
   if (res.status === 204) return undefined as T;   // done, with nothing to say
   return res.json() as Promise<T>;

@@ -77,11 +77,11 @@ async def test_duplicate_reference_is_idempotent(ctx):
 
     p1 = (await client.post("/api/fees/payments", headers=h, json={
         "invoice_id": inv["id"], "method": "paystack",
-        "reference": "PSK-REF-1", "amount": 10000})).json()
-    # replay the same reference (double webhook / double click)
+        "reference": "TRX-REF-1", "amount": 10000})).json()
+    # replay the same reference (offline sync / double click)
     p2 = (await client.post("/api/fees/payments", headers=h, json={
         "invoice_id": inv["id"], "method": "paystack",
-        "reference": "PSK-REF-1", "amount": 10000})).json()
+        "reference": "TRX-REF-1", "amount": 10000})).json()
 
     assert p1["duplicate"] is False
     assert p2["duplicate"] is True
@@ -258,7 +258,7 @@ async def test_receipt_is_school_branded_with_signatures_and_stamp(ctx):
            params={"term_id": ids["term_id"]})).json()[0]
     pay = (await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": inv["id"], "amount": 20000, "method": "cash",
-        "reference": "TELLER-9", "paid_at": "2026-07-17"})).json()
+        "reference": "TELLER-9", "paid_at": "2026-07-17", "note": "old teller"})).json()
     pid = pay.get("payment_id") or pay.get("id")
 
     r = await client.get(f"/api/fees/payments/{pid}/receipt", headers=ah)
@@ -288,7 +288,7 @@ async def test_receipt_still_renders_without_any_branding(ctx):
            params={"term_id": ids["term_id"]})).json()[0]
     pay = (await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": inv["id"], "amount": 15000, "method": "cash",
-        "reference": "TELLER-Z", "paid_at": "2026-07-17"})).json()
+        "reference": "TELLER-Z", "paid_at": "2026-07-17", "note": "old teller"})).json()
     pid = pay.get("payment_id") or pay.get("id")
     r = await client.get(f"/api/fees/payments/{pid}/receipt", headers=ah)
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
@@ -319,7 +319,7 @@ async def test_every_payment_on_an_invoice_stays_reprintable(ctx):
                              (15000, "TELLER-C", "2026-07-17")):
         await client.post("/api/fees/payments", headers=ah, json={
             "invoice_id": inv["id"], "amount": amount, "method": "cash",
-            "reference": ref, "paid_at": day})
+            "reference": ref, "paid_at": day, "note": "old teller"})
 
     rows = (await client.get(f"/api/fees/invoices/{inv['id']}/payments",
             headers=ah)).json()
@@ -368,13 +368,13 @@ async def _billed_with_instalments(client, ah, ids):
             params={"term_id": ids["term_id"]})).json()
     await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": invs[0]["id"], "amount": 25000, "method": "cash",
-        "reference": "T-101", "paid_at": "2026-07-17"})
+        "reference": "T-101", "paid_at": "2026-07-17", "note": "old teller"})
     await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": invs[0]["id"], "amount": 35000, "method": "transfer",
-        "reference": "T-102", "paid_at": "2026-07-17"})
+        "reference": "T-102", "paid_at": "2026-07-17", "note": "old teller"})
     await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": invs[1]["id"], "amount": 20000, "method": "cash",
-        "reference": "T-103", "paid_at": "2026-07-17"})
+        "reference": "T-103", "paid_at": "2026-07-17", "note": "old teller"})
     return invs
 
 
@@ -564,7 +564,7 @@ async def test_receipt_prints_for_an_invoice_with_no_line_items(ctx):
 
     pay = (await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": inv["id"], "amount": 10000, "method": "cash",
-        "reference": "LEGACY-1", "paid_at": "2026-07-17"})).json()
+        "reference": "LEGACY-1", "paid_at": "2026-07-17", "note": "old teller"})).json()
     pid = pay.get("payment_id") or pay.get("id")
     r = await client.get(f"/api/fees/payments/{pid}/receipt", headers=ah)
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
@@ -731,7 +731,7 @@ async def test_breakdown_is_derived_for_invoices_that_have_no_stored_lines(ctx):
     # and the receipt prints it
     pay = (await client.post("/api/fees/payments", headers=ah, json={
         "invoice_id": inv["id"], "amount": 15000, "method": "cash",
-        "reference": "0016", "paid_at": "2026-07-18"})).json()
+        "reference": "0016", "paid_at": "2026-07-18", "note": "old teller"})).json()
     pid = pay.get("payment_id") or pay.get("id")
     pdf = await client.get(f"/api/fees/payments/{pid}/receipt", headers=ah)
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"

@@ -1,10 +1,11 @@
 """Finance business logic.
 
 Balance is always derived (amount - discount - payments); status follows from
-balance. Payments are idempotent by (school_id, reference).
+balance. Payments are idempotent by reference on a bill.
 """
-from datetime import date
+from datetime import date, timedelta
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.academics import ClassArm
 from app.models.student import Student
@@ -12,11 +13,16 @@ from app.models.fees import (
     FeeStructure, Invoice, Payment, InvoiceStatus,
 )
 from app.services.audit import record_audit
+from app.services.payments import (
+    BACKDATE_DAYS, RESERVED_PREFIXES, MoneyRefused, check_not_future, move_credit,
+    naira, school_today,
+)
 
 
 async def paid_total(db: AsyncSession, invoice_id: str) -> float:
     total = (await db.execute(select(func.coalesce(func.sum(Payment.amount), 0.0))
-                              .where(Payment.invoice_id == invoice_id))).scalar()
+                              .where(Payment.invoice_id == invoice_id,
+                                     Payment.deleted_at.is_(None)))).scalar()
     return float(total or 0.0)
 
 
@@ -192,47 +198,133 @@ async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
                            ip_address=ip)
         created += 1
 
+    # what a parent overpaid before now pays part of the new bill
+    credit_used = 0.0
+    if created:
+        await db.flush()
+        paid = (select(Payment.invoice_id, func.sum(Payment.amount).label("paid"))
+                .where(Payment.school_id == school_id, Payment.deleted_at.is_(None))
+                .group_by(Payment.invoice_id).subquery())
+        in_credit = (await db.execute(select(Invoice.student_id).join(
+            paid, paid.c.invoice_id == Invoice.id).where(
+                Invoice.school_id == school_id, Invoice.deleted_at.is_(None),
+                Invoice.student_id.in_([s.id for s in students]),
+                paid.c.paid > Invoice.amount - Invoice.discount + 0.009)
+            .distinct())).scalars().all()
+        for student_id in in_credit:
+            credit_used += await move_credit(db, school_id, student_id,
+                                             actor=user_id, ip=ip)
+
     await db.commit()
     return {"created": created, "skipped_already_invoiced": skipped,
-            "amount_per_student": float(total)}
+            "amount_per_student": float(total), "credit_used": round(credit_used, 2)}
 
 
-async def record_payment(db: AsyncSession, school_id: str, user_id: str,
+async def record_payment(db: AsyncSession, school_id: str, user_id: str | None,
                          *, invoice_id: str, method, reference: str,
                          amount: float, paid_at: date | None = None,
-                         ip: str | None = None) -> tuple[dict | None, str | None]:
-    inv = await db.get(Invoice, invoice_id)
-    if not inv or inv.school_id != school_id:
+                         ip: str | None = None, note: str | None = None,
+                         entered_on: date | None = None,
+                         allow_credit: bool = False, shared_reference: bool = False,
+                         online: bool = False) -> tuple[dict | None, str | None]:
+    """Record money received. Raises MoneyRefused when a person must decide.
+
+    `online` money has already left the parent's account, so it is always
+    recorded; anything above the bill is kept as the student's credit."""
+    # the lock makes two payments on one bill take turns
+    inv = (await db.execute(select(Invoice).where(
+        Invoice.id == invoice_id, Invoice.school_id == school_id,
+        Invoice.deleted_at.is_(None)).with_for_update())).scalars().first()
+    if not inv:
         return None, "invoice not found"
 
-    # idempotency: same reference returns the existing payment, records nothing new
-    dup = (await db.execute(select(Payment).where(
+    reference = reference.strip()
+    amount = round(float(amount), 2)
+    if not online:
+        if len(reference) < 3:
+            raise MoneyRefused(422, "Enter the teller or transfer number.")
+        if reference.upper().startswith(RESERVED_PREFIXES):
+            raise MoneyRefused(422, "That reference belongs to a payment Fiyox records "
+                                    "by itself. Enter the teller or transfer number.",
+                               "reserved_reference")
+
+    # the same reference: a replay, one transfer for several children, or a slip
+    same = (await db.execute(select(Payment).where(
         Payment.school_id == school_id,
-        Payment.reference == reference))).scalars().first()
-    if dup:
-        return {"payment_id": dup.id, "duplicate": True,
-                "invoice": await invoice_view(db, inv)}, None
+        func.lower(Payment.reference) == reference.lower(),
+        Payment.reversed_at.is_(None), Payment.deleted_at.is_(None))
+        .order_by(Payment.created_at))).scalars().all()
+    here = next((p for p in same if p.invoice_id == inv.id), None)
+    if here:
+        if online or abs(here.amount - amount) < 0.01:
+            return {"payment_id": here.id, "duplicate": True,
+                    "invoice": await invoice_view(db, inv)}, None
+        raise MoneyRefused(
+            409, f"{reference} is already recorded on this bill for {naira(here.amount)}. "
+                 "Another payment needs its own reference.", "reference_used")
+    if same and not online and not shared_reference:
+        first = same[0]
+        other = await db.get(Invoice, first.invoice_id)
+        st = await db.get(Student, other.student_id) if other else None
+        who = f"{st.first_name} {st.last_name}" if st else "another student"
+        raise MoneyRefused(
+            409, f"{reference} was already used for {who}: {naira(first.amount)} on "
+                 f"{first.paid_at}. Nothing was saved.", "shared_reference")
+
+    if not online:
+        day = paid_at or school_today()
+        check_not_future(day)
+        if (entered_on or school_today()) - day > timedelta(days=BACKDATE_DAYS) and not (
+                note or "").strip():
+            raise MoneyRefused(
+                422, f"This payment is dated more than {BACKDATE_DAYS} days ago. "
+                     "Say why it is being entered late.", "late_reason")
+
+    owed = round(inv.amount - inv.discount - await paid_total(db, inv.id), 2)
+    extra = round(amount - max(owed, 0), 2)
+    if extra >= 0.01 and not online and not allow_credit:
+        raise MoneyRefused(
+            409, f"{naira(amount)} is {naira(extra)} more than this bill "
+                 f"({naira(max(owed, 0))} owed). Nothing was saved.", "overpayment")
 
     pay = Payment(school_id=school_id, invoice_id=invoice_id, method=method,
-                  reference=reference, amount=float(amount),
-                  paid_at=paid_at or date.today(), received_by=user_id,
-                  created_by=user_id)
-    db.add(pay)
-    await db.flush()
+                  reference=reference, amount=amount,
+                  paid_at=paid_at or school_today(), received_by=user_id,
+                  created_by=user_id, note=(note or "").strip() or None)
+    try:
+        async with db.begin_nested():
+            db.add(pay)
+    except IntegrityError:
+        # the same message arrived twice at the same instant
+        here = (await db.execute(select(Payment).where(
+            Payment.invoice_id == invoice_id, Payment.reference == reference,
+            Payment.reversed_at.is_(None)))).scalars().one()
+        inv = await db.get(Invoice, invoice_id, populate_existing=True)
+        return {"payment_id": here.id, "duplicate": True,
+                "invoice": await invoice_view(db, inv)}, None
 
     paid = await paid_total(db, invoice_id)
     old_status = inv.status
     inv.status = status_for(inv.amount, inv.discount, paid)
     inv.updated_by = user_id
 
+    changes = {"amount": {"old": None, "new": amount},
+               "reference": {"old": None, "new": reference},
+               "paid_at": {"old": None, "new": str(pay.paid_at)},
+               "invoice_status": {"old": old_status, "new": inv.status}}
+    if pay.note:
+        changes["note"] = {"old": None, "new": pay.note}
+    if extra >= 0.01:
+        changes["credit"] = {"old": None, "new": extra}
     await record_audit(db, school_id=school_id, user_id=user_id, action="create",
                        table_name="payments", record_id=pay.id,
-                       changes={"amount": {"old": None, "new": float(amount)},
-                                "reference": {"old": None, "new": reference},
-                                "invoice_status": {"old": old_status, "new": inv.status}},
-                       ip_address=ip)
+                       changes=changes, ip_address=ip)
+    moved = 0.0
+    if extra >= 0.01:
+        moved = await move_credit(db, school_id, inv.student_id, actor=user_id, ip=ip)
     await db.commit()
     return {"payment_id": pay.id, "duplicate": False,
+            "credit": max(extra, 0.0), "credit_moved": moved,
             "invoice": await invoice_view(db, inv)}, None
 
 
@@ -242,7 +334,7 @@ async def has_outstanding_debt(db: AsyncSession, school_id: str,
     No invoice = no debt (school hasn't billed them)."""
     inv = (await db.execute(select(Invoice).where(
         Invoice.school_id == school_id, Invoice.student_id == student_id,
-        Invoice.term_id == term_id))).scalars().first()
+        Invoice.term_id == term_id, Invoice.deleted_at.is_(None)))).scalars().first()
     if not inv:
         return False
     paid = await paid_total(db, inv.id)

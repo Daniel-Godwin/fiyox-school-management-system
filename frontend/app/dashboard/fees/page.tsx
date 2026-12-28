@@ -7,6 +7,8 @@ import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { Donut, ProgressRing } from "@/components/Charts";
 import { PageHeader } from "@/components/ui";
+import { useToast } from "@/components/Toast";
+import ReasonForm from "@/components/ReasonForm";
 import NavIcon from "@/components/NavIcons";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
@@ -17,14 +19,24 @@ type Summary = {
   collection_rate: number; by_status: Record<string, number>;
   debtors: { student_id: string; invoice_number: string; balance: number }[];
 };
+type EntryKind = "payment" | "cancellation" | "credit";
+type CancelRequest = {
+  payment_id: string; student: string; admission_number: string; invoice_number: string;
+  amount: number; reference: string; method: string; paid_at: string; reason: string;
+  recorded_by: string; requested_by: string; requested_on: string;
+};
 type ReconRow = {
   reference: string; student: string; admission_number: string;
   invoice_number: string; amount: number; method: string; recorded_by: string;
-  payment_id: string;
+  payment_id: string; kind: EntryKind; cancelled: boolean; note: string | null;
+  paid_at: string; entered_on: string;
 };
 type PaymentRow = {
   payment_id: string; reference: string; receipt_number: string;
   amount: number; method: string; paid_at: string | null; recorded_by: string;
+  entered_on: string; note: string | null; kind: EntryKind;
+  cancelled: { on: string; by: string } | null; cancel_reason: string | null;
+  cancel_request: { by: string; on: string; reason: string } | null;
 };
 type Debtor = {
   student_id: string; admission_number: string; name: string; class: string;
@@ -36,24 +48,37 @@ type Recon = {
   date: string; payments: ReconRow[];
   by_method: { method: string; count: number; total: number }[];
   by_recorder: { recorded_by: string; method: string; count: number; total: number }[];
-  grand_total: number; count: number;
+  grand_total: number; count: number; entered_under_other_dates: ReconRow[];
 };
 type Invoice = {
   id: string; student_id: string; invoice_number: string; amount: number;
   discount: number; paid: number; balance: number; status: string;
 };
-type PayForm = { amount: string; method: string; reference: string };
+type PayForm = { amount: string; method: string; reference: string; paidAt: string; note: string };
 type Category = { id: string; name: string };
 type Structure = { id: string; class_id: string; term_id: string; category_id: string; amount: number };
 
 const ngn = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(n);
 
-const METHODS = ["cash", "transfer", "pos", "paystack", "flutterwave"];
+// money received by hand; online payments are recorded by Fiyox itself
+const METHODS = ["cash", "transfer", "pos"];
+
+/** Today on this device, not in London: at 00:30 in Lagos they differ. */
+const localToday = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+/** Older than this and the server wants to know why (BACKDATE_DAYS). */
+const isLate = (day: string) =>
+  (Date.parse(localToday()) - Date.parse(day)) / 86400000 > 7;
+const entryLabel = (p: { kind: EntryKind; amount: number }) =>
+  p.kind === "cancellation" ? "Cancellation" : p.kind === "credit"
+    ? (p.amount < 0 ? "Credit moved out" : "Credit brought in") : null;
 
 export default function FeesPage() {
   const [terms, setTerms] = useState<Term[]>([]);
-  const [reconDate, setReconDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reconDate, setReconDate] = useState(localToday);
   const [recon, setRecon] = useState<Recon | null>(null);
   const [reconBusy, setReconBusy] = useState(false);
   const [debtors, setDebtors] = useState<DebtorsResult | null>(null);
@@ -70,7 +95,9 @@ export default function FeesPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payOpen, setPayOpen] = useState<string | null>(null);      // invoice id
-  const [pay, setPay] = useState<PayForm>({ amount: "", method: "cash", reference: "" });
+  const [pay, setPay] = useState<PayForm>({ amount: "", method: "cash", reference: "", paidAt: "", note: "" });
+  const [requests, setRequests] = useState<CancelRequest[]>([]);
+  const [cancelling, setCancelling] = useState<string | null>(null);   // payment id
   const [lastReceipt, setLastReceipt] = useState<Record<string, string>>({}); // invoice -> payment id
   // receipts picker: an invoice may have several payments (instalments), and
   // each one is real evidence deserving its own printable receipt
@@ -78,6 +105,13 @@ export default function FeesPage() {
   const [receiptList, setReceiptList] = useState<PaymentRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // the page is long: say it where the person is working, not only at the top
+  const toast = useToast();
+  useEffect(() => {
+    if (notice) toast[notice.kind](notice.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notice]);
 
   // fee setup
   const [categories, setCategories] = useState<Category[]>([]);
@@ -117,6 +151,8 @@ export default function FeesPage() {
         cachedGet<Structure[]>(`/api/fees/structures?term_id=${termId}`),
       ]);
       setSummary(sum.data);
+      api<CancelRequest[]>("/api/fees/payments/cancel-requests")
+        .then(setRequests).catch(() => {});     // offline: nothing to approve
       setInvoices([...invs.data].sort((a, b) => b.balance - a.balance));
       setCategories(cats.data);
       setStructures(structs.data);
@@ -277,24 +313,40 @@ export default function FeesPage() {
 
   function openPay(inv: Invoice) {
     setPayOpen(inv.id);
-    setPay({ amount: String(inv.balance > 0 ? inv.balance : ""), method: "cash", reference: "" });
+    setPay({ amount: String(inv.balance > 0 ? inv.balance : ""), method: "cash", reference: "", paidAt: localToday(), note: "" });
     setNotice(null);
   }
 
-  async function recordPayment(inv: Invoice) {
+  async function recordPayment(inv: Invoice, answers: { allow_credit?: boolean; shared_reference?: boolean } = {}) {
     const amount = Number(pay.amount);
     if (!pay.reference.trim() || Number.isNaN(amount) || amount <= 0) {
       setNotice({ kind: "err", text: "Enter a positive amount and a reference (e.g. teller or transfer number)." });
       return;
     }
     const reference = pay.reference.trim();
+    const today = localToday();
+    if (!pay.paidAt || pay.paidAt > today) {
+      setNotice({ kind: "err", text: "Choose the day the money was received. It cannot be in the future." });
+      return;
+    }
+    if (isLate(pay.paidAt) && !pay.note.trim()) {
+      setNotice({ kind: "err", text: "This payment is more than 7 days old. Say why it is being entered late." });
+      return;
+    }
+    // asked here as well as on the server, so it also works offline
+    const extra = Math.round((amount - Math.max(inv.balance, 0)) * 100) / 100;
+    if (extra > 0 && !answers.allow_credit) {
+      if (!confirm(`${ngn(amount)} is ${ngn(extra)} more than ${nameOf(inv.student_id)} owes on this bill (${ngn(Math.max(inv.balance, 0))}).\n\nPress OK only if the parent really paid this much. The extra ${ngn(extra)} is kept as credit and used on the student's other bills.`)) return;
+      answers = { ...answers, allow_credit: true };
+    }
     setBusy(inv.id); setNotice(null);
     try {
       // the reference is the server's idempotency key and the outbox replays the
       // same body, so a queued payment can never post twice — safe to record offline
-      const r = await queuedPost<{ payment_id: string; duplicate: boolean; invoice: Invoice }>(
+      const r = await queuedPost<{ payment_id: string; duplicate: boolean; credit?: number; credit_moved?: number; invoice: Invoice }>(
         "/api/fees/payments",
-        { invoice_id: inv.id, method: pay.method, reference, amount },
+        { invoice_id: inv.id, method: pay.method, reference, amount,
+          paid_at: pay.paidAt, entered_on: today, note: pay.note.trim() || null, ...answers },
         `Payment — ${nameOf(inv.student_id)}, ${inv.invoice_number}, ${ngn(amount)}`,
       );
       if (r.queued) {
@@ -322,11 +374,19 @@ export default function FeesPage() {
         kind: "ok",
         text: res.duplicate
           ? "That reference was already recorded — money counted once. Receipt available."
-          : `Payment recorded. New balance: ${ngn(res.invoice.balance)}.`,
+          : res.credit
+            ? `Payment recorded. ${ngn(res.credit)} is kept as credit` +
+              (res.credit_moved ? `; ${ngn(res.credit_moved)} of it paid another bill.` : ".")
+            : `Payment recorded. New balance: ${ngn(res.invoice.balance)}.`,
       });
       setPayOpen(null);
       await load();
     } catch (e) {
+      if (e instanceof ApiError && e.code === "shared_reference" && confirm(
+        `${e.message}\n\nDid one transfer pay for both children? Press OK to use it for ${nameOf(inv.student_id)} as well.`)) {
+        await recordPayment(inv, { ...answers, shared_reference: true });
+        return;
+      }
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Payment failed." });
     } finally { setBusy(null); }
   }
@@ -380,7 +440,7 @@ export default function FeesPage() {
     try {
       await downloadFile(`/api/fees/receipts.zip?date=${reconDate}`,
                          `receipts-${reconDate}.zip`);
-      setNotice({ kind: "ok", text: `${recon.count} receipt${recon.count === 1 ? "" : "s"} downloaded as a zip.` });
+      setNotice({ kind: "ok", text: `${dayReceipts} receipt${dayReceipts === 1 ? "" : "s"} downloaded as a zip.` });
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not build the receipts zip." });
     } finally { setBusy(null); }
@@ -396,20 +456,46 @@ export default function FeesPage() {
     } finally { setBusy(null); }
   }
 
+  /** The admin cancels; a bursar asks the admin to. */
+  async function cancelPayment(paymentId: string, reason: string) {
+    setBusy(`x-${paymentId}`); setNotice(null);
+    try {
+      if (isAdmin) {
+        const r = await api<{ note: string; parent_notified: boolean }>(
+          `/api/fees/payments/${paymentId}/cancel`, { method: "POST", body: JSON.stringify({ reason }) });
+        setNotice({ kind: "ok", text: `${r.note} The original entry stays on record.${r.parent_notified ? " The parent has been told." : ""}` });
+      } else {
+        await api(`/api/fees/payments/${paymentId}/cancel-request`, { method: "POST", body: JSON.stringify({ reason }) });
+        setNotice({ kind: "ok", text: "Sent to the school admin to approve. Nothing changes until then." });
+      }
+      setCancelling(null);
+      if (receiptsFor) setReceiptList(await api<PaymentRow[]>(`/api/fees/invoices/${receiptsFor.id}/payments`));
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not cancel the payment. Check your connection." });
+    } finally { setBusy(null); }
+  }
+
+  async function declineCancel(paymentId: string) {
+    setBusy(`x-${paymentId}`); setNotice(null);
+    try {
+      await api(`/api/fees/payments/${paymentId}/cancel-decline`, { method: "POST" });
+      setNotice({ kind: "ok", text: "Declined. The payment stands." });
+      await load();
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not decline. Check your connection." });
+    } finally { setBusy(null); }
+  }
+
   async function openReceipts(inv: Invoice) {
     setReceiptsFor(inv);
     setReceiptList(null);
+    setCancelling(null);
     setNotice(null);
     try {
       const rows = await api<PaymentRow[]>(`/api/fees/invoices/${inv.id}/payments`);
       setReceiptList(rows);
-      // exactly one payment: skip the picker and open it straight away
-      if (rows.length === 1) {
-        await downloadFile(
-          `/api/fees/payments/${rows[0].payment_id}/receipt?download=true`,
-          `receipt_${rows[0].reference}.pdf`);
-        setReceiptsFor(null);
-      }
+      setTimeout(() => document.getElementById("payments-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not load the receipts." });
       setReceiptsFor(null);
@@ -424,6 +510,8 @@ export default function FeesPage() {
     catch { setNotice({ kind: "err", text: "Could not open the receipt." }); }
     finally { setBusy(null); }
   }
+
+  const dayReceipts = recon?.payments.filter((p) => p.kind === "payment" && !p.cancelled).length ?? 0;
 
   const statusOf = summary?.by_status ?? {};
 
@@ -686,6 +774,39 @@ export default function FeesPage() {
         )}
       </div>
 
+      {requests.length > 0 && (
+        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-2">
+          <h2 className="text-sm font-semibold">
+            {requests.length === 1 ? "1 payment is" : `${requests.length} payments are`} waiting to be cancelled
+          </h2>
+          {!isAdmin && <p className="text-xs text-ink-soft">The school admin decides. The payments count until then.</p>}
+          <ul className="space-y-1">
+            {requests.map((q) => (
+              <li key={q.payment_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded border border-line bg-white px-3 py-2 text-sm">
+                <div className="min-w-0">
+                  <p><b className="tabular">{ngn(q.amount)}</b> {q.student} <span className="text-xs text-ink-soft whitespace-nowrap">{q.invoice_number}</span></p>
+                  <p className="text-xs text-ink-soft break-words">
+                    {q.method}, {q.reference}, {q.paid_at}. Recorded by {q.recorded_by}.
+                  </p>
+                  <p className="text-xs break-words">{q.requested_by}: {q.reason}</p>
+                </div>
+                {isAdmin && (
+                  <div className="flex gap-2">
+                    <button disabled={busy !== null} className="btn-danger-outline btn-sm"
+                            onClick={() => {
+                              if (confirm(`Cancel the payment of ${ngn(q.amount)} for ${q.student}?\n\nThe bill goes back up by that amount and the parent is told.`))
+                                cancelPayment(q.payment_id, q.reason);
+                            }}>Approve</button>
+                    <button disabled={busy !== null} className="btn-secondary btn-sm"
+                            onClick={() => declineCancel(q.payment_id)}>Decline</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {summary && (
         <div className="space-y-3 fiyox-rise">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -749,7 +870,7 @@ export default function FeesPage() {
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.amount)}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.paid)}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${inv.balance > 0 ? "text-sanction" : "text-ledger"}`}>
-                      {ngn(inv.balance)}
+                      {inv.balance < 0 ? <>{ngn(-inv.balance)}<span className="block text-xs font-normal">in credit</span></> : ngn(inv.balance)}
                     </td>
                     <td className="px-3 py-2">
                       <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -767,13 +888,11 @@ export default function FeesPage() {
                           Record payment
                         </button>
                       )}
-                      {inv.paid > 0 && (
+                      {(inv.paid > 0 || receiptsFor?.id === inv.id) && (
                         <button onClick={() => openReceipts(inv)} disabled={busy !== null}
-                                title={inv.status === "paid"
-                                  ? "Print the receipt for this fully paid invoice"
-                                  : "Print a receipt for a part payment"}
+                                title="See every payment on this bill, print receipts or correct a mistake"
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
-                          Receipt
+                          Payments
                         </button>
                       )}
                       </div>
@@ -803,6 +922,21 @@ export default function FeesPage() {
                                    onChange={(e) => setPay({ ...pay, reference: e.target.value })}
                                    className="w-full rounded border border-line px-2 py-1.5 text-sm" />
                           </label>
+                          <label className="block">
+                            <span className="block text-xs text-ink-soft mb-1">Date received</span>
+                            <input type="date" value={pay.paidAt} max={localToday()}
+                                   onChange={(e) => setPay({ ...pay, paidAt: e.target.value })}
+                                   className="rounded border border-line px-2 py-1.5 text-sm bg-white" />
+                          </label>
+                          {pay.paidAt && isLate(pay.paidAt) && (
+                            <label className="block grow max-w-sm">
+                              <span className="block text-xs text-ink-soft mb-1">Why is it entered late?</span>
+                              <input value={pay.note} maxLength={300}
+                                     onChange={(e) => setPay({ ...pay, note: e.target.value })}
+                                     placeholder="e.g. teller found in the file"
+                                     className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+                            </label>
+                          )}
                           <button onClick={() => recordPayment(inv)} disabled={busy !== null}
                                   className="btn-primary">
                             {busy === inv.id ? "Saving…" : "Save payment"}
@@ -821,17 +955,15 @@ export default function FeesPage() {
           </table>
         </div>
       )}
-      {/* choose which payment's receipt to print */}
+      {/* every payment on one bill: receipts, and putting mistakes right */}
       {receiptsFor && (
-        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-2xl">
+        <section id="payments-panel" className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-3xl">
           <div className="flex items-baseline justify-between gap-2">
             <p className="text-sm font-medium">
-              Receipts for {nameOf(receiptsFor.student_id)}
-              <span className="ml-2 font-normal text-xs text-ink-soft">
-                {receiptsFor.invoice_number} · {receiptsFor.status.replace("_", " ")}
-              </span>
+              Payments for {nameOf(receiptsFor.student_id)}
+              <span className="ml-2 font-normal text-xs text-ink-soft">{receiptsFor.invoice_number}</span>
             </p>
-            <button onClick={() => { setReceiptsFor(null); setReceiptList(null); }}
+            <button onClick={() => { setReceiptsFor(null); setReceiptList(null); setCancelling(null); }}
                     className="text-xs text-ink-soft underline underline-offset-2">Close</button>
           </div>
 
@@ -841,41 +973,59 @@ export default function FeesPage() {
           )}
           {receiptList && receiptList.length > 0 && (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-ink-soft">
-                  This invoice was paid in {receiptList.length} instalment
-                  {receiptList.length === 1 ? "" : "s"} — each has its own receipt.
-                </p>
-                {receiptList.length > 1 && (
-                  <button onClick={() => downloadInvoiceReceipts(receiptsFor)}
-                          disabled={busy !== null}
-                          className="rounded-md border border-line bg-white px-3 py-1.5 text-xs font-medium hover:border-ink disabled:opacity-40">
-                    {busy === `zip-${receiptsFor.id}` ? "Preparing…" : "Download all (.zip)"}
-                  </button>
-                )}
-              </div>
+              {receiptList.filter((p) => p.kind === "payment" && !p.cancelled).length > 1 && (
+                <button onClick={() => downloadInvoiceReceipts(receiptsFor)} disabled={busy !== null}
+                        className="rounded-md border border-line bg-white px-3 py-1.5 text-xs font-medium hover:border-ink disabled:opacity-40">
+                  {busy === `zip-${receiptsFor.id}` ? "Preparing…" : "Download all receipts (.zip)"}
+                </button>
+              )}
               <ul className="space-y-1">
-                {receiptList.map((p) => (
-                  <li key={p.payment_id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-white px-3 py-2 text-sm">
-                    <span>
-                      <b className="tabular">{ngn(p.amount)}</b>
-                      <span className="ml-2 text-xs text-ink-soft uppercase">{p.method}</span>
-                      <span className="ml-2 text-xs text-ink-soft font-mono">{p.reference}</span>
-                      <span className="ml-2 text-xs text-ink-soft">{p.paid_at ?? ""}</span>
-                    </span>
-                    <span className="flex gap-3">
-                      <button onClick={() => openPdf(`/api/fees/payments/${p.payment_id}/receipt`)}
-                              className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">
-                        View
-                      </button>
-                      <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
-                              className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">
-                        Download
-                      </button>
-                    </span>
-                  </li>
-                ))}
+                {receiptList.map((p) => {
+                  const label = entryLabel(p);
+                  const standing = p.kind === "payment" && !p.cancelled;
+                  return (
+                    <li key={p.payment_id} className="rounded border border-line bg-white px-3 py-2 text-sm space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                        <div className="min-w-0">
+                          <p>
+                            <b className={`tabular ${p.cancelled ? "line-through text-ink-soft" : ""}`}>{ngn(p.amount)}</b>
+                            {label
+                              ? <span className="ml-2 text-xs text-ink-soft">{label}</span>
+                              : <><span className="ml-2 text-xs text-ink-soft uppercase">{p.method}</span>
+                                  <span className="ml-2 text-xs text-ink-soft font-mono break-all">{p.reference}</span></>}
+                            {p.cancelled && <span className="ml-2 rounded-full bg-sanction/10 px-2 py-0.5 text-xs font-medium text-sanction">Cancelled</span>}
+                          </p>
+                          <p className="text-xs text-ink-soft">
+                            {p.paid_at}{p.entered_on !== p.paid_at && ` (entered ${p.entered_on})`}, by {p.recorded_by}
+                          </p>
+                          {p.cancelled && <p className="text-xs text-sanction">{p.cancelled.by}, {p.cancelled.on}: {p.cancel_reason}</p>}
+                          {!p.cancelled && p.note && <p className="text-xs text-ink-soft">{p.note}</p>}
+                          {p.cancel_request && <p className="text-xs text-brass-ink">Waiting for the admin: {p.cancel_request.by} asked to cancel it. {p.cancel_request.reason}</p>}
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {p.kind === "payment" && <>
+                            <button onClick={() => openPdf(`/api/fees/payments/${p.payment_id}/receipt`)}
+                                    className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">View receipt</button>
+                            <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
+                                    className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">Download</button>
+                          </>}
+                          {canEdit && standing && !p.cancel_request && p.recorded_by !== "system (online payment)" && cancelling !== p.payment_id && (
+                            <button onClick={() => setCancelling(p.payment_id)} disabled={busy !== null}
+                                    className="text-xs text-sanction underline underline-offset-2">
+                              {isAdmin ? "Cancel payment" : "Ask to cancel"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {cancelling === p.payment_id && (
+                        <ReasonForm title={`Cancel this payment of ${ngn(p.amount)}?`}
+                                    action={isAdmin ? "Cancel payment" : "Ask the admin"}
+                                    busy={busy !== null} onClose={() => setCancelling(null)}
+                                    onSubmit={(reason) => cancelPayment(p.payment_id, reason)} />
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
@@ -929,7 +1079,7 @@ export default function FeesPage() {
           {debtors && (
             <span className="text-sm text-ink-soft pb-2">
               {debtors.count} debtor{debtors.count === 1 ? "" : "s"} ·
-              &nbsp;owed <b className="tabular text-sanction">₦{debtors.total_outstanding.toLocaleString()}</b>
+              &nbsp;owed <b className="tabular text-sanction">{ngn(debtors.total_outstanding)}</b>
             </span>
           )}
         </div>
@@ -968,7 +1118,7 @@ export default function FeesPage() {
                       )}
                     </td>
                     <td className="px-3 py-2 text-right tabular font-medium text-sanction">
-                      ₦{d.outstanding.toLocaleString()}
+                      {ngn(d.outstanding)}
                     </td>
                   </tr>
                 ))}
@@ -999,23 +1149,36 @@ export default function FeesPage() {
                   className="btn-secondary">
             {reconBusy ? "Loading…" : "Show the day"}
           </button>
-          {recon && recon.count > 0 && (
+          {recon && dayReceipts > 0 && (
             <button onClick={downloadDayReceipts} disabled={reconBusy || busy !== null}
                     title="Download every receipt for this date as one zip file"
                     className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-40">
-              {busy === "zip" ? "Preparing…" : `Download all ${recon.count} receipt${recon.count === 1 ? "" : "s"} (.zip)`}
+              {busy === "zip" ? "Preparing…" : `Download ${dayReceipts} receipt${dayReceipts === 1 ? "" : "s"} (.zip)`}
             </button>
           )}
           {recon && (
             <span className="text-sm text-ink-soft pb-2">
-              {recon.count} payment{recon.count === 1 ? "" : "s"} ·
-              &nbsp;total <b className="tabular">₦{recon.grand_total.toLocaleString()}</b>
+              {recon.count} {recon.count === 1 ? "entry" : "entries"} ·
+              &nbsp;total <b className="tabular">{ngn(recon.grand_total)}</b>
             </span>
           )}
         </div>
 
         {recon && recon.count === 0 && (
           <p className="text-sm text-ink-soft">No payments recorded on {recon.date}.</p>
+        )}
+
+        {recon && recon.entered_under_other_dates.length > 0 && (
+          <div className="rounded-md border border-brass bg-brass/10 p-3 text-sm space-y-1">
+            <p className="font-medium">Typed in on this day, but dated another day</p>
+            <ul className="text-xs space-y-0.5">
+              {recon.entered_under_other_dates.map((p) => (
+                <li key={p.payment_id} className="break-words">
+                  <b className="tabular">{ngn(p.amount)}</b> {p.student}, {p.reference}, dated {p.paid_at}, by {p.recorded_by}{p.note ? `: ${p.note}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {recon && recon.count > 0 && (
@@ -1025,7 +1188,7 @@ export default function FeesPage() {
                 <span key={m.method}
                       className="rounded-full border border-line bg-paper px-3 py-1 text-xs">
                   <b className="uppercase">{m.method}</b> · {m.count} ·
-                  &nbsp;<span className="tabular">₦{m.total.toLocaleString()}</span>
+                  &nbsp;<span className="tabular">{ngn(m.total)}</span>
                 </span>
               ))}
             </div>
@@ -1046,19 +1209,25 @@ export default function FeesPage() {
                 <tbody>
                   {recon.payments.map((p, i) => (
                     <tr key={p.payment_id} className={i % 2 ? "bg-paper/50" : ""}>
-                      <td className="px-3 py-2 font-mono text-xs">{p.reference}</td>
+                      <td className="px-3 py-2 font-mono text-xs">
+                        {p.kind === "payment" ? p.reference : <span className="font-sans text-ink-soft">{entryLabel(p)}</span>}
+                        {p.cancelled && <span className="block font-sans text-sanction">Cancelled since</span>}
+                        {p.entered_on !== recon.date && p.kind === "payment" && (
+                          <span className="block font-sans text-brass-ink">Entered {p.entered_on}{p.note ? `: ${p.note}` : ""}</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">{p.student}
                         <span className="ml-1 text-xs text-ink-soft">{p.admission_number}</span>
                       </td>
                       <td className="px-3 py-2 text-xs">{p.invoice_number}</td>
-                      <td className="px-3 py-2 text-right tabular">₦{p.amount.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-right tabular">{ngn(p.amount)}</td>
                       <td className="px-3 py-2 uppercase text-xs">{p.method}</td>
                       <td className="px-3 py-2">{p.recorded_by}</td>
                       <td className="px-3 py-2 text-right">
-                        <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
+                        {p.kind === "payment" && <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
                                 className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">
                           Download
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))}
@@ -1074,7 +1243,7 @@ export default function FeesPage() {
                         className="rounded-md border border-line bg-white px-3 py-1.5 text-xs">
                     <b>{r.recorded_by}</b> · <span className="uppercase">{r.method}</span> ·
                     {" "}{r.count} payment{r.count === 1 ? "" : "s"} ·
-                    &nbsp;<b className="tabular">₦{r.total.toLocaleString()}</b>
+                    &nbsp;<b className="tabular">{ngn(r.total)}</b>
                   </span>
                 ))}
               </div>
