@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
 import { askApproval, failure, SENT } from "@/lib/approvals";
+import { useCanEditMoney } from "@/lib/useCanEditMoney";
 import { useToast } from "@/components/Toast";
 
 type Salary = { staff_user_id: string; name: string; role: string; gross: number; deduction: number; net: number; is_active: boolean; has_salary: boolean };
@@ -17,6 +18,7 @@ const ROLE_LABEL: Record<string, string> = { school_admin: "Admin", principal: "
 
 export default function PayrollPage() {
   const { ok, err } = useToast();
+  const canEdit = useCanEditMoney() === true;
   const [salaries, setSalaries] = useState<Salary[]>([]);
   const [edits, setEdits] = useState<Record<string, { gross: string; deduction: string }>>({});
   const [runs, setRuns] = useState<Run[]>([]);
@@ -74,14 +76,14 @@ export default function PayrollPage() {
       <div className="text-sm"><Link href="/dashboard/finance" className="text-ink-soft hover:underline">← Finance</Link></div>
       <header>
         <h1 className="text-2xl font-bold">Payroll</h1>
-        <p className="text-ink-soft text-sm mt-1">Set each staff member’s salary, then run payroll month by month.</p>
+        <p className="text-ink-soft text-sm mt-1">{canEdit ? "Set each staff member’s salary, then run payroll month by month." : "What each member of staff earns, and every month that was paid."}</p>
       </header>
 
       {/* run payroll */}
       <div className="rounded-xl border border-line bg-card p-4 flex flex-wrap items-end gap-3">
-        <div><label className="block text-xs text-ink-soft mb-1">Run payroll for</label>
+        {canEdit && <><div><label className="block text-xs text-ink-soft mb-1">Run payroll for</label>
           <input type="month" className={field} value={month} onChange={e => setMonth(e.target.value)} /></div>
-        <button onClick={createRun} className="btn-primary">Run payroll</button>
+        <button onClick={createRun} className="btn-primary">Run payroll</button></>}
         <p className="text-sm text-ink-soft ml-auto">Monthly salary bill: <span className="font-semibold text-ink tabular">{naira(monthlyTotal)}</span></p>
       </div>
 
@@ -100,15 +102,15 @@ export default function PayrollPage() {
                 <div className="border-t border-line px-4 py-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm text-ink-soft">
-                      {openRun.waiting ? "An admin or the principal must approve this before anyone is paid."
-                        : openRun.status === "draft" ? "Check the figures, then ask someone else to approve them."
+                      {openRun.waiting ? "The principal or proprietor must approve this before anyone is paid."
+                        : openRun.status === "draft" ? "Check the figures, then ask the principal or proprietor to approve them."
                         : `${openRun.paid_count} of ${openRun.staff_count} paid`}
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {openRun.status === "draft" && !openRun.waiting && <button onClick={() => askToPay(r)} className="btn-primary btn-sm">Ask for approval</button>}
+                      {canEdit && openRun.status === "draft" && !openRun.waiting && <button onClick={() => askToPay(r)} className="btn-primary btn-sm">Ask for approval</button>}
                       {openRun.waiting && <Link href="/dashboard/approvals" className="btn-secondary btn-sm">Open Approvals</Link>}
-                      {openRun.status === "approved" && <button onClick={() => payAll(r.id)} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90">Mark all paid</button>}
-                      {openRun.status !== "paid" && !openRun.waiting && openRun.paid_count === 0 && <button onClick={() => delRun(r.id)} className="btn-danger-outline btn-sm">Delete run</button>}
+                      {canEdit && openRun.status === "approved" && <button onClick={() => payAll(r.id)} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90">Mark all paid</button>}
+                      {canEdit && openRun.status !== "paid" && !openRun.waiting && openRun.paid_count === 0 && <button onClick={() => delRun(r.id)} className="btn-danger-outline btn-sm">Delete run</button>}
                     </div>
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-line">
@@ -122,7 +124,7 @@ export default function PayrollPage() {
                           <td className="px-3 py-2 text-right tabular font-medium">{naira(p.net)}</td>
                           <td className="px-3 py-2 text-right">
                             {p.paid ? <span className="text-ledger text-xs font-medium">Paid {p.paid_on}</span>
-                              : openRun.status === "draft" ? <span className="text-xs text-ink-soft">Not paid</span>
+                              : !canEdit || openRun.status === "draft" ? <span className="text-xs text-ink-soft">Not paid</span>
                               : <button onClick={() => paySlip(r.id, p.id)} className="rounded-md border border-ledger text-ledger px-2.5 py-1 text-xs font-medium hover:bg-ledger hover:text-white">Mark paid</button>}
                           </td>
                         </tr>))}</tbody>
@@ -149,10 +151,10 @@ export default function PayrollPage() {
                 return (
                   <tr key={s.staff_user_id} className={i % 2 ? "bg-paper/50" : ""}>
                     <td className="px-3 py-2">{s.name} <span className="text-ink-soft text-xs">· {ROLE_LABEL[s.role] ?? s.role}</span></td>
-                    <td className="px-3 py-2"><input type="number" className={`${field} w-28`} value={e ? e.gross : String(s.gross)} onChange={ev => edit(s.staff_user_id, "gross", ev.target.value)} /></td>
-                    <td className="px-3 py-2"><input type="number" className={`${field} w-24`} value={e ? e.deduction : String(s.deduction)} onChange={ev => edit(s.staff_user_id, "deduction", ev.target.value)} /></td>
+                    <td className="px-3 py-2">{canEdit ? <input type="number" className={`${field} w-28`} value={e ? e.gross : String(s.gross)} onChange={ev => edit(s.staff_user_id, "gross", ev.target.value)} /> : Number(s.gross).toLocaleString("en-NG")}</td>
+                    <td className="px-3 py-2">{canEdit ? <input type="number" className={`${field} w-24`} value={e ? e.deduction : String(s.deduction)} onChange={ev => edit(s.staff_user_id, "deduction", ev.target.value)} /> : Number(s.deduction).toLocaleString("en-NG")}</td>
                     <td className="px-3 py-2 text-right tabular font-medium">{naira(gross - ded)}</td>
-                    <td className="px-3 py-2 text-right"><button onClick={() => saveSalary(s)} className="btn-primary btn-sm">Save</button></td>
+                    <td className="px-3 py-2 text-right">{canEdit && <button onClick={() => saveSalary(s)} className="btn-primary btn-sm">Save</button>}</td>
                   </tr>
                 );
               })}

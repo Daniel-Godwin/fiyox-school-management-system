@@ -123,13 +123,14 @@ async def test_closing_the_day_locks_its_cash(money):  # noqa: F811
     # the bursar cannot sign, the principal can, once
     sign = f"/api/fees/cash/{cid}/sign"
     assert (await m.c.post(sign, headers=m.bursar)).status_code == 403
+    assert (await m.c.post(sign, headers=m.admin)).status_code == 403
     assert (await m.c.post(sign, headers=p)).json()["signed_by"] == "Ngozi Head"
-    assert (await m.c.post(sign, headers=m.admin)).status_code == 409
+    assert (await m.c.post(sign, headers=m.chief)).status_code == 409
 
-    # only the admin reopens, and the first count stays on record
+    # only the principal or proprietor reopens, and the first count stays on record
     again = f"/api/fees/cash/{cid}/reopen"
-    assert (await m.c.post(again, headers=p, json={"reason": "mistake"})).status_code == 403
-    assert (await m.c.post(again, headers=m.admin, json={"reason": "Missed a teller"})).status_code == 200
+    assert (await m.c.post(again, headers=m.admin, json={"reason": "mistake"})).status_code == 403
+    assert (await m.c.post(again, headers=p, json={"reason": "Missed a teller"})).status_code == 200
     assert (await m.pay(inv, "TLR-2", 100)).status_code == 200
     assert (await m.c.post("/api/fees/cash/close", headers=m.admin,
                            json={"day": today, "counted": 5100})).status_code == 201

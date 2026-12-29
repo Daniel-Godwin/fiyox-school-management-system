@@ -24,8 +24,8 @@ function Difference({ value }: { value: number }) {
 }
 
 /** Count the day's cash, have someone else sign it, and lock it. */
-export default function CashClosing({ day, canCount, isAdmin, onPickDay, refresh }: {
-  day: string; canCount: boolean; isAdmin: boolean;
+export default function CashClosing({ day, canCount, decides, onPickDay, refresh }: {
+  day: string; canCount: boolean; decides: boolean;
   onPickDay: (day: string) => void; refresh: unknown;
 }) {
   const toast = useToast();
@@ -151,7 +151,7 @@ export default function CashClosing({ day, canCount, isAdmin, onPickDay, refresh
                                   send(`${c.id}/sign`, null, "Signed.");
                               }}>Sign</button>
                     )}
-                    {isAdmin && !c.reopened && reopening !== c.id && (
+                    {decides && !c.reopened && reopening !== c.id && (
                       <button disabled={busy} onClick={() => setReopening(c.id)}
                               className="text-xs text-ink-soft underline underline-offset-2 hover:text-sanction">Reopen</button>
                     )}

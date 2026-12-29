@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, me, User } from "@/lib/api";
 import OwnerDashboard from "@/components/OwnerDashboard";
+import DaySummary from "@/components/DaySummary";
 import { StatTile } from "@/components/ui";
 
 const I = {
@@ -55,6 +56,7 @@ export default function Overview() {
       // the platform owner gets a dedicated dashboard (OwnerDashboard) that does
       // its own data loading, so skip the single-school staff fetches here
       if (u.role === "super_admin") return;
+      const owns = u.role === "proprietor";     // DaySummary loads its own figures
       const staff = ["school_admin", "teacher", "bursar"].includes(u.role);
 
       api<Term[]>("/api/academics/terms").then((ts) => {
@@ -69,7 +71,7 @@ export default function Overview() {
         }
       }).catch(() => {});
 
-      if (staff || u.role === "principal") {
+      if (staff || owns || u.role === "principal") {
         api<Student[]>("/api/students").then((s) => setStudents(s.length)).catch(() => {});
       }
       if (u.role === "principal") {
@@ -111,6 +113,7 @@ export default function Overview() {
   const isAdmin = ["super_admin", "school_admin"].includes(user.role);
   const isBursar = ["super_admin", "school_admin", "bursar"].includes(user.role);
   const isPrincipal = user.role === "principal";
+  const isProprietor = user.role === "proprietor";
   const family = user.role === "parent" || user.role === "student";
 
   const today = new Date().toLocaleDateString("en-GB", {
@@ -128,7 +131,7 @@ export default function Overview() {
           <p className="mt-2 max-w-xl text-sm text-white/80">
             {term
               ? <>Your school is in the <b className="text-white">{term.name} term</b> of the {term.session} session.</>
-              : (staff || isPrincipal)
+              : (staff || isPrincipal || isProprietor)
                 ? "This is where your school's day-to-day work happens."
                 : "Follow your ward's results, fees and attendance here."}
             {term?.next_term_begins && <span className="ml-1 text-white/70">Next term begins {term.next_term_begins}.</span>}
@@ -216,6 +219,23 @@ export default function Overview() {
             {isAdmin && <QuickLink href="/dashboard/end-of-term" label="End of term" />}
           </div>
         </section>
+      )}
+
+      {isProprietor && (
+        <>
+          <DaySummary canSwitchEmail />
+          <section>
+            <h2 className="text-sm font-semibold mb-3">Look closer</h2>
+            <div className="flex flex-wrap gap-2">
+              <QuickLink href="/dashboard/fees" label="Fees and debtors" />
+              <QuickLink href="/dashboard/finance" label="Finance" />
+              <QuickLink href="/dashboard/finance/payroll" label="Payroll" />
+              <QuickLink href="/dashboard/activity" label="Who did what" />
+              <QuickLink href="/dashboard/analytics" label="Results" />
+              <QuickLink href="/dashboard/students" label={students === null ? "Students" : `${students.toLocaleString()} students`} />
+            </div>
+          </section>
+        </>
       )}
 
       {isPrincipal && (

@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api/approvals", tags=["approvals"])
 View = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN, Role.PRINCIPAL))
 Ask = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN))
 Decide = Depends(require_roles(*approvals.DECIDERS))
+Answer = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN, *approvals.DECIDERS))
 
 
 def _refused(e: MoneyRefused) -> HTTPException:
@@ -128,12 +129,12 @@ class AnswerIn(BaseModel):
 
 @router.post("/{approval_id}/decline")
 async def decline(approval_id: str, payload: AnswerIn, request: Request, db: DbDep,
-                  user: Annotated[User, View]):
-    """An admin or the principal says no; whoever asked may take it back."""
+                  user: Annotated[User, Answer]):
+    """The principal or proprietor says no; whoever asked may take it back."""
     actor = actor_id(user)
     a = await db.get(Approval, approval_id)
     if user.role not in approvals.DECIDERS and (a is None or a.requested_by != actor):
-        raise HTTPException(403, "Only an admin or the principal can decide this")
+        raise HTTPException(403, "Only the principal or proprietor can decide this")
     try:
         a = await approvals.refuse(
             db, school_id=tenant_scope(user), approval_id=approval_id, actor=actor,

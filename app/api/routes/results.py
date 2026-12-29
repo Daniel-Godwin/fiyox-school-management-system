@@ -106,7 +106,7 @@ async def preview_scores(
     """
     from app.models.cbt import CBTExam
     school_id = tenant_scope(user)
-    if user.role != Role.PRINCIPAL:
+    if user.role not in (Role.PRINCIPAL, Role.PROPRIETOR):
         await assert_may_touch_scores(db, user, school_id, subject_id, arm_id)
 
     comps = sorted((await db.execute(select(AssessmentComponent).where(
@@ -613,7 +613,7 @@ async def update_term_result(
 # ---------- View a report card (scoped by who's asking) ----------
 async def _can_view(db, user: User, student: Student) -> bool:
     # admin/principal: full oversight within the tenant
-    if user.role in (Role.SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.PRINCIPAL):
+    if user.role in (Role.SUPER_ADMIN, Role.SCHOOL_ADMIN, Role.PRINCIPAL, Role.PROPRIETOR):
         return True
     # teacher: only for a student in a class they teach (any subject) or are the
     # form master of — not every student in the school

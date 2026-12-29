@@ -22,6 +22,6 @@ export async function askApproval(kind: Kind, recordId: string, reason: string, 
   return a;
 }
 
-export const SENT = "Sent for approval. Nothing changes until an admin or the principal agrees.";
+export const SENT = "Sent for approval. Nothing changes until the principal or proprietor agrees.";
 export const failure = (e: unknown) =>
   e instanceof ApiError ? e.message : "Could not reach Fiyox. Check your connection.";

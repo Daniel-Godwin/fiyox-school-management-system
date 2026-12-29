@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { api, ApiError } from "@/lib/api";
 import { PageHeader } from "@/components/ui";
+import { useIsProprietor } from "@/lib/useCanEditMoney";
 import NavIcon from "@/components/NavIcons";
 
-type Role = "school_admin" | "bursar" | "teacher" | "parent" | "student";
+type Role = "proprietor" | "principal" | "school_admin" | "bursar" | "teacher" | "parent" | "student";
 type UserRow = {
   id: string; email: string; role: Role; first_name: string; last_name: string;
   phone: string | null; phone_verified: boolean; email_verified: boolean;
@@ -32,10 +33,13 @@ const ROLES: { value: Role; label: string }[] = [
   { value: "school_admin", label: "School admin" },
 ];
 
-const ROLE_LABEL: Record<string, string> = Object.fromEntries(
-  ROLES.map((r) => [r.value, r.label]));
+const ROLE_LABEL: Record<string, string> = {
+  ...Object.fromEntries(ROLES.map((r) => [r.value, r.label])),
+  principal: "Principal", proprietor: "Proprietor",
+};
 
 export default function UsersPage() {
+  const owns = useIsProprietor();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [filter, setFilter] = useState<Role | "">("");
@@ -244,6 +248,7 @@ export default function UsersPage() {
       teacher: "Their sign-in stops immediately and their subject assignments end so the sheets can be reassigned. Marks they entered remain, with their name on the audit trail.",
       parent: "Their sign-in stops immediately and their links to children are removed. The students themselves are untouched.",
       bursar: "Their sign-in stops immediately. Payments they recorded remain on the record under their name.",
+      principal: "Their sign-in stops immediately. Until there is a new principal, money requests wait for you.",
       school_admin: "Their sign-in stops immediately. The school must always keep at least one active admin.",
       student: "Their sign-in stops immediately. Their academic records are untouched.",
     };
@@ -290,13 +295,20 @@ export default function UsersPage() {
 
   // The per-user action buttons, shared by the phone card list and the desktop
   // table so the two never drift apart.
-  const rowActions = (u: UserRow) => (
+  // whoever can reset a password can sign in with it, so an account with the
+  // final word on money is out of the admin's reach
+  const locked = (u: UserRow) => u.role === "proprietor" || (u.role === "principal" && !owns);
+  const rowActions = (u: UserRow) => locked(u) ? (
+    <span className="text-xs text-ink-soft">
+      {u.role === "proprietor" ? "Changed by Fiyox support only" : "Changed by the proprietor or Fiyox support"}
+    </span>
+  ) : (
     <>
       <button onClick={() => openEdit(u)} disabled={busy !== null}
               className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
         Edit
       </button>
-      {u.role === "parent" && (
+      {u.role === "parent" && !owns && (
         <button onClick={() => openWards(u)} disabled={busy !== null}
                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
           Children
@@ -329,7 +341,7 @@ export default function UsersPage() {
 
   // flag staff whose email is not verified — catches fake/placeholder addresses
   // left over from testing before a pilot goes live
-  const STAFF = ["school_admin", "principal", "bursar", "teacher"];
+  const STAFF = ["school_admin", "proprietor", "principal", "bursar", "teacher"];
   const emailBadge = (u: UserRow) =>
     STAFF.includes(u.role) && u.email ? (
       <span
@@ -348,7 +360,7 @@ export default function UsersPage() {
   );
 
   const stats = useMemo(() => {
-    const staffRoles = ["school_admin", "principal", "bursar", "teacher"];
+    const staffRoles = ["school_admin", "proprietor", "principal", "bursar", "teacher"];
     return {
       total: users.length,
       active: users.filter((u) => u.is_active).length,
@@ -387,6 +399,7 @@ export default function UsersPage() {
             <select value={form.role}
                     onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
                     className="w-full rounded border border-line px-2 py-1.5 text-sm bg-white">
+              {owns && <option value="principal">Principal</option>}
               {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </label>
@@ -483,8 +496,8 @@ export default function UsersPage() {
         )}
       </section>
 
-      {/* teaching assignments */}
-      <section className="rounded-lg border border-line bg-card p-4 space-y-3 max-w-3xl">
+      {/* teaching assignments: the admin's work, so the proprietor is not shown it here */}
+      {!owns && <section className="rounded-lg border border-line bg-card p-4 space-y-3 max-w-3xl">
         <div>
           <p className="text-sm font-medium">Teaching assignments</p>
           <p className="text-xs text-ink-soft">
@@ -565,7 +578,7 @@ export default function UsersPage() {
             Create a teacher account above first, then assign their subjects here.
           </p>
         )}
-      </section>
+      </section>}
 
       {/* correct a mistake in an account */}
       {editing && (

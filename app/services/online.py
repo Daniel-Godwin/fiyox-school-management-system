@@ -430,7 +430,7 @@ async def compare_day(db: AsyncSession, day: date) -> GatewayCheck:
 
 async def alert(db: AsyncSession) -> int:
     """Email whoever must act on a problem, once per problem: the school's
-    bursars and admins, or the platform owner for money with no school."""
+    bursars, admins and proprietor, or the platform owner for money with no school."""
     rows = (await db.execute(select(OnlinePayment).where(
         OnlinePayment.problem.is_not(None), OnlinePayment.handled_at.is_(None),
         OnlinePayment.alerted_at.is_(None)).limit(50))).scalars().all()
@@ -440,7 +440,7 @@ async def alert(db: AsyncSession) -> int:
         o.alerted_at = datetime.now(timezone.utc)
         text, reference, school_id = o.problem, o.reference, o.school_id
         await db.commit()
-        roles = [Role.BURSAR, Role.SCHOOL_ADMIN] if school_id else [Role.SUPER_ADMIN]
+        roles = [Role.BURSAR, Role.SCHOOL_ADMIN, Role.PROPRIETOR] if school_id else [Role.SUPER_ADMIN]
         for email in (await db.execute(select(User.email).where(
                 User.school_id == school_id, User.role.in_(roles),
                 User.is_active.is_(True), User.deleted_at.is_(None)))).scalars().all():

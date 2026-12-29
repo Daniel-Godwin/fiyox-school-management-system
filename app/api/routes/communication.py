@@ -51,7 +51,7 @@ async def list_announcements(db: DbDep, user: CurrentUser):
     stmt = select(Announcement).where(Announcement.school_id == school_id,
                                       Announcement.deleted_at.is_(None))
 
-    if user.role in (Role.SCHOOL_ADMIN, Role.SUPER_ADMIN, Role.BURSAR):
+    if user.role in (Role.SCHOOL_ADMIN, Role.SUPER_ADMIN, Role.BURSAR, Role.PROPRIETOR):
         pass  # staff/admin see everything, drafts included
     else:
         group = ROLE_TARGET.get(user.role)

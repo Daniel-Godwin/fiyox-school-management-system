@@ -10,6 +10,7 @@ from app.core.acting import actor_id
 from app.core.deps import DbDep, require_roles, tenant_scope
 from app.models.fees import CashClosing, Payment, PaymentMethod
 from app.models.school import Role, User
+from app.services.approvals import DECIDERS
 from app.services.audit import record_audit
 from app.services.cash import closing_for, expected_cash, lock_school
 from app.services.payments import school_today
@@ -19,7 +20,7 @@ router = APIRouter(prefix="/api/fees/cash", tags=["cash"])
 
 View = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN, Role.PRINCIPAL))
 Count = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN))
-Sign = Depends(require_roles(Role.SCHOOL_ADMIN, Role.PRINCIPAL))
+Sign = Depends(require_roles(*DECIDERS))
 LOOK_BACK = 30
 
 
@@ -34,7 +35,7 @@ async def _out(db, c: CashClosing, viewer: User) -> dict:
         "reopened": ({"by": names.get(c.reopened_by), "reason": c.reopen_reason}
                      if c.reopened_at else None),
         "can_sign": (c.signed_at is None and c.reopened_at is None
-                     and viewer.role in (Role.SCHOOL_ADMIN, Role.PRINCIPAL)
+                     and viewer.role in DECIDERS
                      and c.created_by != actor_id(viewer)),
     }
 
@@ -147,7 +148,7 @@ class ReopenIn(BaseModel):
 @router.post("/{closing_id}/reopen")
 async def reopen_day(
     closing_id: str, payload: ReopenIn, request: Request, db: DbDep,
-    user: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN))],
+    user: Annotated[User, Sign],
 ):
     """Unlock a day to put something right. The old count stays on record and
     the day must be counted again."""

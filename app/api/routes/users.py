@@ -10,6 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select, func
 from pydantic import BaseModel
+from app.core.acting import acting_owner
 from app.core.deps import DbDep, require_roles, tenant_scope
 from app.core.security import hash_password
 from app.models.school import User, Role
@@ -22,21 +23,32 @@ from app.services.audit import record_audit
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 AdminOnly = Depends(require_roles(Role.SCHOOL_ADMIN))
+# the proprietor manages accounts too, above all the principal's
+Keeper = Depends(require_roles(Role.SCHOOL_ADMIN, Role.PROPRIETOR))
+
+
+def _may_manage(keeper: User, role: Role) -> None:
+    """Whoever can reset an account's password or email can sign in as that
+    person. So nobody may touch an account whose word on money outranks theirs."""
+    if role == Role.PROPRIETOR and not acting_owner.get():
+        raise HTTPException(403, "Only Fiyox support can change a proprietor's account")
+    if (role == Role.PRINCIPAL and keeper.role != Role.PROPRIETOR
+            and not acting_owner.get()):
+        raise HTTPException(403, "Only the proprietor or Fiyox support can change the "
+                                 "principal's account")
 
 
 @router.post("", response_model=UserCreatedOut, status_code=status.HTTP_201_CREATED)
 async def create_user(
     payload: UserCreate, request: Request, db: DbDep,
-    admin: Annotated[User, AdminOnly],
+    admin: Annotated[User, Keeper],
 ):
     school_id = tenant_scope(admin)
     ip = request.client.host if request.client else None
 
     if payload.role == Role.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Cannot create platform admins")
-    if payload.role == Role.PRINCIPAL:
-        raise HTTPException(status_code=403,
-                            detail="Principal accounts are created by the platform owner")
+    _may_manage(admin, payload.role)
 
     # normalise so logins (which are case-insensitive) always match, and so a
     # duplicate check can't be fooled by casing/whitespace. Emails are unique
@@ -116,7 +128,7 @@ class UserEditIn(BaseModel):
 @router.patch("/{user_id}")
 async def edit_user(
     user_id: str, payload: UserEditIn, request: Request, db: DbDep,
-    admin: Annotated[User, AdminOnly],
+    admin: Annotated[User, Keeper],
 ):
     """Correct a mistake in an account — a misspelt name, a wrong email or phone.
 
@@ -129,6 +141,7 @@ async def edit_user(
     user = await db.get(User, user_id)
     if not user or user.school_id != school_id:
         raise HTTPException(status_code=404, detail="User not found")
+    _may_manage(admin, user.role)
 
     changes = {}
     if payload.email and payload.email.lower() != user.email:
@@ -176,7 +189,7 @@ async def edit_user(
 @router.delete("/{user_id}")
 async def offboard_user(
     user_id: str, request: Request, db: DbDep,
-    admin: Annotated[User, AdminOnly],
+    admin: Annotated[User, Keeper],
 ):
     """Offboard someone who has left the school — staff who resigned, a parent
     whose last ward has gone.
@@ -197,6 +210,7 @@ async def offboard_user(
     user = await db.get(User, user_id)
     if not user or user.school_id != school_id or user.deleted_at:
         raise HTTPException(status_code=404, detail="User not found")
+    _may_manage(admin, user.role)
 
     if user.id == admin.id:
         raise HTTPException(status_code=400,
@@ -270,12 +284,13 @@ async def offboard_user(
 @router.patch("/{user_id}/status")
 async def set_status(
     user_id: str, payload: UserStatusIn, request: Request, db: DbDep,
-    admin: Annotated[User, AdminOnly],
+    admin: Annotated[User, Keeper],
 ):
     school_id = tenant_scope(admin)
     user = await db.get(User, user_id)
     if not user or user.school_id != school_id:
         raise HTTPException(status_code=404, detail="User not found")
+    _may_manage(admin, user.role)
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="You cannot deactivate yourself")
     old = user.is_active
@@ -292,13 +307,14 @@ async def set_status(
 @router.post("/{user_id}/reset-password")
 async def reset_password(
     user_id: str, request: Request, db: DbDep,
-    admin: Annotated[User, AdminOnly],
+    admin: Annotated[User, Keeper],
 ):
     """Admin issues a fresh temporary password (shown once)."""
     school_id = tenant_scope(admin)
     user = await db.get(User, user_id)
     if not user or user.school_id != school_id:
         raise HTTPException(status_code=404, detail="User not found")
+    _may_manage(admin, user.role)
     temp = secrets.token_urlsafe(8)
     user.hashed_password = hash_password(temp)
     user.must_change_password = True

@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.models import Base
 from app.api import api_router
-from app.services.online import run_forever
+from app.services import daily, online
 
 logger = logging.getLogger("fiyox")
 
@@ -36,12 +36,16 @@ async def lifespan(app: FastAPI):
             "SECRET_KEY is still the built-in default in production. Set a strong, "
             "secret SECRET_KEY immediately and rotate it — tokens are forgeable "
             "until you do.")
-    # look again at open checkouts and compare each day with Paystack
-    watcher = (asyncio.create_task(run_forever(SessionLocal))
-               if settings.ENV == "prod" and settings.PAYSTACK_SECRET_KEY else None)
+    loops = []
+    if settings.ENV == "prod":
+        # each proprietor's morning summary
+        loops.append(asyncio.create_task(daily.run_forever(SessionLocal)))
+        if settings.PAYSTACK_SECRET_KEY:
+            # look again at open checkouts and compare each day with Paystack
+            loops.append(asyncio.create_task(online.run_forever(SessionLocal)))
     yield
-    if watcher:
-        watcher.cancel()
+    for loop in loops:
+        loop.cancel()
 
 
 app = FastAPI(title=settings.APP_NAME, version="0.1.0", lifespan=lifespan)
