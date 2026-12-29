@@ -26,7 +26,7 @@ class Bank:
     """What Paystack would answer."""
 
     def __init__(self):
-        self.tx, self.started, self.down = {}, [], False
+        self.tx, self.started, self.down, self.refunds = {}, [], False, []
         self.subs = {SUB: {"account_name": "GSS IKEJA FEES", "business_name": "GSS Ikeja",
                            "settlement_bank": "Test Bank", "account_number": "0123456789",
                            "percentage_charge": 0, "active": True, "currency": "NGN"}}
@@ -40,7 +40,14 @@ class Bank:
         if path == "/transaction":
             return {"data": [t for t in self.tx.values() if t["status"] == "success"]
                     if params["page"] == 1 else []}
+        if path == "/refund":
+            want = str(params.get("transaction", ""))
+            return {"data": [r for r in self.refunds
+                             if not want or str(r["transaction"]) == want]
+                    if params["page"] == 1 else []}
         key = path.rsplit("/", 1)[1]
+        if key.isdigit():
+            return {"data": next(t for t in self.tx.values() if t["id"] == int(key))}
         found = (self.tx if "verify" in path else self.subs).get(key)
         if found is None:
             raise paystack.GatewayRefused(404, "not found")
@@ -49,10 +56,16 @@ class Bank:
     def pays(self, reference, naira=None, **more):
         ask = next((s for s in self.started if s["reference"] == reference), None)
         self.tx[reference] = {
-            "status": "success", "reference": reference, "currency": "NGN",
+            "id": 900 + len(self.tx), "status": "success", "reference": reference,
+            "currency": "NGN",
             "amount": int(naira * 100) if naira else ask["amount"], "fees": 15000,
             "channel": "card", "paid_at": datetime.now(timezone.utc).isoformat(),
             "subaccount": {"subaccount_code": SUB}, "metadata": ask and ask["metadata"], **more}
+
+
+    def refunds_to(self, reference, naira, status="processed"):
+        self.refunds.append({"id": 50 + len(self.refunds), "status": status,
+                             "transaction": self.tx[reference]["id"], "amount": naira * 100})
 
 
 @pytest.fixture
@@ -294,6 +307,43 @@ async def test_refunds_in_part_and_whole(shop):
     assert [p.refund_of for p in pays[1:]] == [pays[0].id] * 2
     receipt = (await m.c.get(f"/api/receipts/{pays[0].receipt_code}")).json()
     assert receipt["refunded"] == full
+
+
+async def test_a_refund_is_counted_once_whoever_says_so(shop):
+    m = shop
+    ref = (await m.begin()).json()["reference"]
+    m.bank.pays(ref)
+    await m.back(ref)
+    m.bank.refunds_to(ref, 700, status="pending")
+    await m.c.post("/api/online/platform/compare", headers=m.owner)
+    assert (await m.paid())["balance"] == 0             # not yet gone through
+
+    # the message never came: the nightly check finds it
+    m.bank.refunds[0]["status"] = "processed"
+    m.bank.tx[ref]["status"] = "reversed"
+    c = (await m.c.post("/api/online/platform/compare", headers=m.owner)).json()
+    assert c["problems"] == 0 and (await m.paid())["balance"] == 700
+    # then it does come, under another name, or with none
+    for name in ("TRF_other", None):
+        await m.tell("refund.processed", {"transaction_reference": ref, "amount": "70000",
+                                          "refund_reference": name})
+    assert (await m.paid())["balance"] == 700
+
+    # the message first, before Paystack's own list shows it
+    await m.tell("refund.processed", {"transaction_reference": ref, "amount": "30000",
+                                      "refund_reference": None})
+    assert (await m.paid())["balance"] == 1000
+    m.bank.refunds_to(ref, 300)
+    await m.c.post("/api/online/platform/compare", headers=m.owner)
+    assert (await m.paid())["balance"] == 1000
+    # a second one of the same size is a new refund
+    m.bank.refunds_to(ref, 300)
+    await m.tell("refund.processed", {"transaction_reference": ref, "amount": "30000"})
+    assert (await m.paid())["balance"] == 1300
+    assert (await m.seen())["payments"][0]["problem"] is None
+
+    await m.tell("refund.needs-attention", {"transaction_reference": ref, "amount": "5000"})
+    assert "bank account number" in (await m.seen())["payments"][0]["problem"]
 
 
 async def test_a_dispute_is_raised_and_a_new_word_reopens_it(shop):

@@ -325,6 +325,7 @@ async def compare_now(db: DbDep, owner: Annotated[User, Owner]):
         raise HTTPException(503, "Fiyox has no Paystack key yet")
     try:
         await online.sweep(db)
+        await online.check_refunds(db)
         for n in (1, 0):
             await online.compare_day(db, school_today() - timedelta(days=n))
     except (GatewayDown, GatewayRefused):

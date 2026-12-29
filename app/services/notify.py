@@ -108,6 +108,10 @@ async def sms_state(db: AsyncSession) -> tuple[bool, str]:
     if "HTTP 401" in (last.error or "") or "API_KEY" in (last.error or "").upper():
         return False, (f"SMS is NOT going out. Termii refused Fiyox's key on {day}. Fiyox "
                        "support must replace TERMII_API_KEY, then send a test from School setup.")
+    if "SENDER" in (last.error or "").upper():
+        return False, ("SMS is NOT going out. Termii has not approved a sender name for "
+                       "Fiyox yet. Once it has, Fiyox support must put that name in "
+                       "TERMII_SENDER_ID, then send a test from School setup.")
     return True, (f"The last SMS, on {day}, was not sent. The reason is in the Delivery "
                   "log. Send a test from School setup to check.")
 

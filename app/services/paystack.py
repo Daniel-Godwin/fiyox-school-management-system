@@ -90,6 +90,29 @@ async def successful_transactions(start: str, end: str) -> list[dict]:
     raise GatewayRefused(0, "Too many transactions to compare in one day")
 
 
+async def fetch_transaction(transaction_id: int | str) -> dict:
+    return (await call("GET", f"/transaction/{transaction_id}"))["data"]
+
+
+async def list_refunds(**params) -> list[dict]:
+    """Refunds, by `transaction` (Paystack's id) or by `from` and `to` dates."""
+    out: list[dict] = []
+    for page in range(1, 101):
+        rows = (await call("GET", "/refund", params={
+            **params, "perPage": 100, "page": page})).get("data") or []
+        out += rows
+        if len(rows) < 100:
+            return out
+    raise GatewayRefused(0, "Too many refunds to check at once")
+
+
+def refund_transaction(refund: dict) -> str:
+    """The id of the transaction a refund belongs to; Paystack sends either the
+    id alone or the whole transaction."""
+    t = refund.get("transaction")
+    return str((t.get("id") if isinstance(t, dict) else t) or "")
+
+
 def verify_signature(raw_body: bytes, old: str | None, new: str | None = None) -> bool:
     """Did Paystack send this? Accepts either signature it uses:
 

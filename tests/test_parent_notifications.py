@@ -133,5 +133,7 @@ async def test_a_refused_sms_key_is_not_called_live(ctx, monkeypatch):
     live, text = await look(MessageStatus.FAILED, "HTTP 401: {'code': 'INVALID_API_KEY'}")
     assert not live and "refused" in text
     assert (await look(MessageStatus.SENT))[0]              # the new key works
+    live, text = await look(MessageStatus.FAILED, "HTTP 422: SENDER_ID_NOT_APPROVED: x")
+    assert not live and "sender name" in text
     live, text = await look(MessageStatus.FAILED, "HTTP 400: bad number")
     assert live and "not sent" in text                      # one bad number, not the key
