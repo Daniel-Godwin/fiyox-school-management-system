@@ -245,6 +245,10 @@ async def handle_event(db: AsyncSession, event: str, data: dict) -> str:
             _flag(o, f"A refund of {naira(amount)} to the parent failed. "
                      "Open it on Paystack.")
             await db.commit()
+        elif event == "refund.needs-attention":
+            _flag(o, f"Paystack cannot finish a refund of {naira(amount)}: it needs the payer's "
+                     "bank account number. Open the refund on Paystack.")
+            await db.commit()
         elif event == "refund.processed":
             await _refunded(db, o, amount, data)
         return "refund"
@@ -267,32 +271,67 @@ async def handle_event(db: AsyncSession, event: str, data: dict) -> str:
     return "ignored"
 
 
+async def sync_refunds(db: AsyncSession, o: OnlinePayment) -> list[float] | None:
+    """Bring the bill in line with the refunds Paystack lists for one payment.
+
+    Paystack names a refund differently in its messages and in its list, so what
+    counts is the total: only what Fiyox has not recorded yet is added, however
+    the earlier part was recorded. Returns the amounts Paystack has processed,
+    or None if it would not say. `o` must be locked by the caller."""
+    try:
+        t = await paystack.verify_transaction(o.reference)
+        listed = await paystack.list_refunds(transaction=t["id"])
+    except (GatewayRefused, KeyError) as e:
+        logger.error("Refunds of %s could not be listed: %s", o.reference, e)
+        return None
+    done = [r for r in listed if r.get("status") == "processed"
+            and paystack.refund_transaction(r) == str(t["id"])]
+    amounts = [round(float(r.get("amount") or 0) / 100, 2) for r in done]
+    for r, amount in zip(done, amounts):
+        back = await refunded_total(db, o.payment_id) if o.payment_id else 0
+        missing = round(sum(amounts) - back, 2)
+        if missing > 0:
+            await _record_refund(db, o, min(amount, missing), str(r.get("id")))
+    return amounts
+
+
 async def _refunded(db: AsyncSession, o: OnlinePayment, amount: float, data: dict) -> None:
+    """Paystack's message says a refund went through."""
+    listed = await sync_refunds(db, o)
+    if listed is not None and amount in listed:
+        return
+    # its own list does not show it yet; the message is signed, so go by that
+    named = data.get("refund_reference") or data.get("id")
+    if not await _record_refund(db, o, amount, str(named or f"{o.reference}-{amount:.2f}")) \
+            and not named and o.payment_id:
+        _flag(o, f"Paystack reported a refund of {naira(amount)} twice. If it really was "
+                 "refunded twice, the bill shows only one.")
+        await db.commit()
+
+
+async def _record_refund(db: AsyncSession, o: OnlinePayment, amount: float, key: str) -> bool:
+    """Put one refund on the bill and tell the parent. False if already there."""
     p = await db.get(Payment, o.payment_id) if o.payment_id else None
     if p is None:
         _flag(o, f"{naira(amount)} was refunded, but the payment is not on any bill.")
         await db.commit()
-        return
-    # Paystack repeats messages, so the entry carries the refund's own name
-    named = data.get("refund_reference") or data.get("id")
-    result = await refund_payment(db, p, amount=amount,
-                                  key=str(named or f"{o.reference}-{amount:.2f}"))
+        return False
+    result = await refund_payment(db, p, amount=amount, key=key)
     if result is None:
-        if not named:
-            _flag(o, f"Paystack reported a refund of {naira(amount)} twice. If it really was "
-                     "refunded twice, the bill shows only one.")
         await db.commit()
-        return
+        return False
     inv, entry = result
-    if round(-entry.amount, 2) != amount:
-        _flag(o, f"Paystack refunded {naira(amount)}, more than the {naira(-entry.amount)} "
+    given = round(-entry.amount, 2)
+    if given != amount:
+        _flag(o, f"Paystack refunded {naira(amount)}, more than the {naira(given)} "
                  "left of this payment.")
     await db.commit()
     balance = round(inv.amount - inv.discount - await paid_total(db, inv.id), 2)
     await notify_refund(db, school_id=o.school_id, student_id=inv.student_id,
-                        amount=-entry.amount, balance=balance,
+                        amount=given, balance=balance,
                         invoice_number=inv.invoice_number, payment_id=p.id)
     await db.commit()
+    return True
 
 
 # ---------- Looking again, without being asked ----------
@@ -316,6 +355,24 @@ async def sweep(db: AsyncSession) -> int:
         await confirm(db, reference)
         done += 1
     return done
+
+
+async def check_refunds(db: AsyncSession) -> None:
+    """Refunds of the last 45 days, in case a message never arrived. A refund
+    can take weeks to go through, so one day is not enough."""
+    today = school_today()
+    for r in await paystack.list_refunds(**{
+            "from": str(today - timedelta(days=45)), "to": str(today + timedelta(days=1))}):
+        if r.get("status") != "processed":
+            continue
+        if (await db.execute(select(Payment.id).where(
+                Payment.reference == f"REF-{r.get('id')}"))).first():
+            continue
+        t = await paystack.fetch_transaction(paystack.refund_transaction(r))
+        o = await _find(db, str(t.get("reference") or ""))
+        if o is not None and o.payment_id:
+            await sync_refunds(db, o)
+        await db.commit()           # let go of the row
 
 
 async def compare_day(db: AsyncSession, day: date) -> GatewayCheck:
@@ -347,9 +404,11 @@ async def compare_day(db: AsyncSession, day: date) -> GatewayCheck:
     for o in ours:
         if o.reference not in seen:
             t = await paystack.verify_transaction(o.reference)
-            back = await refunded_total(db, o.payment_id) if o.payment_id else 0
-            if t.get("status") == "reversed" and back >= (o.amount_paid or 0):
-                continue        # refunded in full, and the bill says so
+            if t.get("status") == "reversed" and o.payment_id:
+                back = await sync_refunds(db, o)
+                if back and await refunded_total(db, o.payment_id) >= min(
+                        sum(back), o.amount_paid or 0):
+                    continue    # refunded, all or part, and the bill says so
             if t.get("status") != "success":
                 _flag(o, f"Fiyox recorded this payment, but Paystack now says "
                          f"{t.get('status')}. Check it on Paystack.")
@@ -406,6 +465,11 @@ async def housekeeping(db: AsyncSession) -> None:
     days = [school_today() - timedelta(days=n) for n in (3, 2, 1)]
     done = set((await db.execute(select(GatewayCheck.day).where(
         GatewayCheck.day.in_(days), GatewayCheck.mode == paystack.gateway_mode()))).scalars())
+    if set(days) - done:
+        try:
+            await check_refunds(db)
+        except GatewayRefused as e:         # must not hold up the comparison
+            logger.error("Refunds could not be checked: %s", e)
     for day in days:
         if day not in done:
             await compare_day(db, day)
