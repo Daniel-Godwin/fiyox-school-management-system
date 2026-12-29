@@ -67,6 +67,8 @@ async def build_term_broadsheet(db: AsyncSession, school_id: str,
         TermResult.arm_id == arm_id,
         TermResult.term_id == term_id))).scalars().all()
     by_student = {tr.student_id: tr for tr in trs}
+    # someone who left keeps their place where they have results, and no blank row
+    students = [s for s in students if s.is_active or s.id in by_student]
 
     rows = []
     for s in students:

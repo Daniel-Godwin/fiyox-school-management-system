@@ -28,6 +28,7 @@ from app.models.academics import ClassArm, SchoolClass
 from app.models.school import Role, User
 from app.models.student import Student
 from app.services.audit import record_audit
+from app.services.payments import school_today
 
 router = APIRouter(prefix="/api/promotion", tags=["promotion"])
 
@@ -134,6 +135,7 @@ async def promote(payload: PromotionIn, request: Request, db: DbDep,
             continue      # stays exactly where they are
         if graduating:
             s.is_active = False        # left the school; record kept for transcripts
+            s.left_on, s.left_reason = school_today(), "Graduated"
             s.updated_by = admin.id
             await record_audit(db, school_id=school_id, user_id=admin.id,
                                action="update", table_name="students",

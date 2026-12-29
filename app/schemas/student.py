@@ -1,4 +1,5 @@
 """Student schemas."""
+from datetime import date
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.student import Gender
 
@@ -21,6 +22,18 @@ class StudentOut(BaseModel):
     gender: Gender
     current_arm_id: str | None = None
     is_active: bool
+    left_on: date | None = None
+    left_reason: str | None = None
+
+
+class LeaveIn(BaseModel):
+    student_ids: list[str] = Field(min_length=1, max_length=500)
+    left_on: date
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class ReturnIn(BaseModel):
+    arm_id: str
 
 
 class RenumberIn(BaseModel):

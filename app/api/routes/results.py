@@ -75,7 +75,7 @@ async def get_scores(
 
     student_ids = [s.id for s in (await db.execute(select(Student).where(
         Student.school_id == school_id,
-        Student.current_arm_id == arm_id,
+        Student.current_arm_id == arm_id, Student.is_active.is_(True),
         Student.deleted_at.is_(None)))).scalars().all()]
     if not student_ids:
         return []
@@ -121,7 +121,7 @@ async def preview_scores(
 
     students = sorted((await db.execute(select(Student).where(
         Student.school_id == school_id, Student.current_arm_id == arm_id,
-        Student.deleted_at.is_(None)))).scalars().all(),
+        Student.is_active.is_(True), Student.deleted_at.is_(None)))).scalars().all(),
         key=lambda s: s.admission_number)
     sids = [s.id for s in students]
     by_student: dict[str, dict[str, float]] = {}
@@ -309,7 +309,7 @@ async def list_results(
 
     # current roster + anyone with a historical result for this arm+term
     roster_ids = [s.id for s in students.values()
-                  if s.current_arm_id == arm_id and s.deleted_at is None]
+                  if s.current_arm_id == arm_id and s.is_active and s.deleted_at is None]
     student_ids = list(dict.fromkeys(roster_ids + list(by_student.keys())))
 
     rows = []
@@ -662,18 +662,21 @@ async def report_json(student_id: str, db: DbDep, user: CurrentUser,
 
 async def _enforce_debt_gate(db, user: User, school_id: str,
                              student_id: str, term_id: str) -> None:
-    """If the school withholds results on debt, block parents/students whose
-    invoice for this term still has a positive balance. Staff are never blocked."""
+    """If the school withholds results on debt, block parents/students who owe
+    for this term or an earlier one. Staff are never blocked."""
     if user.role not in (Role.PARENT, Role.STUDENT):
         return
     from app.models.school import School
-    from app.services.fees import has_outstanding_debt
+    from app.services.fees import debts_withholding
+    from app.services.payments import naira
     school = await db.get(School, school_id)
     if school and school.withhold_results_on_debt:
-        if await has_outstanding_debt(db, school_id, student_id, term_id):
+        owed = await debts_withholding(db, school_id, student_id, term_id)
+        if owed:
             raise HTTPException(
                 status_code=402,
-                detail="Result withheld: outstanding school fees for this term")
+                detail="Result withheld for unpaid fees: " + ", ".join(
+                    f"{naira(left)} for {term}" for term, left in owed) + ".")
 
 
 @router.get("/report-cards.pdf", tags=["results"])

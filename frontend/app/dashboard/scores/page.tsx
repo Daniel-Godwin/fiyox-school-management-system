@@ -18,7 +18,7 @@ type Assignment = {
 type Me = { role: string };
 type Student = {
   id: string; admission_number: string; first_name: string; last_name: string;
-  current_arm_id: string | null;
+  current_arm_id: string | null; is_active?: boolean;
 };
 type ScoreCell = { student_id: string; component_id: string; score: number };
 type PvComp = { id: string; name: string; max_score: number; is_exam: boolean; cbt_backed: boolean };
@@ -96,7 +96,7 @@ export default function ScoreEntryPage() {
       setComponents([...comps.data].sort((a, b) => a.sequence - b.sequence));
       setStudents(
         allStudents.data
-          .filter((s) => s.current_arm_id === armId)
+          .filter((s) => s.current_arm_id === armId && s.is_active !== false)
           .sort((a, b) => a.admission_number.localeCompare(b.admission_number)),
       );
       const filled: Record<string, string> = {};

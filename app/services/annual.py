@@ -64,6 +64,9 @@ async def build_annual_broadsheet(db: AsyncSession, school_id: str,
     for r in trs:
         by_student[r.student_id][r.term_id] = r.average
 
+    # someone who left keeps their place where they have results, and no blank row
+    students = [s for s in students if s.is_active or s.id in by_student]
+
     def cum(sid: str) -> float:
         return _mean([by_student.get(sid, {}).get(t) for t in term_ids]) or 0.0
 

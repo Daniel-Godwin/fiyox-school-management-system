@@ -307,7 +307,7 @@ async def close_arm(arm_id: str, db: DbDep,
 
     occupants = (await db.execute(select(Student).where(
         Student.school_id == school_id,
-        Student.current_arm_id == arm_id,
+        Student.current_arm_id == arm_id, Student.is_active.is_(True),
         Student.deleted_at.is_(None)))).scalars().all()
     if occupants:
         raise HTTPException(
@@ -340,7 +340,7 @@ async def close_class(class_id: str, db: DbDep,
     if arm_ids:
         occupants = (await db.execute(select(Student).where(
             Student.school_id == school_id,
-            Student.current_arm_id.in_(arm_ids),
+            Student.current_arm_id.in_(arm_ids), Student.is_active.is_(True),
             Student.deleted_at.is_(None)))).scalars().all()
         if occupants:
             raise HTTPException(

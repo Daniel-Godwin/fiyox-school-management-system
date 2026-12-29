@@ -24,7 +24,11 @@ class Student(Base, UUIDMixin, TimestampMixin, TenantMixin):
     current_arm_id: Mapped[str | None] = mapped_column(ForeignKey("class_arms.id"))
     # optional login account for the student
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    # false once they leave: off every class list and new bill, while their
+    # results, bills and debts stay
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    left_on: Mapped["Date | None"] = mapped_column(Date)
+    left_reason: Mapped[str | None] = mapped_column(String(200))
 
 
 class Enrollment(Base, UUIDMixin, TimestampMixin, TenantMixin):
