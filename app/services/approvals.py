@@ -5,16 +5,17 @@ Nothing changes until then. The database refuses an approval by whoever asked.
 
   payment_cancel, expense_cancel, income_cancel   take a recorded entry back
   discount                                         reduce what a bill asks for
+  extra_time                                       let one family pay later
   payroll                                          release a month's salaries
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.approvals import (
-    APPROVED, DECLINED, DISCOUNT, EXPENSE, INCOME, PAYMENT, PAYROLL, WITHDRAWN, Approval,
+    APPROVED, DECLINED, DISCOUNT, EXPENSE, EXTRA_TIME, INCOME, PAYMENT, PAYROLL, WITHDRAWN, Approval,
 )
 from app.models.finance import (
     RUN_APPROVED, RUN_DRAFT, Expense, IncomeEntry, PayrollRun, Payslip,
@@ -22,6 +23,8 @@ from app.models.finance import (
 from app.models.fees import Invoice, Payment
 from app.models.school import Role, User
 from app.models.student import Student
+from app.models.academics import Term
+from app.services import due
 from app.services.audit import record_audit
 from app.services.fees import paid_total
 from app.services.payments import (
@@ -32,12 +35,13 @@ from app.services.receipts import person
 # the final word on money in a school. The admin runs its daily work and may ask
 DECIDERS = (Role.PROPRIETOR, Role.PRINCIPAL)
 _MODEL = {PAYMENT: Payment, EXPENSE: Expense, INCOME: IncomeEntry,
-          DISCOUNT: Invoice, PAYROLL: PayrollRun}
+          DISCOUNT: Invoice, EXTRA_TIME: Invoice, PAYROLL: PayrollRun}
 # (asked, declined): how the activity log names each step
 _LOG = {PAYMENT: ("cancel_request", "cancel_decline"),
         EXPENSE: ("cancel_request", "cancel_decline"),
         INCOME: ("cancel_request", "cancel_decline"),
         DISCOUNT: ("discount_request", "discount_decline"),
+        EXTRA_TIME: ("time_request", "time_decline"),
         PAYROLL: ("approve_request", "decline")}
 
 
@@ -78,10 +82,19 @@ async def _target(db: AsyncSession, school_id: str, kind: str, record_id: str):
 
 
 async def ask(db: AsyncSession, *, school_id: str, actor: str, kind: str, record_id: str,
-              reason: str, amount: float | None, ip: str | None) -> Approval:
+              reason: str, amount: float | None, ip: str | None,
+              dates: list[tuple[date, float | None]] | None = None) -> Approval:
     """File a request. The caller commits."""
     r = await _target(db, school_id, kind, record_id)
-    if kind == DISCOUNT:
+    plan = None
+    if kind == EXTRA_TIME:
+        paid = await paid_total(db, r.id)
+        if dates:
+            plan = due.check_agreement(r, paid, dates)
+        elif not r.agreement:
+            raise MoneyRefused(422, "Choose at least one date.")
+        amount = round(r.amount - r.discount - paid, 2)
+    elif kind == DISCOUNT:
         if amount is None:
             raise MoneyRefused(422, "Enter the discount.")
         amount = round(amount, 2)
@@ -95,7 +108,7 @@ async def ask(db: AsyncSession, *, school_id: str, actor: str, kind: str, record
         raise MoneyRefused(
             409, "The principal or proprietor must approve this, and the school has neither "
                  "on Fiyox yet. Ask Fiyox support to add one.", "no_second_person")
-    a = Approval(school_id=school_id, kind=kind, record_id=record_id, amount=amount,
+    a = Approval(school_id=school_id, kind=kind, record_id=record_id, amount=amount, plan=plan,
                  reason=reason, requested_by=actor, created_by=actor)
     if await waiting_for(db, kind, record_id):
         raise MoneyRefused(409, "This is already waiting for a decision.", "waiting")
@@ -115,6 +128,8 @@ async def ask(db: AsyncSession, *, school_id: str, actor: str, kind: str, record
 async def _log(db: AsyncSession, a: Approval, actor: str, action: str, ip: str | None,
                **more) -> None:
     field = {DISCOUNT: "discount", PAYROLL: "total_net"}.get(a.kind, "amount")
+    if a.kind == EXTRA_TIME:
+        more["dates"] = due.agreement_words(a.plan)
     await record_audit(
         db, school_id=a.school_id, user_id=actor, action=action,
         table_name=_MODEL[a.kind].__tablename__, record_id=a.record_id,
@@ -169,6 +184,11 @@ async def approve(db: AsyncSession, *, school_id: str, approval_id: str, actor: 
             changes={"discount": {"old": old, "new": a.amount},
                      "reason": {"old": None, "new": a.reason},
                      "requested_by": {"old": None, "new": a.requested_by}}, ip_address=ip)
+    elif a.kind == EXTRA_TIME:
+        if a.plan and r.amount - r.discount - await paid_total(db, r.id) < 0.01:
+            raise MoneyRefused(409, "This bill has been paid since. Decline the request.")
+        r.agreement, r.updated_by = a.plan, actor
+        await _log(db, a, actor, "extra_time", ip, **asked)
     elif a.kind == PAYROLL:
         if round(r.total_net, 2) != round(a.amount, 2):
             raise MoneyRefused(409, "The payroll total has changed since this was asked. "
@@ -199,8 +219,8 @@ async def refuse(db: AsyncSession, *, school_id: str, approval_id: str, actor: s
 async def _facts(db: AsyncSession, a: Approval) -> tuple[str, list[str]]:
     """What the request is about, and what is worth knowing before saying yes."""
     r = await db.get(_MODEL[a.kind], a.record_id)
-    if a.kind in (PAYMENT, DISCOUNT):
-        inv = r if a.kind == DISCOUNT else await db.get(Invoice, r.invoice_id)
+    if a.kind in (PAYMENT, DISCOUNT, EXTRA_TIME):
+        inv = r if a.kind != PAYMENT else await db.get(Invoice, r.invoice_id)
         st = await db.get(Student, inv.student_id)
         about = f"{st.first_name} {st.last_name} ({st.admission_number})"
         if a.kind == PAYMENT:
@@ -209,6 +229,19 @@ async def _facts(db: AsyncSession, a: Approval) -> tuple[str, list[str]]:
                 f"{str(getattr(r.method, 'value', r.method)).capitalize()}, paid {r.paid_at}, "
                 f"reference {r.reference}",
                 f"Recorded by {person(by)} on {entered_day(r.created_at)}"]
+        if a.kind == EXTRA_TIME:
+            facts = [f"Asked for: {due.agreement_words(a.plan)}"]
+            if a.decision is None:
+                term = await db.get(Term, inv.term_id)
+                pos = due.position(inv, term.fee_plan, await paid_total(db, inv.id))
+                now = [f"{naira(p['left'])} by {due.nice(p['due'])}"
+                       for p in pos["schedule"] if p["left"]]
+                facts += [f"Bill {inv.invoice_number}. Now due: "
+                          + (", ".join(now) or "no date set")]
+                if pos["overdue"]:
+                    facts.append(f"{naira(pos['overdue'])} is already overdue, "
+                                 f"by {pos['days_overdue']} days")
+            return about, facts
         facts = [f"Bill {inv.invoice_number} is {naira(inv.amount)}"
                  + (f", discount now {naira(inv.discount)}" if inv.discount else "")]
         if a.decision is None:

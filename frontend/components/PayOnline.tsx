@@ -7,12 +7,18 @@ const ngn = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(n);
 
 /** Pay all of a bill, or part of it, on Paystack's own page. */
-export default function PayOnline({ invoiceId, balance }: { invoiceId: string; balance: number }) {
-  const [part, setPart] = useState(false);
+export default function PayOnline({ invoiceId, balance, due }: { invoiceId: string; balance: number; due?: number }) {
+  // when only some of it is due, that is the first thing offered
+  const now = due && due >= 100 && due < balance ? due : null;
+  const [how, setHow] = useState<"due" | "all" | "part">("due");
+  const part = how === "part";
+  const choices: ["due" | "all" | "part", string][] = now
+    ? [["due", `Pay ${ngn(now)}`], ["all", `Pay all ${ngn(balance)}`], ["part", "Pay another amount"]]
+    : [["due", "Pay all of it"], ["part", "Pay part of it"]];
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const amount = part ? Number(typed.replace(/,/g, "")) : balance;
+  const amount = part ? Number(typed.replace(/,/g, "")) : how === "due" && now ? now : balance;
   const least = Math.min(100, balance);
   const ok = amount >= least && amount <= balance;
 
@@ -45,12 +51,12 @@ export default function PayOnline({ invoiceId, balance }: { invoiceId: string; b
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button type="submit" disabled={busy} className="btn-primary">
-          {busy ? "Opening Paystack…" : part ? (ok ? `Pay ${ngn(amount)}` : "Pay this amount") : `Pay ${ngn(balance)} online`}
+          {busy ? "Opening Paystack…" : part ? (ok ? `Pay ${ngn(amount)}` : "Pay this amount") : `Pay ${ngn(amount)} online`}
         </button>
-        <button type="button" disabled={busy} onClick={() => { setPart(!part); setTyped(""); setError(null); }}
-                className="text-sm underline underline-offset-2 hover:text-ink-soft">
-          {part ? "Pay all of it" : "Pay part of it"}
-        </button>
+        {choices.filter(([key]) => key !== how).map(([key, label]) => (
+          <button key={key} type="button" disabled={busy} onClick={() => { setHow(key); setTyped(""); setError(null); }}
+                  className="text-sm underline underline-offset-2 hover:text-ink-soft">{label}</button>
+        ))}
       </div>
       {error && <p role="alert" className="text-sm text-sanction">{error}</p>}
       <p className="text-xs text-ink-soft">You pay on Paystack&apos;s secure page. Fiyox never sees your card details.</p>

@@ -12,8 +12,8 @@ type Day = {
   by_method: { method: string; total: number }[]; late: { total: number; count: number };
   refunded: number; undone: number; other_income: number; spent: number; salaries: number;
   cash: { expected: number; entries: number; counted: number | null; difference: number | null; note: string | null; signed_by: string | null };
-  cancelled: Decided[]; discounts: Decided[]; waiting: number;
-  term: { billed: number; paid: number; left: number } | null;
+  cancelled: Decided[]; discounts: Decided[]; extra_time: Decided[]; waiting: number;
+  term: { billed: number; paid: number; left: number; overdue: number } | null;
 };
 
 const ngn = (n: number) =>
@@ -163,12 +163,14 @@ export default function DaySummary({ canSwitchEmail }: { canSwitchEmail: boolean
               <Line label="Billed" value={ngn(f.term.billed)} />
               <Line label="Paid" sub={`${rate}%`} value={ngn(f.term.paid)} />
               <Line strong label="Still to come" value={ngn(Math.max(0, f.term.left))} />
+              {f.term.overdue > 0 && <Line label="Of that, overdue" value={ngn(f.term.overdue)} />}
             </dl>
           </section>
         )}
 
         <Changes title="Cancelled" rows={f.cancelled} />
         <Changes title="Discounts changed" rows={f.discounts} />
+        <Changes title="Payment dates changed" rows={f.extra_time} />
       </div>
 
       {canSwitchEmail && (

@@ -67,6 +67,8 @@ class Invoice(Base, UUIDMixin, TimestampMixin, TenantMixin):
     discount: Mapped[float] = mapped_column(Money, default=0.0)
     status: Mapped[InvoiceStatus] = mapped_column(String(12), default=InvoiceStatus.UNPAID)
     due_date: Mapped[date | None] = mapped_column(Date)
+    # extra time agreed with this family, instead of the term's dates (services/due.py)
+    agreement: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class InvoiceItem(Base, UUIDMixin, TimestampMixin, TenantMixin):

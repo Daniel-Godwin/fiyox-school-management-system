@@ -42,6 +42,13 @@ class InvoiceLine(BaseModel):
     amount: float
 
 
+class DuePart(BaseModel):
+    due: date
+    amount: float
+    left: float
+    state: str
+
+
 class InvoiceOut(BaseModel):
     id: str
     student_id: str
@@ -54,6 +61,13 @@ class InvoiceOut(BaseModel):
     status: InvoiceStatus
     due_date: date | None = None
     items: list[InvoiceLine] = []
+    # where it stands against its dates (services/due.py)
+    dates_from: str | None = None
+    schedule: list[DuePart] = []
+    overdue: float = 0
+    days_overdue: int | None = None
+    next_due: date | None = None
+    next_amount: float = 0
 
 
 class PaymentIn(BaseModel):

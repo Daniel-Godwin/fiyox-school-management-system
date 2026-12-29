@@ -18,6 +18,8 @@ from app.models.communication import Announcement
 from app.models.fees import Invoice
 from app.models.notifications import MessageLog, MessagePurpose, MessageStatus
 from app.schemas import FeeReminderIn, MessageLogOut
+from app.models.academics import Term
+from app.services.due import position, position_words
 from app.services.fees import paid_total
 from app.services.notify import (
     send_sms_and_log, recipients_for_target, guardians_of, student_name,
@@ -67,6 +69,8 @@ async def send_fee_reminders(
         Invoice.term_id == payload.term_id,
         Invoice.deleted_at.is_(None)))).scalars().all()
 
+    term = await db.get(Term, payload.term_id)
+    plan = term.fee_plan if term and term.school_id == school_id else None
     reminded_students = 0
     messages = 0
     for inv in invoices:
@@ -80,7 +84,8 @@ async def send_fee_reminders(
         name = await student_name(db, inv.student_id)
         body = (f"{school.name}: Fee reminder for {name} "
                 f"(invoice {inv.invoice_number}). Outstanding balance: "
-                f"NGN {balance:,.2f}. Kindly complete payment.")
+                f"NGN {balance:,.2f}. "
+                f"{position_words(position(inv, plan, paid)) or 'Kindly complete payment.'}")
         for p in parents:
             await send_sms_and_log(
                 db, school_id=school_id, to=p.phone, body=body,
