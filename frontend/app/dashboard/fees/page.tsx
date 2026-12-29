@@ -1,6 +1,6 @@
 "use client";
 
-import { useCanEditMoney, useIsSchoolAdmin } from "@/lib/useCanEditMoney";
+import { useCanEditMoney, useIsSchoolAdmin, useDecidesMoney } from "@/lib/useCanEditMoney";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, openPdf, downloadFile, ApiError } from "@/lib/api";
 import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
@@ -85,6 +85,7 @@ export default function FeesPage() {
   const [debtorArm, setDebtorArm] = useState("");
   const canEdit = useCanEditMoney();
   const isAdmin = useIsSchoolAdmin();
+  const decides = useDecidesMoney();
   const [debtorTermScope, setDebtorTermScope] = useState<"all" | "current">("all");
 
   const [arms, setArms] = useState<Arm[]>([]);
@@ -1229,7 +1230,7 @@ export default function FeesPage() {
             </div>
           </>
         )}
-        <CashClosing day={reconDate} canCount={canEdit === true} isAdmin={isAdmin === true}
+        <CashClosing day={reconDate} canCount={canEdit === true} decides={decides}
                      refresh={invoices}
                      onPickDay={(d) => { setReconDate(d); void loadRecon(d); }} />
       </section>

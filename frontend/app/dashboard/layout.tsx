@@ -19,18 +19,18 @@ const GROUP_ORDER = ["Main", "People", "Academics", "Insight", "Money", "Setting
 
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: "overview", group: "Main",
-    roles: ["super_admin", "school_admin", "principal", "bursar", "teacher", "student", "parent"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "bursar", "teacher", "student", "parent"] },
   { href: "/dashboard/wards", label: "My wards", icon: "wards", group: "Main",
     roles: ["parent", "student"] },
 
   { href: "/dashboard/schools", label: "Schools", icon: "schools", group: "People",
     roles: ["super_admin"] },
   { href: "/dashboard/students", label: "Students", icon: "students", group: "People",
-    roles: ["super_admin", "school_admin", "principal", "teacher", "bursar"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "teacher", "bursar"] },
   { href: "/dashboard/admissions", label: "Admissions", icon: "admissions", group: "People",
-    roles: ["super_admin", "school_admin", "principal"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal"] },
   { href: "/dashboard/users", label: "Users", icon: "users", group: "People",
-    roles: ["super_admin", "school_admin"] },
+    roles: ["proprietor", "super_admin", "school_admin"] },
   { href: "/dashboard/assignments", label: "Assignments", icon: "assignments", group: "People",
     roles: ["super_admin", "school_admin"] },
 
@@ -39,37 +39,39 @@ const NAV: NavItem[] = [
   { href: "/dashboard/attendance", label: "Attendance", icon: "attendance", group: "Academics",
     roles: ["super_admin", "school_admin", "teacher"] },
   { href: "/dashboard/results", label: "Results", icon: "results", group: "Academics",
-    roles: ["super_admin", "school_admin", "principal", "teacher"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "teacher"] },
   { href: "/dashboard/annual", label: "Annual reports", icon: "annual", group: "Academics",
-    roles: ["super_admin", "school_admin", "principal", "teacher"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "teacher"] },
   { href: "/dashboard/cbt", label: "CBT tests", icon: "cbt", group: "Academics",
-    roles: ["super_admin", "school_admin", "principal", "teacher", "student"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "teacher", "student"] },
   { href: "/dashboard/timetable", label: "Timetable", icon: "timetable", group: "Academics",
-    roles: ["super_admin", "school_admin", "principal", "teacher", "parent", "student"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "teacher", "parent", "student"] },
   { href: "/dashboard/pending", label: "Pending changes", icon: "pending", group: "Academics",
     roles: ["super_admin", "school_admin", "teacher"] },
   { href: "/dashboard/end-of-term", label: "End of term", icon: "endterm", group: "Academics",
     roles: ["super_admin", "school_admin"] },
 
   { href: "/dashboard/analytics", label: "Analytics", icon: "analytics", group: "Insight",
-    roles: ["super_admin", "school_admin", "principal"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal"] },
 
   { href: "/dashboard/activity", label: "Activity log", icon: "activity", group: "Insight",
-    roles: ["school_admin", "principal"] },
+    roles: ["proprietor", "school_admin", "principal"] },
 
   { href: "/dashboard/fees", label: "Fees", icon: "fees", group: "Money",
-    roles: ["super_admin", "school_admin", "principal", "bursar"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "bursar"] },
   { href: "/dashboard/finance", label: "Finance", icon: "finance", group: "Money",
-    roles: ["school_admin", "principal", "bursar"] },
+    roles: ["proprietor", "school_admin", "principal", "bursar"] },
+  { href: "/dashboard/daily", label: "Daily summary", icon: "daily", group: "Money",
+    roles: ["principal"] },
   { href: "/dashboard/approvals", label: "Approvals", icon: "approvals", group: "Money",
-    roles: ["school_admin", "principal", "bursar"] },
+    roles: ["proprietor", "school_admin", "principal", "bursar"] },
   { href: "/dashboard/delivery", label: "Delivery log", icon: "delivery", group: "Money",
     roles: ["school_admin", "bursar"] },
 
   { href: "/dashboard/setup", label: "School setup", icon: "setup", group: "Settings",
     roles: ["super_admin", "school_admin"] },
   { href: "/dashboard/account", label: "Account", icon: "account", group: "Settings",
-    roles: ["super_admin", "school_admin", "principal", "bursar", "teacher", "student", "parent"] },
+    roles: ["proprietor", "super_admin", "school_admin", "principal", "bursar", "teacher", "student", "parent"] },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -124,7 +126,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // how many requests wait for this person's yes or no
   const [waiting, setWaiting] = useState(0);
-  const decides = user?.role === "school_admin" || user?.role === "principal";
+  const decides = user?.role === "proprietor" || user?.role === "principal";
   useEffect(() => {
     if (!decides) return;
     const look = () => {
@@ -363,7 +365,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           ) : (
             <>
               {user.email && !user.email_verified &&
-                ["school_admin", "principal", "bursar", "teacher"].includes(user.role) && (
+                ["school_admin", "proprietor", "principal", "bursar", "teacher"].includes(user.role) && (
                 <Link href="/dashboard/account"
                       className="mb-4 flex items-center gap-2 rounded-md border border-brass/40 bg-brass/10 px-4 py-2.5 text-sm text-brass-ink hover:bg-brass/20">
                   <span className="h-1.5 w-1.5 rounded-full bg-brass shrink-0" />

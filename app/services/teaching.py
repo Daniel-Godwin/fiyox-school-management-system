@@ -139,7 +139,7 @@ async def may_access_arm(db: AsyncSession, user: User, school_id: str,
                          arm_id: str) -> bool:
     """Admin/principal: yes. Teacher: only if they form-master the arm or teach
     a subject in it. Everyone else: no."""
-    if user.role in (Role.SCHOOL_ADMIN, Role.SUPER_ADMIN, Role.PRINCIPAL):
+    if user.role in (Role.SCHOOL_ADMIN, Role.SUPER_ADMIN, Role.PRINCIPAL, Role.PROPRIETOR):
         return True
     if user.role != Role.TEACHER:
         return False

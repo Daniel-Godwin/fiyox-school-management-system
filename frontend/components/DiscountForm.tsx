@@ -46,8 +46,8 @@ export default function DiscountForm({ billed, current, busy, onSubmit, onClose 
       </div>
       <p className={`text-sm ${problem ? "text-sanction" : "text-ink-soft"}`}>
         {problem ?? (amount >= 0
-          ? <>The bill goes from <b className="tabular">{ngn(billed - current)}</b> to <b className="tabular text-ink">{ngn(billed - amount)}</b> once someone else approves.</>
-          : "Someone else must approve it before the bill changes.")}
+          ? <>The bill goes from <b className="tabular">{ngn(billed - current)}</b> to <b className="tabular text-ink">{ngn(billed - amount)}</b> once the principal or proprietor approves.</>
+          : "The principal or proprietor must approve it before the bill changes.")}
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={!ready || busy} className="btn-primary btn-sm">{busy ? "Sending…" : "Ask for approval"}</button>

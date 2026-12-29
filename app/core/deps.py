@@ -4,7 +4,7 @@ Every protected endpoint depends on get_current_user, which reads the JWT and
 pins the request to exactly one school_id. Role guards layer on top of that.
 """
 from typing import Annotated
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,9 +46,17 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+# whatever these may look at, the proprietor may too
+_OVERSEEN = {Role.SCHOOL_ADMIN, Role.PRINCIPAL, Role.BURSAR}
+
+
 def require_roles(*allowed: Role):
-    """Dependency factory: allow only the given roles."""
-    async def _guard(user: CurrentUser) -> User:
+    """Dependency factory: allow only the given roles. The proprietor may look
+    at everything the school's office sees, and change only what names them."""
+    async def _guard(request: Request, user: CurrentUser) -> User:
+        if (user.role == Role.PROPRIETOR and request.method == "GET"
+                and _OVERSEEN & set(allowed)):
+            return user
         if user.role not in allowed and user.role != Role.SUPER_ADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

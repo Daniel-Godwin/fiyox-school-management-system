@@ -68,11 +68,11 @@ async def create_school_account(
     school_id: str, payload: SchoolAccountIn, db: DbDep,
     owner: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
 ):
-    """Platform owner creates a Principal / Admin / Bursar for a school, and
+    """Platform owner creates a Proprietor / Principal / Admin / Bursar for a school, and
     receives one-time sign-in credentials to hand over."""
-    if payload.role not in (Role.PRINCIPAL, Role.SCHOOL_ADMIN, Role.BURSAR):
+    if payload.role not in (Role.PROPRIETOR, Role.PRINCIPAL, Role.SCHOOL_ADMIN, Role.BURSAR):
         raise HTTPException(status_code=400,
-                            detail="Role must be principal, school_admin or bursar")
+                            detail="Role must be proprietor, principal, school_admin or bursar")
     school = await db.get(School, school_id)
     if not school or school.deleted_at:
         raise HTTPException(status_code=404, detail="School not found")
@@ -90,7 +90,9 @@ async def create_school_account(
     user = User(school_id=school_id, email=email,
                 hashed_password=hash_password(pwd), role=payload.role,
                 first_name=payload.first_name.strip(),
-                last_name=payload.last_name.strip())
+                last_name=payload.last_name.strip(),
+                # whoever handed the password over must not keep knowing it
+                must_change_password=True)
     db.add(user)
     await db.commit()
     return {"id": user.id, "email": email,
@@ -471,7 +473,7 @@ async def list_schools(
         users = (await db.execute(select(User).where(
             User.school_id == s.id,
             User.deleted_at.is_(None)))).scalars().all()
-        roles = {"school_admin": 0, "principal": 0, "bursar": 0, "teacher": 0,
+        roles = {"proprietor": 0, "school_admin": 0, "principal": 0, "bursar": 0, "teacher": 0,
                  "parent": 0, "student": 0}
         active = 0
         for u in users:
@@ -484,6 +486,7 @@ async def list_schools(
             "id": s.id, "name": s.name, "slug": s.slug,
             "state": s.state, "phone": s.phone,
             "students": len(students),
+            "proprietors": roles["proprietor"],
             "admins": roles["school_admin"], "principals": roles["principal"],
             "bursars": roles["bursar"],
             "teachers": roles["teacher"], "parents": roles["parent"],

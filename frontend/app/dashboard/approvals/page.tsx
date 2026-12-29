@@ -62,7 +62,7 @@ export default function ApprovalsPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader icon={<NavIcon name="approvals" className="h-5 w-5" />} title="Approvals"
-        subtitle="Cancelling money, giving a discount and paying salaries each need two people: one asks, someone else agrees." />
+        subtitle="Cancelling money, giving a discount and paying salaries: the bursar or admin asks, the principal or proprietor decides." />
 
       {error && (
         <p role="alert" className="text-sm text-sanction">{error}{" "}
@@ -109,10 +109,10 @@ export default function ApprovalsPage() {
                       <button onClick={() => setOpen({ id: a.id, step: "no" })} disabled={busy} className="btn-secondary btn-sm">Decline</button>
                     </>}
                     {a.can_withdraw && <>
-                      <span className="text-sm text-ink-soft">You asked for this, so someone else decides.</span>
+                      <span className="text-sm text-ink-soft">You asked for this. The principal or proprietor decides.</span>
                       <button onClick={() => answer(a, "decline")} disabled={busy} className="btn-secondary btn-sm">Take it back</button>
                     </>}
-                    {!a.can_decide && !a.can_withdraw && <span className="text-sm text-ink-soft">Waiting for an admin or the principal.</span>}
+                    {!a.can_decide && !a.can_withdraw && <span className="text-sm text-ink-soft">Waiting for the principal or proprietor.</span>}
                   </div>
                 )}
               </li>

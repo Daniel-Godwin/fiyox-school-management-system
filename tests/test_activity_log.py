@@ -28,7 +28,7 @@ async def test_entries_read_like_sentences(money):  # noqa: F811
     cancelled, asked, recorded = (await _log(m, m.admin, area="money"))["entries"][:3]
     assert (asked["who"], asked["did"]) == ("Bola Ade", "asked to cancel")
     assert (cancelled["who"], cancelled["did"], cancelled["thing"], cancelled["about"]) == (
-        "Amaka Okoro", "cancelled", "payment", "Chinedu Eze")
+        "Chief Obi", "cancelled", "payment", "Chinedu Eze")
     assert {"field": "reason", "old": None, "new": "Typed 3,500 instead of 35,000"} in cancelled["details"]
     assert (recorded["who"], recorded["did"]) == ("Bola Ade", "recorded")
     assert {"field": "amount", "old": None, "new": "₦3,500.00"} in recorded["details"]

@@ -1,8 +1,8 @@
 """The tenant (School) and platform/tenant Users with RBAC roles."""
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from sqlalchemy import (
-    Boolean, DateTime, Integer, JSON, String, UniqueConstraint, Text, false, true,
+    Boolean, Date, DateTime, Integer, JSON, String, UniqueConstraint, Text, false, true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, UUIDMixin, TimestampMixin
@@ -11,7 +11,8 @@ from app.models.base import Base, UUIDMixin, TimestampMixin
 class Role(str, enum.Enum):
     SUPER_ADMIN = "super_admin"      # you: the platform owner, no school
     SCHOOL_ADMIN = "school_admin"    # operations: setup, students, staff, data entry
-    PRINCIPAL = "principal"          # oversight: approves results, monitors fees/analytics
+    PROPRIETOR = "proprietor"        # owns the school: sees all of it, final word on money
+    PRINCIPAL = "principal"          # oversight: approves results, final word on money
     BURSAR = "bursar"                # fees & payments
     TEACHER = "teacher"              # subject and/or form teacher
     STUDENT = "student"
@@ -107,6 +108,10 @@ class School(Base, UUIDMixin, TimestampMixin):
     # or a fee payment is recorded. On by default; a school can switch it off
     # (e.g. to control SMS cost) from settings.
     parent_notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # the proprietor's morning email, and the last day it covered (services/daily.py)
+    daily_summary_enabled: Mapped[bool] = mapped_column(Boolean, default=True,
+                                                        server_default=true())
+    daily_summary_day: Mapped[date | None] = mapped_column(Date)
     # the last receipt number issued (see services/receipts.py)
     receipt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 

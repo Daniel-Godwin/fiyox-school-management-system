@@ -1,6 +1,6 @@
 """Two people for every change that takes money off the books.
 
-One person asks and says why; somebody else, an admin or the principal, decides.
+The bursar or admin asks and says why; the principal or proprietor decides.
 Nothing changes until then. The database refuses an approval by whoever asked.
 
   payment_cancel, expense_cancel, income_cancel   take a recorded entry back
@@ -29,7 +29,8 @@ from app.services.payments import (
 )
 from app.services.receipts import person
 
-DECIDERS = (Role.SCHOOL_ADMIN, Role.PRINCIPAL)
+# the final word on money in a school. The admin runs its daily work and may ask
+DECIDERS = (Role.PROPRIETOR, Role.PRINCIPAL)
 _MODEL = {PAYMENT: Payment, EXPENSE: Expense, INCOME: IncomeEntry,
           DISCOUNT: Invoice, PAYROLL: PayrollRun}
 # (asked, declined): how the activity log names each step
@@ -92,8 +93,8 @@ async def ask(db: AsyncSession, *, school_id: str, actor: str, kind: str, record
         amount = r.total_net if kind == PAYROLL else r.amount
     if not await deciders(db, school_id, actor):
         raise MoneyRefused(
-            409, "Someone else must approve this, and the school has nobody else who can. "
-                 "Add a principal or a second admin on the Users page.", "no_second_person")
+            409, "The principal or proprietor must approve this, and the school has neither "
+                 "on Fiyox yet. Ask Fiyox support to add one.", "no_second_person")
     a = Approval(school_id=school_id, kind=kind, record_id=record_id, amount=amount,
                  reason=reason, requested_by=actor, created_by=actor)
     if await waiting_for(db, kind, record_id):
@@ -241,7 +242,7 @@ async def _facts(db: AsyncSession, a: Approval) -> tuple[str, list[str]]:
     return r.label, facts
 
 
-async def view(db: AsyncSession, a: Approval, viewer: User, actor: str) -> dict:
+async def view(db: AsyncSession, a: Approval, viewer: User | None, actor: str) -> dict:
     about, facts = await _facts(db, a)
     return {
         "id": a.id, "kind": a.kind, "record_id": a.record_id, "about": about,
@@ -251,7 +252,7 @@ async def view(db: AsyncSession, a: Approval, viewer: User, actor: str) -> dict:
         "decision": a.decision, "note": a.decision_note,
         "decided_by": person(await db.get(User, a.decided_by)) if a.decided_by else None,
         "decided_on": str(entered_day(a.decided_at)) if a.decided_at else None,
-        "can_decide": (a.decision is None and viewer.role in DECIDERS
+        "can_decide": (a.decision is None and viewer is not None and viewer.role in DECIDERS
                        and a.requested_by != actor),
         "can_withdraw": a.decision is None and a.requested_by == actor,
     }

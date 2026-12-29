@@ -10,26 +10,36 @@ from tests.test_activity_log import _log, _principal
 from tests.test_payment_ledger import money  # noqa: F401
 
 
-async def test_an_admin_cannot_approve_what_they_asked(money):  # noqa: F811
+async def test_the_admin_asks_and_never_decides(money):  # noqa: F811
     m = await money.start()
+    p = await _principal(m)
     inv = await m.bill()
     pid = (await m.pay(inv, "TLR-1", 3500, who=m.admin)).json()["payment_id"]
-    # the only admin, and no principal: nobody could ever say yes
-    r = await m.ask("payment_cancel", pid, who=m.admin)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_second_person"
-
-    p = await _principal(m)
     asked = (await m.ask("payment_cancel", pid, who=m.admin)).json()
     assert asked["can_withdraw"] and not asked["can_decide"]
-    r = await m.approve(asked["id"], m.admin)
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "same_person"
+    assert (await m.approve(asked["id"], m.admin)).status_code == 403
+    # nor may the admin settle what the bursar asked
+    other = (await m.ask("discount", inv["id"], "Staff child", 500)).json()
+    assert (await m.approve(other["id"], m.admin)).status_code == 403
+    assert (await m.c.post(f"/api/approvals/{other['id']}/decline", headers=m.admin,
+                           json={"note": "no, thanks"})).status_code == 403
     assert (await m.bill())["paid"] == 3500
 
     async def count(h):
         return (await m.c.get("/api/approvals/count", headers=h)).json()["count"]
-    assert [await count(h) for h in (p, m.admin, m.bursar)] == [1, 0, 0]
+    assert [await count(h) for h in (p, m.chief, m.admin, m.bursar)] == [2, 2, 0, 0]
     r = (await m.approve(asked["id"], p)).json()
     assert r["decided_by"] == "Ngozi Head" and r["invoice"]["paid"] == 0
+
+
+async def test_a_school_with_nobody_to_decide(money):  # noqa: F811
+    m = await money.start()
+    pid = (await m.pay(await m.bill(), "TLR-1", 500)).json()["payment_id"]
+    async with m.ids["session_factory"]() as db:
+        (await db.execute(select(User).where(User.email == "chief@x.ng"))).scalar_one().is_active = False
+        await db.commit()
+    r = await m.ask("payment_cancel", pid)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_second_person"
 
 
 async def test_the_database_keeps_the_rule_too(money):  # noqa: F811

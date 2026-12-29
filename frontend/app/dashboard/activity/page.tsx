@@ -153,7 +153,7 @@ export default function ActivityPage() {
                   subtitle="Who did what, and when. These entries cannot be edited or deleted." />
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
-        {AREAS.filter((a) => a.id !== "payroll" || role === "school_admin").map((a) => (
+        {AREAS.filter((a) => a.id !== "payroll" || role === "school_admin" || role === "proprietor").map((a) => (
           <button key={a.id} onClick={() => setArea(a.id)} aria-pressed={area === a.id}
                   className={`rounded-full px-4 py-1.5 text-sm font-medium ${area === a.id ? "bg-ink text-white" : "border border-line bg-white hover:border-ink"}`}>
             {a.label}

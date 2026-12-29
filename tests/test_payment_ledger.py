@@ -30,7 +30,11 @@ class Money:
             db.add(User(school_id=self.ids["school_id"], email="bursar@x.ng",
                         hashed_password=hash_password("pass12345"), role=Role.BURSAR,
                         first_name="Bola", last_name="Ade"))
+            db.add(User(school_id=self.ids["school_id"], email="chief@x.ng",
+                        hashed_password=hash_password("pass12345"), role=Role.PROPRIETOR,
+                        first_name="Chief", last_name="Obi"))
             await db.commit()
+        self.chief = await headers(self.c, "chief@x.ng", "pass12345")
         self.bursar = await headers(self.c, "bursar@x.ng", "pass12345")
         await self.generate(self.ids["term_id"])
         return self
@@ -61,10 +65,10 @@ class Money:
 
     async def approve(self, approval_id, who=None):
         return await self.c.post(f"/api/approvals/{approval_id}/approve",
-                                 headers=who or self.admin)
+                                 headers=who or self.chief)
 
     async def cancel(self, payment_id, reason="Entered by mistake"):
-        """The bursar asks, the admin approves."""
+        """The bursar asks, the proprietor approves."""
         r = await self.ask("payment_cancel", payment_id, reason)
         assert r.status_code == 201, r.text
         return await self.approve(r.json()["id"])
@@ -93,7 +97,7 @@ class Money:
         return tid
 
 
-async def test_the_bursar_asks_and_the_admin_cancels(money):
+async def test_the_bursar_asks_and_the_proprietor_cancels(money):
     m = await money.start()
     inv = await m.bill()
     pid = (await m.pay(inv, "TLR-1", 3500)).json()["payment_id"]
@@ -104,6 +108,7 @@ async def test_the_bursar_asks_and_the_admin_cancels(money):
     asked = (await m.ask("payment_cancel", pid, why)).json()
     assert (await m.bill())["paid"] == 3500            # nothing moves until approved
     assert (await m.approve(asked["id"], m.bursar)).status_code == 403
+    assert (await m.approve(asked["id"], m.admin)).status_code == 403     # runs the school, not its money
     assert (await m.ask("payment_cancel", pid, why)).status_code == 409    # once is enough
     assert (await m.history(inv))[0]["cancel_request"]["by"] == "Bola Ade"
 
@@ -139,10 +144,10 @@ async def test_a_declined_request_leaves_the_payment_alone(money):
     pid = (await m.pay(inv, "TLR-2", 1000)).json()["payment_id"]
     asked = (await m.ask("payment_cancel", pid, "wrong child")).json()
     url = f"/api/approvals/{asked['id']}/decline"
-    assert (await m.c.post(url, headers=m.admin, json={})).status_code == 422    # say why
-    r = (await m.c.post(url, headers=m.admin, json={"note": "It is the right child"})).json()
+    assert (await m.c.post(url, headers=m.chief, json={})).status_code == 422    # say why
+    r = (await m.c.post(url, headers=m.chief, json={"note": "It is the right child"})).json()
     assert (r["decision"], r["note"], r["decided_by"]) == (
-        "declined", "It is the right child", "Amaka Okoro")
+        "declined", "It is the right child", "Chief Obi")
     assert await m.waiting() == []
     assert (await m.history(inv))[0]["cancel_request"] is None
     assert (await m.bill())["paid"] == 1000
@@ -298,9 +303,9 @@ async def test_another_school_cannot_cancel(money):
     o = await headers(m.c, "a@other.ng", "pass12345")
     asked = (await m.ask("payment_cancel", pid)).json()
     assert (await m.ask("payment_cancel", pid, who=o)).status_code == 404
-    assert (await m.approve(asked["id"], o)).status_code == 404
+    assert (await m.approve(asked["id"], o)).status_code == 403
     assert (await m.c.post(f"/api/approvals/{asked['id']}/decline", headers=o,
-                           json={"note": "not mine"})).status_code == 404
+                           json={"note": "not mine"})).status_code == 403
     assert await m.waiting(o) == []
     async with m.ids["session_factory"]() as db:
         assert len((await db.execute(select(Payment))).scalars().all()) == 1

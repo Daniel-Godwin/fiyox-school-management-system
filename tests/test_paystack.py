@@ -357,7 +357,7 @@ async def test_a_dispute_is_raised_and_a_new_word_reopens_it(shop):
     assert "2026-12-30" in row["problem"]
     async with m.ids["session_factory"]() as db:
         assert [await online.alert(db), await online.alert(db)] == [1, 0]
-    assert sorted(m.mail) == ["admin@gss-ikeja.ng", "bursar@x.ng"]      # once each
+    assert sorted(m.mail) == ["admin@gss-ikeja.ng", "bursar@x.ng", "chief@x.ng"]      # once each
     await m.c.post(f"/api/online/{row['id']}/handled", headers=m.admin,
                         json={"note": "Sent the receipt"})
     await m.tell("charge.dispute.remind", d)

@@ -4,7 +4,7 @@ import { FitNumber } from "@/components/Panels";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { useCanEditMoney } from "@/lib/useCanEditMoney";
+import { useCanEditMoney, useIsProprietor } from "@/lib/useCanEditMoney";
 import { useToast } from "@/components/Toast";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
@@ -42,6 +42,7 @@ function Stat({ label, value, tone = "ink" }: { label: string; value: string; to
 export default function FinancePage() {
   const { ok, err } = useToast();
   const canEdit = useCanEditMoney();
+  const owns = useIsProprietor();
   const [ov, setOv] = useState<Overview | null>(null);
   const [tab, setTab] = useState<"expenses" | "income">("expenses");
   const [cats, setCats] = useState<Category[]>([]);
@@ -104,7 +105,7 @@ export default function FinancePage() {
         title="Finance"
         subtitle={`This month (${ov.start} to ${ov.end}).`}
         actions={
-          canEdit && <Link href="/dashboard/finance/payroll" className="shrink-0 btn-secondary">Payroll</Link>
+          (canEdit || owns) && <Link href="/dashboard/finance/payroll" className="shrink-0 btn-secondary">Payroll</Link>
         } />
 
       {/* overview */}

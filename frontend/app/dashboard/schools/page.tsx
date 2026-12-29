@@ -9,7 +9,7 @@ import { openSchoolAsAdmin } from "@/lib/session";
 type SchoolRow = {
   id: string; name: string; slug: string; state: string | null;
   phone: string | null; students: number;
-  admins: number; principals: number; bursars: number; teachers: number; parents: number;
+  proprietors: number; admins: number; principals: number; bursars: number; teachers: number; parents: number;
   active_accounts: number;
   ai_comments_enabled: boolean;
   created_at: string | null;
@@ -52,7 +52,7 @@ export default function SchoolsConsole() {
   const [handover, setHandover] = useState<{ school: string; email: string; password: string } | null>(null);
   // add-account panel (create a Principal / Admin / Bursar for a school)
   const [accountFor, setAccountFor] = useState<SchoolRow | null>(null);
-  const [acctForm, setAcctForm] = useState({ role: "principal", first_name: "", last_name: "", email: "" });
+  const [acctForm, setAcctForm] = useState({ role: "proprietor", first_name: "", last_name: "", email: "" });
 
   const [departed, setDeparted] = useState<{ closed: ClosedSchool[]; erased: ErasedSchool[] } | null>(null);
   const [demoReqs, setDemoReqs] = useState<DemoReq[] | null>(null);
@@ -199,10 +199,10 @@ export default function SchoolsConsole() {
       const r = await api<{ email: string; password: string; role: string }>(
         `/api/schools/${accountFor.id}/accounts`,
         { method: "POST", body: JSON.stringify({ role, first_name, last_name, email }) });
-      const label = role === "principal" ? "Principal" : role === "bursar" ? "Bursar" : "Admin";
+      const label = role === "proprietor" ? "Proprietor" : role === "principal" ? "Principal" : role === "bursar" ? "Bursar" : "Admin";
       setHandover({ school: `${accountFor.name} · ${label}`, email: r.email, password: r.password });
       setAccountFor(null);
-      setAcctForm({ role: "principal", first_name: "", last_name: "", email: "" });
+      setAcctForm({ role: "proprietor", first_name: "", last_name: "", email: "" });
       await load();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not create the account." });
@@ -293,6 +293,7 @@ export default function SchoolsConsole() {
             <select value={acctForm.role}
                     onChange={(e) => setAcctForm({ ...acctForm, role: e.target.value })}
                     className="rounded border border-line px-2 py-1.5 text-sm">
+              <option value="proprietor">Proprietor (final word on money)</option>
               <option value="principal">Principal</option>
               <option value="school_admin">Admin</option>
               <option value="bursar">Bursar</option>
