@@ -24,9 +24,9 @@ async def test_entries_read_like_sentences(money):  # noqa: F811
     m = await money.start()
     inv = await m.bill()
     pid = (await m.pay(inv, "TLR-1", 3500)).json()["payment_id"]
-    await m.c.post(f"/api/fees/payments/{pid}/cancel", headers=m.admin,
-                   json={"reason": "Typed 3,500 instead of 35,000"})
-    cancelled, recorded = (await _log(m, m.admin, area="money"))["entries"][:2]
+    await m.cancel(pid, "Typed 3,500 instead of 35,000")
+    cancelled, asked, recorded = (await _log(m, m.admin, area="money"))["entries"][:3]
+    assert (asked["who"], asked["did"]) == ("Bola Ade", "asked to cancel")
     assert (cancelled["who"], cancelled["did"], cancelled["thing"], cancelled["about"]) == (
         "Amaka Okoro", "cancelled", "payment", "Chinedu Eze")
     assert {"field": "reason", "old": None, "new": "Typed 3,500 instead of 35,000"} in cancelled["details"]

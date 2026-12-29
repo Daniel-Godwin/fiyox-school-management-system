@@ -10,6 +10,9 @@ import { PageHeader } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
 import OnlinePayments from "@/components/OnlinePayments";
+import DiscountForm from "@/components/DiscountForm";
+import { askApproval, failure, SENT, type Approval, type Kind } from "@/lib/approvals";
+import Link from "next/link";
 import CashClosing from "@/components/CashClosing";
 import NavIcon from "@/components/NavIcons";
 
@@ -22,11 +25,6 @@ type Summary = {
   debtors: { student_id: string; invoice_number: string; balance: number }[];
 };
 type EntryKind = "payment" | "cancellation" | "credit" | "refund";
-type CancelRequest = {
-  payment_id: string; student: string; admission_number: string; invoice_number: string;
-  amount: number; reference: string; method: string; paid_at: string; reason: string;
-  recorded_by: string; requested_by: string; requested_on: string;
-};
 type ReconRow = {
   reference: string; student: string; admission_number: string;
   invoice_number: string; amount: number; method: string; recorded_by: string;
@@ -98,7 +96,8 @@ export default function FeesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payOpen, setPayOpen] = useState<string | null>(null);      // invoice id
   const [pay, setPay] = useState<PayForm>({ amount: "", method: "cash", reference: "", paidAt: "", note: "" });
-  const [requests, setRequests] = useState<CancelRequest[]>([]);
+  const [requests, setRequests] = useState<Approval[]>([]);
+  const [discounting, setDiscounting] = useState<string | null>(null);   // invoice id
   const [cancelling, setCancelling] = useState<string | null>(null);   // payment id
   const [lastReceipt, setLastReceipt] = useState<Record<string, string>>({}); // invoice -> payment id
   // receipts picker: an invoice may have several payments (instalments), and
@@ -153,8 +152,9 @@ export default function FeesPage() {
         cachedGet<Structure[]>(`/api/fees/structures?term_id=${termId}`),
       ]);
       setSummary(sum.data);
-      api<CancelRequest[]>("/api/fees/payments/cancel-requests")
-        .then(setRequests).catch(() => {});     // offline: nothing to approve
+      api<{ waiting: Approval[] }>("/api/approvals")
+        .then((r) => setRequests(r.waiting.filter((a) => a.kind === "payment_cancel" || a.kind === "discount")))
+        .catch(() => {});     // offline: nothing to show
       setInvoices([...invs.data].sort((a, b) => b.balance - a.balance));
       setCategories(cats.data);
       setStructures(structs.data);
@@ -314,7 +314,7 @@ export default function FeesPage() {
   }
 
   function openPay(inv: Invoice) {
-    setPayOpen(inv.id);
+    setPayOpen(inv.id); setDiscounting(null);
     setPay({ amount: String(inv.balance > 0 ? inv.balance : ""), method: "cash", reference: "", paidAt: localToday(), note: "" });
     setNotice(null);
   }
@@ -458,34 +458,17 @@ export default function FeesPage() {
     } finally { setBusy(null); }
   }
 
-  /** The admin cancels; a bursar asks the admin to. */
-  async function cancelPayment(paymentId: string, reason: string) {
-    setBusy(`x-${paymentId}`); setNotice(null);
+  /** Cancelling and discounts wait for a second person. */
+  async function ask(kind: Kind, id: string, reason: string, amount?: number) {
+    setBusy(`x-${id}`); setNotice(null);
     try {
-      if (isAdmin) {
-        const r = await api<{ note: string; parent_notified: boolean }>(
-          `/api/fees/payments/${paymentId}/cancel`, { method: "POST", body: JSON.stringify({ reason }) });
-        setNotice({ kind: "ok", text: `${r.note} The original entry stays on record.${r.parent_notified ? " The parent has been told." : ""}` });
-      } else {
-        await api(`/api/fees/payments/${paymentId}/cancel-request`, { method: "POST", body: JSON.stringify({ reason }) });
-        setNotice({ kind: "ok", text: "Sent to the school admin to approve. Nothing changes until then." });
-      }
-      setCancelling(null);
+      await askApproval(kind, id, reason, amount);
+      setNotice({ kind: "ok", text: SENT });
+      setCancelling(null); setDiscounting(null);
       if (receiptsFor) setReceiptList(await api<PaymentRow[]>(`/api/fees/invoices/${receiptsFor.id}/payments`));
       await load();
     } catch (e) {
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not cancel the payment. Check your connection." });
-    } finally { setBusy(null); }
-  }
-
-  async function declineCancel(paymentId: string) {
-    setBusy(`x-${paymentId}`); setNotice(null);
-    try {
-      await api(`/api/fees/payments/${paymentId}/cancel-decline`, { method: "POST" });
-      setNotice({ kind: "ok", text: "Declined. The payment stands." });
-      await load();
-    } catch (e) {
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not decline. Check your connection." });
+      setNotice({ kind: "err", text: failure(e) });
     } finally { setBusy(null); }
   }
 
@@ -777,36 +760,10 @@ export default function FeesPage() {
       </div>
 
       {requests.length > 0 && (
-        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-2">
-          <h2 className="text-sm font-semibold">
-            {requests.length === 1 ? "1 payment is" : `${requests.length} payments are`} waiting to be cancelled
-          </h2>
-          {!isAdmin && <p className="text-xs text-ink-soft">The school admin decides. The payments count until then.</p>}
-          <ul className="space-y-1">
-            {requests.map((q) => (
-              <li key={q.payment_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded border border-line bg-white px-3 py-2 text-sm">
-                <div className="min-w-0">
-                  <p><b className="tabular">{ngn(q.amount)}</b> {q.student} <span className="text-xs text-ink-soft whitespace-nowrap">{q.invoice_number}</span></p>
-                  <p className="text-xs text-ink-soft break-words">
-                    {q.method}, {q.reference}, {q.paid_at}. Recorded by {q.recorded_by}.
-                  </p>
-                  <p className="text-xs break-words">{q.requested_by}: {q.reason}</p>
-                </div>
-                {isAdmin && (
-                  <div className="flex gap-2">
-                    <button disabled={busy !== null} className="btn-danger-outline btn-sm"
-                            onClick={() => {
-                              if (confirm(`Cancel the payment of ${ngn(q.amount)} for ${q.student}?\n\nThe bill goes back up by that amount and the parent is told.`))
-                                cancelPayment(q.payment_id, q.reason);
-                            }}>Approve</button>
-                    <button disabled={busy !== null} className="btn-secondary btn-sm"
-                            onClick={() => declineCancel(q.payment_id)}>Decline</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <p className="rounded-lg border border-brass bg-brass/10 px-4 py-3 text-sm">
+          {requests.length === 1 ? "1 request on these bills is" : `${requests.length} requests on these bills are`} waiting for approval.{" "}
+          <Link href="/dashboard/approvals" className="font-medium underline underline-offset-2">Open Approvals</Link>
+        </p>
       )}
 
       {summary && (
@@ -869,7 +826,8 @@ export default function FeesPage() {
                       <span className="block tabular text-xs text-ink-soft whitespace-nowrap">{admOf(inv.student_id)}</span>
                     </td>
                     <td className="px-3 py-2 tabular whitespace-nowrap">{inv.invoice_number}</td>
-                    <td className="px-3 py-2 text-right tabular">{ngn(inv.amount)}</td>
+                    <td className="px-3 py-2 text-right tabular">{ngn(inv.amount)}
+                      {inv.discount > 0 && <span className="block text-xs text-ink-soft">less {ngn(inv.discount)}</span>}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.paid)}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${inv.balance > 0 ? "text-sanction" : "text-ledger"}`}>
                       {inv.balance < 0 ? <>{ngn(-inv.balance)}<span className="block text-xs font-normal">in credit</span></> : ngn(inv.balance)}
@@ -890,6 +848,13 @@ export default function FeesPage() {
                           Record payment
                         </button>
                       )}
+                      {canEdit && (
+                        <button onClick={() => { setPayOpen(null); setDiscounting(discounting === inv.id ? null : inv.id); }}
+                                disabled={busy !== null}
+                                className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
+                          Discount
+                        </button>
+                      )}
                       {(inv.paid > 0 || receiptsFor?.id === inv.id) && (
                         <button onClick={() => openReceipts(inv)} disabled={busy !== null}
                                 title="See every payment on this bill, print receipts or correct a mistake"
@@ -900,6 +865,15 @@ export default function FeesPage() {
                       </div>
                     </td>
                   </tr>
+                  {discounting === inv.id && (
+                    <tr className={i % 2 ? "bg-paper" : "bg-card"}>
+                      <td colSpan={7} className="px-3 pb-3">
+                        <DiscountForm billed={inv.amount} current={inv.discount} busy={busy !== null}
+                                      onClose={() => setDiscounting(null)}
+                                      onSubmit={(amount, reason) => ask("discount", inv.id, reason, amount)} />
+                      </td>
+                    </tr>
+                  )}
                   {payOpen === inv.id && (
                     <tr className={i % 2 ? "bg-paper" : "bg-card"}>
                       <td colSpan={7} className="px-3 pb-3">
@@ -1003,7 +977,7 @@ export default function FeesPage() {
                           </p>
                           {p.cancelled && <p className="text-xs text-sanction">{p.cancelled.by}, {p.cancelled.on}: {p.cancel_reason}</p>}
                           {!p.cancelled && p.note && <p className="text-xs text-ink-soft">{p.note}</p>}
-                          {p.cancel_request && <p className="text-xs text-brass-ink">Waiting for the admin: {p.cancel_request.by} asked to cancel it. {p.cancel_request.reason}</p>}
+                          {p.cancel_request && <p className="text-xs text-brass-ink">Waiting for approval: {p.cancel_request.by} asked to cancel it. {p.cancel_request.reason}</p>}
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-1">
                           {p.kind === "payment" && <>
@@ -1015,16 +989,16 @@ export default function FeesPage() {
                           {canEdit && standing && !p.cancel_request && p.recorded_by !== "system (online payment)" && cancelling !== p.payment_id && (
                             <button onClick={() => setCancelling(p.payment_id)} disabled={busy !== null}
                                     className="text-xs text-sanction underline underline-offset-2">
-                              {isAdmin ? "Cancel payment" : "Ask to cancel"}
+                              Ask to cancel
                             </button>
                           )}
                         </div>
                       </div>
                       {cancelling === p.payment_id && (
                         <ReasonForm title={`Cancel this payment of ${ngn(p.amount)}?`}
-                                    action={isAdmin ? "Cancel payment" : "Ask the admin"}
+                                    action="Ask for approval"
                                     busy={busy !== null} onClose={() => setCancelling(null)}
-                                    onSubmit={(reason) => cancelPayment(p.payment_id, reason)} />
+                                    onSubmit={(reason) => ask("payment_cancel", p.payment_id, reason)} />
                       )}
                     </li>
                   );

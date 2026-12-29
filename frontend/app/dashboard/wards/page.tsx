@@ -9,7 +9,7 @@ import PaymentHistory, { type WardMoney } from "@/components/PaymentHistory";
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Ward = { student_id: string; name: string; admission_number: string; class_label: string };
 type FeeLine = { name: string; amount: number };
-type FeeView = { id: string; student_id: string; invoice_number: string; amount: number; paid: number; balance: number; status: string; can_pay_online?: boolean; items?: FeeLine[] };
+type FeeView = { id: string; student_id: string; invoice_number: string; amount: number; discount?: number; paid: number; balance: number; status: string; can_pay_online?: boolean; items?: FeeLine[] };
 type AttSummary = { days_recorded: number; present: number; absent: number; late: number; excused: number };
 type Report = { summary: { average: number; position: number; class_size: number; grand_total: number } };
 
@@ -276,6 +276,7 @@ export default function WardsPage() {
                   )}
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
                     <span>Invoice <b className="tabular">{fee.invoice_number}</b></span>
+                    {(fee.discount ?? 0) > 0 && <span>Discount <b className="tabular">{ngn(fee.discount!)}</b></span>}
                     <span>Paid <b className="tabular">{ngn(fee.paid)}</b></span>
                     <span className={fee.balance > 0 ? "text-sanction" : "text-ledger"}>
                       {fee.balance < 0 ? "Credit" : "Balance"} <b className="tabular">{ngn(Math.abs(fee.balance))}</b>

@@ -8,6 +8,7 @@ import { useCanEditMoney } from "@/lib/useCanEditMoney";
 import { useToast } from "@/components/Toast";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { askApproval, failure, SENT, type Kind } from "@/lib/approvals";
 import ReasonForm from "@/components/ReasonForm";
 
 type Overview = {
@@ -18,8 +19,8 @@ type Overview = {
 };
 type Cancelled = { on: string; reason: string | null } | null;
 type Category = { id: string; name: string };
-type Expense = { id: string; spent_on: string; category: string | null; description: string; amount: number; payee: string | null; method: string; cancelled: Cancelled };
-type Income = { id: string; received_on: string; source: string; description: string | null; amount: number; method: string; cancelled: Cancelled };
+type Expense = { id: string; spent_on: string; category: string | null; description: string; amount: number; payee: string | null; method: string; cancelled: Cancelled; waiting: boolean };
+type Income = { id: string; received_on: string; source: string; description: string | null; amount: number; method: string; cancelled: Cancelled; waiting: boolean };
 
 const field = "w-full rounded-md border border-line bg-white px-3 py-2 text-sm";
 const naira = (n: number) => "₦" + Math.round(n).toLocaleString("en-NG");
@@ -84,13 +85,13 @@ export default function FinancePage() {
   // entries are cancelled with a reason and stay on the list
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  async function cancel(path: string, reason: string) {
+  async function cancel(kind: Kind, id: string, reason: string) {
     setSaving(true);
     try {
-      await api(`${path}?reason=${encodeURIComponent(reason)}`, { method: "DELETE" });
-      ok("Cancelled. It stays on the list with your reason.");
-      setCancelling(null); loadExp(); loadInc(); loadOv();
-    } catch (e) { err(e instanceof ApiError ? e.message : "Could not cancel it. Check your connection."); }
+      await askApproval(kind, id, reason);
+      ok(SENT);
+      setCancelling(null); loadExp(); loadInc();
+    } catch (e) { err(failure(e)); }
     finally { setSaving(false); }
   }
 
@@ -165,13 +166,13 @@ export default function FinancePage() {
                     <td className="px-3 py-2">{e.description}{e.payee && <span className="text-ink-soft text-xs"> · {e.payee}</span>}{e.cancelled && <span className="block text-xs text-sanction">Cancelled {e.cancelled.on}: {e.cancelled.reason ?? "no reason kept"}</span>}</td>
                     <td className="px-3 py-2 text-ink-soft">{e.category ?? "—"}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${e.cancelled ? "line-through" : ""}`}>{naira(e.amount)}</td>
-                    <td className="px-3 py-2 text-right">{canEdit && !e.cancelled && <button onClick={() => setCancelling(e.id)} className="text-sanction text-xs hover:underline">Cancel</button>}</td>
+                    <td className="px-3 py-2 text-right">{e.waiting ? <span className="text-xs text-brass-ink">Waiting for approval</span> : canEdit && !e.cancelled && <button onClick={() => setCancelling(e.id)} className="text-sanction text-xs hover:underline whitespace-nowrap">Ask to cancel</button>}</td>
                   </tr>
                   {cancelling === e.id && (
                     <tr><td colSpan={5} className="px-3 pb-3">
-                      <ReasonForm title={`Cancel this entry of ${naira(e.amount)}?`} action="Cancel entry" busy={saving}
+                      <ReasonForm title={`Cancel this entry of ${naira(e.amount)}?`} action="Ask for approval" busy={saving}
                                   onClose={() => setCancelling(null)}
-                                  onSubmit={(reason) => cancel(`/api/finance/expenses/${e.id}`, reason)} />
+                                  onSubmit={(reason) => cancel("expense_cancel", e.id, reason)} />
                     </td></tr>
                   )}
                   </Fragment>))}</tbody>
@@ -201,13 +202,13 @@ export default function FinancePage() {
                     <td className="px-3 py-2 tabular text-ink-soft">{x.received_on}</td>
                     <td className="px-3 py-2">{x.source}{x.description && <span className="text-ink-soft text-xs"> · {x.description}</span>}{x.cancelled && <span className="block text-xs text-sanction">Cancelled {x.cancelled.on}: {x.cancelled.reason ?? "no reason kept"}</span>}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${x.cancelled ? "line-through" : "text-ledger"}`}>{naira(x.amount)}</td>
-                    <td className="px-3 py-2 text-right">{canEdit && !x.cancelled && <button onClick={() => setCancelling(x.id)} className="text-sanction text-xs hover:underline">Cancel</button>}</td>
+                    <td className="px-3 py-2 text-right">{x.waiting ? <span className="text-xs text-brass-ink">Waiting for approval</span> : canEdit && !x.cancelled && <button onClick={() => setCancelling(x.id)} className="text-sanction text-xs hover:underline whitespace-nowrap">Ask to cancel</button>}</td>
                   </tr>
                   {cancelling === x.id && (
                     <tr><td colSpan={4} className="px-3 pb-3">
-                      <ReasonForm title={`Cancel this entry of ${naira(x.amount)}?`} action="Cancel entry" busy={saving}
+                      <ReasonForm title={`Cancel this entry of ${naira(x.amount)}?`} action="Ask for approval" busy={saving}
                                   onClose={() => setCancelling(null)}
-                                  onSubmit={(reason) => cancel(`/api/finance/income/${x.id}`, reason)} />
+                                  onSubmit={(reason) => cancel("income_cancel", x.id, reason)} />
                     </td></tr>
                   )}
                   </Fragment>))}</tbody>

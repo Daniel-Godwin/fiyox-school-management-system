@@ -55,6 +55,23 @@ class Money:
         return (await self.c.get(f"/api/fees/invoices/{inv['id']}/payments",
                                  headers=self.admin)).json()
 
+    async def ask(self, kind, record_id, reason="Entered by mistake", amount=None, who=None):
+        return await self.c.post("/api/approvals", headers=who or self.bursar, json={
+            "kind": kind, "record_id": record_id, "reason": reason, "amount": amount})
+
+    async def approve(self, approval_id, who=None):
+        return await self.c.post(f"/api/approvals/{approval_id}/approve",
+                                 headers=who or self.admin)
+
+    async def cancel(self, payment_id, reason="Entered by mistake"):
+        """The bursar asks, the admin approves."""
+        r = await self.ask("payment_cancel", payment_id, reason)
+        assert r.status_code == 201, r.text
+        return await self.approve(r.json()["id"])
+
+    async def waiting(self, who=None):
+        return (await self.c.get("/api/approvals", headers=who or self.admin)).json()["waiting"]
+
     async def log(self, table):
         async with self.ids["session_factory"]() as db:
             return [(a.action, a.changes) for a in (await db.execute(select(AuditLog).where(
@@ -81,19 +98,19 @@ async def test_the_bursar_asks_and_the_admin_cancels(money):
     inv = await m.bill()
     pid = (await m.pay(inv, "TLR-1", 3500)).json()["payment_id"]
     url = f"/api/fees/payments/{pid}"
-    why = {"reason": "Typed 3,500 instead of 35,000"}
+    why = "Typed 3,500 instead of 35,000"
 
-    assert (await m.c.post(f"{url}/cancel", headers=m.bursar, json=why)).status_code == 403
-    assert (await m.c.post(f"{url}/cancel-request", headers=m.bursar,
-                           json={"reason": "x"})).status_code == 422
-    assert (await m.c.post(f"{url}/cancel-request", headers=m.bursar,
-                           json=why)).status_code == 200
+    assert (await m.ask("payment_cancel", pid, "x")).status_code == 422
+    asked = (await m.ask("payment_cancel", pid, why)).json()
     assert (await m.bill())["paid"] == 3500            # nothing moves until approved
+    assert (await m.approve(asked["id"], m.bursar)).status_code == 403
+    assert (await m.ask("payment_cancel", pid, why)).status_code == 409    # once is enough
+    assert (await m.history(inv))[0]["cancel_request"]["by"] == "Bola Ade"
 
-    waiting = (await m.c.get("/api/fees/payments/cancel-requests", headers=m.admin)).json()
-    assert [(w["amount"], w["requested_by"]) for w in waiting] == [(3500, "Bola Ade")]
+    assert [(w["amount"], w["asked_by"], w["about"].split(" (")[0])
+            for w in await m.waiting()] == [(3500, "Bola Ade", "Chinedu Eze")]
 
-    r = await m.c.post(f"{url}/cancel", headers=m.admin, json=why)
+    r = await m.approve(asked["id"])
     assert r.status_code == 200, r.text
     after = await m.bill()
     assert (after["paid"], after["balance"], after["status"]) == (0, 35000, "unpaid")
@@ -101,7 +118,8 @@ async def test_the_bursar_asks_and_the_admin_cancels(money):
     # both entries stay, and it cannot be cancelled twice
     rows = await m.history(inv)
     assert sorted(x["amount"] for x in rows) == [-3500, 3500]
-    assert (await m.c.post(f"{url}/cancel", headers=m.admin, json=why)).status_code == 409
+    assert (await m.approve(asked["id"])).status_code == 409
+    assert (await m.ask("payment_cancel", pid, why)).status_code == 409
     assert [a for a, _ in await m.log("payments")] == ["create", "cancel_request", "cancel"]
 
     # the same teller number may now carry the right amount
@@ -119,11 +137,14 @@ async def test_a_declined_request_leaves_the_payment_alone(money):
     m = await money.start()
     inv = await m.bill()
     pid = (await m.pay(inv, "TLR-2", 1000)).json()["payment_id"]
-    await m.c.post(f"/api/fees/payments/{pid}/cancel-request", headers=m.bursar,
-                   json={"reason": "wrong child"})
-    assert (await m.c.post(f"/api/fees/payments/{pid}/cancel-decline",
-                           headers=m.admin)).status_code == 200
-    assert (await m.c.get("/api/fees/payments/cancel-requests", headers=m.admin)).json() == []
+    asked = (await m.ask("payment_cancel", pid, "wrong child")).json()
+    url = f"/api/approvals/{asked['id']}/decline"
+    assert (await m.c.post(url, headers=m.admin, json={})).status_code == 422    # say why
+    r = (await m.c.post(url, headers=m.admin, json={"note": "It is the right child"})).json()
+    assert (r["decision"], r["note"], r["decided_by"]) == (
+        "declined", "It is the right child", "Amaka Okoro")
+    assert await m.waiting() == []
+    assert (await m.history(inv))[0]["cancel_request"] is None
     assert (await m.bill())["paid"] == 1000
 
 
@@ -152,8 +173,7 @@ async def test_paying_too_much_needs_a_yes_and_becomes_credit(money):
 
     # cancelling the payment brings its credit back from the later bill
     pid = next(x["payment_id"] for x in await m.history(inv) if x["reference"] == "TLR-3")
-    r = await m.c.post(f"/api/fees/payments/{pid}/cancel", headers=m.admin,
-                       json={"reason": "Cheque was returned"})
+    r = await m.cancel(pid, "Cheque was returned")
     assert r.status_code == 200, r.text
     old, new = await m.bill(), await m.bill(term_id=second)
     assert (old["paid"], old["balance"]) == (0, 35000)
@@ -230,13 +250,14 @@ async def test_expenses_and_income_are_cancelled_not_deleted(money):
         ("income", {"received_on": "2026-01-05", "source": "Donation", "amount": 90000}, "income_entries"),
     ):
         eid = (await m.c.post(f"/api/finance/{path}", headers=m.bursar, json=body)).json()["id"]
-        url = f"/api/finance/{path}/{eid}"
-        assert (await m.c.delete(url, headers=m.bursar)).status_code == 422
-        assert (await m.c.delete(url, headers=m.bursar,
-                                 params={"reason": "Entered twice"})).status_code == 200
+        kind = "expense_cancel" if path == "expenses" else "income_cancel"
+        asked = (await m.ask(kind, eid, "Entered twice")).json()
+        listed = (await m.c.get(f"/api/finance/{path}", headers=m.admin)).json()
+        assert listed["total"] == body["amount"] and listed[path][0]["waiting"]
+        assert (await m.approve(asked["id"])).status_code == 200
         listed = (await m.c.get(f"/api/finance/{path}", headers=m.admin)).json()
         assert listed["total"] == 0 and listed[path][0]["cancelled"]["reason"] == "Entered twice"
-        assert [a for a, _ in await m.log(table)] == ["create", "cancel"]
+        assert [a for a, _ in await m.log(table)] == ["create", "cancel_request", "cancel"]
         day = "spent_on" if path == "expenses" else "received_on"
         future = str(date.today() + timedelta(days=5))
         assert (await m.c.post(f"/api/finance/{path}", headers=m.bursar,
@@ -251,6 +272,7 @@ async def test_pay_changes_are_logged(money):
                           json={"month": "2026-12"})).json()
     slip = (await m.c.get(f"/api/finance/payroll/{run['id']}",
                           headers=m.bursar)).json()["payslips"][0]
+    await m.approve((await m.ask("payroll", run["id"], "December salaries")).json()["id"])
     await m.c.post(f"/api/finance/payroll/{run['id']}/payslips/{slip['id']}/pay",
                    headers=m.bursar)
     action, change = (await m.log("salary_structures"))[0]
@@ -274,8 +296,11 @@ async def test_another_school_cannot_cancel(money):
                     hashed_password=hash_password("pass12345"), first_name="O", last_name="A"))
         await db.commit()
     o = await headers(m.c, "a@other.ng", "pass12345")
-    for step in ("cancel", "cancel-request"):
-        assert (await m.c.post(f"/api/fees/payments/{pid}/{step}", headers=o,
-                               json={"reason": "not mine"})).status_code == 404
+    asked = (await m.ask("payment_cancel", pid)).json()
+    assert (await m.ask("payment_cancel", pid, who=o)).status_code == 404
+    assert (await m.approve(asked["id"], o)).status_code == 404
+    assert (await m.c.post(f"/api/approvals/{asked['id']}/decline", headers=o,
+                           json={"note": "not mine"})).status_code == 404
+    assert await m.waiting(o) == []
     async with m.ids["session_factory"]() as db:
         assert len((await db.execute(select(Payment))).scalars().all()) == 1
