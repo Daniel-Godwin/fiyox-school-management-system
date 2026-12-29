@@ -29,6 +29,22 @@ async def test_expense_categories_and_expenses(ctx):
     assert bad.status_code == 422
 
 
+async def _approved(client, ids, h, run):
+    """The admin asks, the principal approves."""
+    from app.core.security import hash_password
+    from app.models.school import Role, User
+    async with ids["session_factory"]() as db:
+        db.add(User(school_id=ids["school_id"], email="head@x.ng", role=Role.PRINCIPAL,
+                    hashed_password=hash_password("pass12345"),
+                    first_name="Ngozi", last_name="Head"))
+        await db.commit()
+    a = (await client.post("/api/approvals", headers=h, json={
+        "kind": "payroll", "record_id": run["id"], "reason": "Monthly salaries"})).json()
+    r = await client.post(f"/api/approvals/{a['id']}/approve",
+                          headers=await headers(client, "head@x.ng", "pass12345"))
+    assert r.status_code == 200, r.text
+
+
 async def test_income(ctx):
     client, ids = ctx
     h = await _admin(client)
@@ -62,6 +78,11 @@ async def test_salaries_and_payroll(ctx):
     dup = await client.post("/api/finance/payroll", headers=h, json={"month": MONTH})
     assert dup.status_code == 409
 
+    # nobody is paid before a second person approves
+    assert (await client.post(f"/api/finance/payroll/{run['id']}/pay-all",
+                              headers=h)).status_code == 409
+    await _approved(client, ids, h, run)
+
     # pay everyone -> run becomes paid
     pa = (await client.post(f"/api/finance/payroll/{run['id']}/pay-all", headers=h)).json()
     assert pa["paid"] == 2 and pa["status"] == "paid"
@@ -82,6 +103,7 @@ async def test_overview_nets_everything(ctx):
     await client.put("/api/finance/salaries", headers=h, json={
         "staff_user_id": t["staff_user_id"], "gross": 60000})
     run = (await client.post("/api/finance/payroll", headers=h, json={"month": MONTH})).json()
+    await _approved(client, ids, h, run)
     await client.post(f"/api/finance/payroll/{run['id']}/pay-all", headers=h)
 
     ov = (await client.get("/api/finance/overview", headers=h)).json()

@@ -38,7 +38,7 @@ async def test_principal_sees_but_cannot_change(ctx):
         ("POST", "/api/fees/payments", {"invoice_id": "x", "method": "cash", "reference": "1", "amount": 1}),
         ("POST", "/api/fees/debtors/remind", {}),
         ("POST", "/api/finance/expenses", spent),
-        ("DELETE", f"/api/finance/expenses/{exp['id']}", None),
+        ("POST", "/api/approvals", {"kind": "expense_cancel", "record_id": exp["id"], "reason": "mistake"}),
         ("POST", "/api/finance/income", {"received_on": "2026-01-10", "source": "X", "amount": 1, "method": "cash"}),
         ("POST", "/api/finance/expense-categories", {"name": "X"}),
         ("DELETE", f"/api/finance/expense-categories/{ec['id']}", None),

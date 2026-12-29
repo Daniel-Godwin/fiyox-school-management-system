@@ -3,8 +3,8 @@
 import { useState } from "react";
 
 /** Ask why before undoing something about money. The reason is kept with it. */
-export default function ReasonForm({ title, action, initial = "", hint = "e.g. typed 3,500 instead of 35,000", busy, onSubmit, onClose }: {
-  title: string; action: string; initial?: string; hint?: string; busy: boolean;
+export default function ReasonForm({ title, action, initial = "", hint = "e.g. typed 3,500 instead of 35,000", back = "Keep it", busy, onSubmit, onClose }: {
+  title: string; action: string; initial?: string; hint?: string; back?: string; busy: boolean;
   onSubmit: (reason: string) => void; onClose: () => void;
 }) {
   const [reason, setReason] = useState(initial);
@@ -22,7 +22,7 @@ export default function ReasonForm({ title, action, initial = "", hint = "e.g. t
         <button type="submit" disabled={!ready || busy} className="btn-danger-outline btn-sm">
           {busy ? "Saving…" : action}
         </button>
-        <button type="button" onClick={onClose} disabled={busy} className="btn-secondary btn-sm">Keep it</button>
+        <button type="button" onClick={onClose} disabled={busy} className="btn-secondary btn-sm">{back}</button>
       </div>
     </form>
   );

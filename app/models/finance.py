@@ -23,6 +23,7 @@ from app.models.base import Base, Money, UUIDMixin, TimestampMixin, TenantMixin
 
 # payroll run lifecycle
 RUN_DRAFT = "draft"
+RUN_APPROVED = "approved"   # a second person released it; salaries may be paid
 RUN_PAID = "paid"
 
 

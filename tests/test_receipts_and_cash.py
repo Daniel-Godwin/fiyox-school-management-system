@@ -60,8 +60,7 @@ async def test_anyone_can_check_a_receipt(money):  # noqa: F811
     assert (await m.c.get("/api/receipts/AAAA-BBBB-CCCC")).status_code == 404
     assert (await m.c.get("/api/receipts/x")).status_code == 404
 
-    await m.c.post(f"/api/fees/payments/{pid}/cancel", headers=m.admin,
-                   json={"reason": "Cheque was returned"})
+    await m.cancel(pid, "Cheque was returned")
     r = (await m.c.get(f"/api/receipts/{code}")).json()
     assert r["cancelled_on"] and "Cheque" not in str(r)
 
@@ -81,8 +80,7 @@ async def test_parents_see_their_own_history_and_receipts(money):  # noqa: F811
     mine = (await m.pay(await m.bill(0), "TLR-1", 5000)).json()["payment_id"]
     gone = (await m.pay(await m.bill(0), "TLR-2", 700)).json()["payment_id"]
     other = (await m.pay(await m.bill(1), "TLR-3", 900)).json()["payment_id"]
-    await m.c.post(f"/api/fees/payments/{gone}/cancel", headers=m.admin,
-                   json={"reason": "wrong child"})
+    await m.cancel(gone, "wrong child")
 
     wards = (await m.c.get("/api/my/payments", headers=h)).json()
     assert len(wards) == 1 and wards[0]["owed"] == 30000
@@ -120,8 +118,7 @@ async def test_closing_the_day_locks_its_cash(money):  # noqa: F811
     assert (await m.c.post("/api/fees/payments", headers=m.bursar, json={
         "invoice_id": inv["id"], "method": "transfer", "reference": "TRF-2",
         "amount": 100})).status_code == 200
-    assert (await m.c.post(f"/api/fees/payments/{pid}/cancel", headers=m.admin,
-                           json={"reason": "wrong child"})).status_code == 409
+    assert (await m.cancel(pid, "wrong child")).status_code == 409
 
     # the bursar cannot sign, the principal can, once
     sign = f"/api/fees/cash/{cid}/sign"

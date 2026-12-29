@@ -14,9 +14,7 @@ from app.models.school import School, User, Role
 from app.models.notifications import MessagePurpose
 from app.models.student import Student
 from app.services.notify import send_email_and_log
-from app.services.parent_notify import (
-    notify_payment_cancelled, notify_payment_received,
-)
+from app.services.parent_notify import notify_payment_received
 from app.models.fees import (
     FeeCategory, FeeStructure, Invoice, Payment, InvoiceStatus, PaymentMethod,
 )
@@ -30,7 +28,7 @@ from app.services.fees import (
     replace_invoice_lines,
 )
 from app.services.payments import (
-    MoneyRefused, cancel_payment, entered_day, naira, payment_kind, refunded_total,
+    MoneyRefused, entered_day, naira, payment_kind, refunded_total,
     school_day_bounds,
 )
 from app.services.receipt_pdf import build_receipt_pdf
@@ -212,125 +210,6 @@ async def pay(
         await db.commit()
         res["parent_notified"] = bool(notice.get("notified"))
     return res
-
-
-# ---------- Cancelling a payment ----------
-class CancelIn(BaseModel):
-    reason: str = Field(min_length=5, max_length=300)
-
-
-async def _cancellable(db, school_id: str, payment_id: str) -> Payment:
-    p = await db.get(Payment, payment_id)
-    if not p or p.school_id != school_id or p.deleted_at:
-        raise HTTPException(status_code=404, detail="Payment not found")
-    if p.reversed_at:
-        raise HTTPException(status_code=409, detail="This payment was already cancelled.")
-    if payment_kind(p) != "payment":
-        raise HTTPException(status_code=409, detail="Fiyox made this entry itself. "
-                            "Cancel the payment it came from instead.")
-    if p.received_by is None:
-        raise HTTPException(status_code=409, detail="This money was paid online. "
-                            "It must be refunded through Paystack, not cancelled here.")
-    return p
-
-
-@router.get("/payments/cancel-requests")
-async def cancel_requests(db: DbDep, user: Annotated[User, FinanceView]):
-    """Payments a bursar has asked to cancel, waiting for the admin."""
-    school_id = tenant_scope(user)
-    pays = (await db.execute(select(Payment).where(
-        Payment.school_id == school_id, Payment.deleted_at.is_(None),
-        Payment.cancel_requested_at.is_not(None), Payment.reversed_at.is_(None))
-        .order_by(Payment.cancel_requested_at))).scalars().all()
-    out = []
-    for p in pays:
-        inv = await db.get(Invoice, p.invoice_id)
-        st = await db.get(Student, inv.student_id)
-        out.append({
-            "payment_id": p.id, "invoice_id": inv.id,
-            "invoice_number": inv.invoice_number,
-            "student": f"{st.first_name} {st.last_name}",
-            "admission_number": st.admission_number,
-            "amount": p.amount, "reference": p.reference,
-            "method": str(getattr(p.method, "value", p.method)),
-            "paid_at": str(p.paid_at), "reason": p.cancel_reason,
-            "recorded_by": _name_of(await db.get(User, p.received_by), ""),
-            "requested_by": _name_of(await db.get(User, p.cancel_requested_by), ""),
-            "requested_on": str(entered_day(p.cancel_requested_at)),
-        })
-    return out
-
-
-@router.post("/payments/{payment_id}/cancel-request")
-async def request_cancel(payment_id: str, payload: CancelIn, request: Request,
-                         db: DbDep, user: Annotated[User, FinanceRoles]):
-    """The bursar asks for a payment to be cancelled. Nothing changes until the
-    school admin approves."""
-    school_id = tenant_scope(user)
-    p = await _cancellable(db, school_id, payment_id)
-    if p.cancel_requested_at:
-        raise HTTPException(status_code=409,
-                            detail="The admin has already been asked to cancel this payment.")
-    p.cancel_requested_at = datetime.now(timezone.utc)
-    p.cancel_requested_by = actor_id(user)
-    p.cancel_reason = payload.reason.strip()
-    await record_audit(db, school_id=school_id, user_id=actor_id(user),
-                       action="cancel_request", table_name="payments", record_id=p.id,
-                       changes={"amount": p.amount, "reference": p.reference,
-                                "reason": p.cancel_reason},
-                       ip_address=request.client.host if request.client else None)
-    await db.commit()
-    return {"requested": True}
-
-
-@router.post("/payments/{payment_id}/cancel-decline")
-async def decline_cancel(
-    payment_id: str, request: Request, db: DbDep,
-    admin: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN))],
-):
-    school_id = tenant_scope(admin)
-    p = await _cancellable(db, school_id, payment_id)
-    if not p.cancel_requested_at:
-        raise HTTPException(status_code=409, detail="Nobody has asked to cancel this payment.")
-    await record_audit(db, school_id=school_id, user_id=actor_id(admin),
-                       action="cancel_decline", table_name="payments", record_id=p.id,
-                       changes={"amount": p.amount, "reference": p.reference,
-                                "reason": p.cancel_reason,
-                                "requested_by": p.cancel_requested_by},
-                       ip_address=request.client.host if request.client else None)
-    p.cancel_requested_at = p.cancel_requested_by = p.cancel_reason = None
-    await db.commit()
-    return {"declined": True}
-
-
-@router.post("/payments/{payment_id}/cancel")
-async def approve_cancel(
-    payment_id: str, payload: CancelIn, request: Request, db: DbDep,
-    admin: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN))],
-):
-    """Cancel a payment, whether a bursar asked or the admin saw the mistake.
-    The original stays on record beside an opposite entry, and the parent, who
-    was told the money arrived, is told it was cancelled."""
-    school_id = tenant_scope(admin)
-    p = await _cancellable(db, school_id, payment_id)
-    amount, reason = p.amount, payload.reason.strip()
-    try:
-        inv = await cancel_payment(
-            db, p, actor=actor_id(admin), reason=reason,
-            ip=request.client.host if request.client else None)
-    except MoneyRefused as e:
-        raise _refused(e)
-    p.cancel_reason = reason
-    await db.commit()
-    view = await invoice_view(db, inv)
-    notice = await notify_payment_cancelled(
-        db, school_id=school_id, student_id=inv.student_id, amount=amount,
-        balance=view["balance"], invoice_number=inv.invoice_number,
-        payment_id=payment_id, created_by=actor_id(admin))
-    await db.commit()
-    return {"cancelled": True, "invoice": view,
-            "note": f"{naira(amount)} cancelled.",
-            "parent_notified": bool(notice.get("notified"))}
 
 
 # ---------- Receipt PDF ----------

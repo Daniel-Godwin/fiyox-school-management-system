@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
+import { askApproval, failure, SENT } from "@/lib/approvals";
 import { useToast } from "@/components/Toast";
 
 type Salary = { staff_user_id: string; name: string; role: string; gross: number; deduction: number; net: number; is_active: boolean; has_salary: boolean };
-type Run = { id: string; month: string; label: string; status: string; total_net: number; note: string };
+type Run = { id: string; month: string; label: string; status: "draft" | "approved" | "paid"; waiting: boolean; total_net: number; note: string };
 type Payslip = { id: string; name: string; gross: number; deduction: number; net: number; paid: boolean; paid_on: string | null };
 type RunDetail = Run & { payslips: Payslip[]; staff_count: number; paid_count: number };
 
@@ -54,6 +55,12 @@ export default function PayrollPage() {
     try { await api(`/api/finance/payroll/${runId}/pay-all`, { method: "POST" }); ok("All staff marked paid."); openRunDetailReload(runId); loadRuns(); }
     catch (e) { err(e instanceof ApiError ? e.message : "Could not record"); }
   }
+  async function askToPay(run: Run) {
+    try {
+      await askApproval("payroll", run.id, `${run.label} salaries`);
+      ok(SENT); openRunDetailReload(run.id); loadRuns();
+    } catch (e) { err(failure(e)); }
+  }
   function openRunDetailReload(id: string) { api<RunDetail>(`/api/finance/payroll/${id}`).then(setOpenRun).catch(() => {}); }
   async function delRun(id: string) {
     try { await api(`/api/finance/payroll/${id}`, { method: "DELETE" }); setOpenRun(null); loadRuns(); }
@@ -85,16 +92,23 @@ export default function PayrollPage() {
             <div key={r.id} className="rounded-xl border border-line bg-card overflow-hidden">
               <button onClick={() => openRunDetail(r.id)} className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-paper/50">
                 <div><p className="font-medium">{r.label}
-                  <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${r.status === "paid" ? "bg-ledger/10 text-ledger" : "bg-brass/15 text-brass-ink"}`}>{r.status}</span></p></div>
+                  <span className={`ml-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${r.status === "draft" ? "bg-brass/15 text-brass-ink" : "bg-ledger/10 text-ledger"}`}>
+                    {r.waiting ? "Waiting for approval" : r.status === "draft" ? "Not approved yet" : r.status === "approved" ? "Approved" : "Paid"}</span></p></div>
                 <span className="tabular font-semibold">{naira(r.total_net)}</span>
               </button>
               {openRun?.id === r.id && (
                 <div className="border-t border-line px-4 py-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-ink-soft">{openRun.paid_count} of {openRun.staff_count} paid</p>
-                    <div className="flex gap-2">
-                      {openRun.status !== "paid" && <button onClick={() => payAll(r.id)} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90">Mark all paid</button>}
-                      {openRun.status !== "paid" && <button onClick={() => delRun(r.id)} className="btn-danger-outline btn-sm">Delete run</button>}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-ink-soft">
+                      {openRun.waiting ? "An admin or the principal must approve this before anyone is paid."
+                        : openRun.status === "draft" ? "Check the figures, then ask someone else to approve them."
+                        : `${openRun.paid_count} of ${openRun.staff_count} paid`}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {openRun.status === "draft" && !openRun.waiting && <button onClick={() => askToPay(r)} className="btn-primary btn-sm">Ask for approval</button>}
+                      {openRun.waiting && <Link href="/dashboard/approvals" className="btn-secondary btn-sm">Open Approvals</Link>}
+                      {openRun.status === "approved" && <button onClick={() => payAll(r.id)} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90">Mark all paid</button>}
+                      {openRun.status !== "paid" && !openRun.waiting && openRun.paid_count === 0 && <button onClick={() => delRun(r.id)} className="btn-danger-outline btn-sm">Delete run</button>}
                     </div>
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-line">
@@ -108,6 +122,7 @@ export default function PayrollPage() {
                           <td className="px-3 py-2 text-right tabular font-medium">{naira(p.net)}</td>
                           <td className="px-3 py-2 text-right">
                             {p.paid ? <span className="text-ledger text-xs font-medium">Paid {p.paid_on}</span>
+                              : openRun.status === "draft" ? <span className="text-xs text-ink-soft">Not paid</span>
                               : <button onClick={() => paySlip(r.id, p.id)} className="rounded-md border border-ledger text-ledger px-2.5 py-1 text-xs font-medium hover:bg-ledger hover:text-white">Mark paid</button>}
                           </td>
                         </tr>))}</tbody>

@@ -53,7 +53,11 @@ _DID = {
     "cancel_decline": "declined to cancel", "credit": "moved credit to",
     "export": "downloaded", "impersonate": "opened the school as",
     "offboard": "closed", "reopen": "reopened", "pay": "marked as paid",
-    "sign": "signed", "refund": "refunded", "handle": "dealt with",
+    "sign": "signed", "discount": "changed the discount on",
+    "discount_request": "asked for a discount on",
+    "discount_decline": "declined a discount on",
+    "approve_request": "asked for approval of", "approve": "approved",
+    "decline": "declined", "withdraw": "took back a request about", "refund": "refunded", "handle": "dealt with",
     "connect": "changed where online money goes in",
     "disconnect": "stopped online money in",
 }
@@ -61,7 +65,7 @@ _SPECIAL = {("create", "payments"): "recorded", ("create", "invoices"): "issued"
             ("create", "expenses"): "recorded", ("create", "income_entries"): "recorded",
             ("create", "cash_closings"): "submitted"}
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_MONEY_FIELDS = {"amount", "gross", "deduction", "net", "total_net", "credit",
+_MONEY_FIELDS = {"amount", "discount", "gross", "deduction", "net", "total_net", "credit",
                  "expected", "counted", "difference"}
 _HIDDEN = {"acted_by_platform_owner", "impersonated_by"}
 

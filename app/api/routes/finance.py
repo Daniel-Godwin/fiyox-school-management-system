@@ -16,13 +16,15 @@ from app.models.school import User, Role
 from app.models.academics import Term
 from app.models.finance import (
     ExpenseCategory, Expense, IncomeEntry,
-    SalaryStructure, PayrollRun, Payslip, RUN_DRAFT, RUN_PAID,
+    SalaryStructure, PayrollRun, Payslip, RUN_APPROVED, RUN_DRAFT, RUN_PAID,
 )
+from app.models.approvals import EXPENSE, INCOME, PAYROLL, Approval
 from app.schemas import (
     ExpenseCategoryIn, ExpenseIn, IncomeIn, SalaryIn, PayrollRunIn, PayslipAdjustIn,
 )
 from app.services.finance import build_overview, generate_payslips
 from app.core.acting import actor_id
+from app.services.approvals import waiting_for
 from app.services.audit import record_audit
 from app.services.payments import MoneyRefused, check_not_future, entered_day, school_today
 
@@ -43,9 +45,6 @@ def _money_day(day: date) -> None:
     except MoneyRefused as e:
         raise HTTPException(e.status, e.message)
 
-
-Reason = Annotated[str, Query(min_length=5, max_length=300,
-                              description="why the entry is being cancelled")]
 
 FinanceRoles = Depends(require_roles(Role.BURSAR, Role.SCHOOL_ADMIN))
 # the principal oversees the money but changes nothing; payroll, which shows what
@@ -98,6 +97,13 @@ async def del_category(cat_id: str, request: Request, db: DbDep, user: Annotated
 # ==================================================================
 # Expenses
 # ==================================================================
+async def _waiting(db, school_id: str, kind: str) -> set[str]:
+    """Entries someone has asked about and nobody has decided."""
+    return set((await db.execute(select(Approval.record_id).where(
+        Approval.school_id == school_id, Approval.kind == kind,
+        Approval.decision.is_(None)))).scalars())
+
+
 async def _cat_names(db, school_id):
     return {c.id: c.name for c in (await db.execute(select(ExpenseCategory).where(
         ExpenseCategory.school_id == school_id))).scalars().all()}
@@ -120,8 +126,9 @@ async def list_expenses(db: DbDep, user: Annotated[User, OverviewRoles],
     rows = sorted(rows, key=lambda e: str(e.spent_on), reverse=True)
     names = await _cat_names(db, school_id)
     total = sum(e.amount for e in rows if e.deleted_at is None)
+    waiting = await _waiting(db, school_id, EXPENSE)
     return {"total": round(total, 2), "expenses": [{
-        "id": e.id, "spent_on": str(e.spent_on), "category": names.get(e.category_id),
+        "id": e.id, "waiting": e.id in waiting, "spent_on": str(e.spent_on), "category": names.get(e.category_id),
         "category_id": e.category_id, "description": e.description, "amount": e.amount,
         "payee": e.payee, "method": e.method, "note": e.note,
         "cancelled": ({"on": str(entered_day(e.deleted_at)), "reason": e.cancel_reason}
@@ -154,25 +161,6 @@ async def add_expense(payload: ExpenseIn, request: Request, db: DbDep,
     return {"id": e.id}
 
 
-@router.delete("/expenses/{expense_id}")
-async def del_expense(expense_id: str, reason: Reason, request: Request, db: DbDep,
-              user: Annotated[User, FinanceRoles]):
-    """Cancel an entry. It stays on the list with the reason, out of the totals."""
-    school_id = tenant_scope(user)
-    e = await db.get(Expense, expense_id)
-    if e is None or e.school_id != school_id or e.deleted_at:
-        raise HTTPException(404, "Expense not found")
-    e.deleted_at = datetime.now(timezone.utc)
-    e.updated_by = actor_id(user)
-    e.cancel_reason = reason.strip()
-    await _log(db, request, user, "cancel", "expenses", e.id, {
-        "amount": {"old": e.amount, "new": 0},
-        "description": {"old": e.description, "new": None},
-        "reason": {"old": None, "new": e.cancel_reason}})
-    await db.commit()
-    return {"id": e.id, "cancelled": True}
-
-
 # ==================================================================
 # Other income
 # ==================================================================
@@ -188,8 +176,9 @@ async def list_income(db: DbDep, user: Annotated[User, OverviewRoles],
     rows = (await db.execute(stmt)).scalars().all()
     rows = sorted(rows, key=lambda i: str(i.received_on), reverse=True)
     total = sum(i.amount for i in rows if i.deleted_at is None)
+    waiting = await _waiting(db, school_id, INCOME)
     return {"total": round(total, 2), "income": [{
-        "id": i.id, "received_on": str(i.received_on), "source": i.source,
+        "id": i.id, "waiting": i.id in waiting, "received_on": str(i.received_on), "source": i.source,
         "description": i.description, "amount": i.amount, "method": i.method,
         "cancelled": ({"on": str(entered_day(i.deleted_at)), "reason": i.cancel_reason}
                       if i.deleted_at else None),
@@ -214,25 +203,6 @@ async def add_income(payload: IncomeIn, request: Request, db: DbDep,
     await db.commit()
     await db.refresh(i)
     return {"id": i.id}
-
-
-@router.delete("/income/{income_id}")
-async def del_income(income_id: str, reason: Reason, request: Request, db: DbDep,
-              user: Annotated[User, FinanceRoles]):
-    """Cancel an entry. It stays on the list with the reason, out of the totals."""
-    school_id = tenant_scope(user)
-    i = await db.get(IncomeEntry, income_id)
-    if i is None or i.school_id != school_id or i.deleted_at:
-        raise HTTPException(404, "Income not found")
-    i.deleted_at = datetime.now(timezone.utc)
-    i.updated_by = actor_id(user)
-    i.cancel_reason = reason.strip()
-    await _log(db, request, user, "cancel", "income_entries", i.id, {
-        "amount": {"old": i.amount, "new": 0},
-        "source": {"old": i.source, "new": None},
-        "reason": {"old": None, "new": i.cancel_reason}})
-    await db.commit()
-    return {"id": i.id, "cancelled": True}
 
 
 # ==================================================================
@@ -299,8 +269,30 @@ async def set_salary(payload: SalaryIn, request: Request, db: DbDep,
 # ==================================================================
 # Payroll
 # ==================================================================
-def _run_out(r: PayrollRun) -> dict:
-    return {"id": r.id, "month": r.month, "label": r.label, "status": r.status,
+async def _run(db, school_id: str, run_id: str) -> PayrollRun:
+    """The run, locked, so paying, changing and approving take turns."""
+    run = (await db.execute(select(PayrollRun).where(
+        PayrollRun.id == run_id, PayrollRun.school_id == school_id,
+        PayrollRun.deleted_at.is_(None)).with_for_update())).scalars().first()
+    if run is None:
+        raise HTTPException(404, "Payroll run not found")
+    return run
+
+
+def _must_be_approved(run: PayrollRun) -> None:
+    if run.status == RUN_DRAFT:
+        raise HTTPException(409, "Someone else must approve this payroll before anyone "
+                                 "is paid. Ask for approval first.")
+
+
+async def _not_waiting(db, run: PayrollRun) -> None:
+    if await waiting_for(db, PAYROLL, run.id):
+        raise HTTPException(409, "This payroll is waiting for approval. Take the request "
+                                 "back first.")
+
+
+def _run_out(r: PayrollRun, waiting: set[str] = frozenset()) -> dict:
+    return {"id": r.id, "waiting": r.id in waiting, "month": r.month, "label": r.label, "status": r.status,
             "total_net": r.total_net, "note": r.note}
 
 
@@ -310,7 +302,8 @@ async def list_runs(db: DbDep, user: Annotated[User, FinanceRoles]):
     rows = (await db.execute(select(PayrollRun).where(
         PayrollRun.school_id == school_id,
         PayrollRun.deleted_at.is_(None)).order_by(PayrollRun.month.desc()))).scalars().all()
-    return [_run_out(r) for r in rows]
+    waiting = await _waiting(db, school_id, PAYROLL)
+    return [_run_out(r, waiting) for r in rows]
 
 
 @router.post("/payroll", status_code=201)
@@ -361,7 +354,7 @@ async def run_detail(run_id: str, db: DbDep, user: Annotated[User, FinanceRoles]
     } for p in slips]
     rows.sort(key=lambda r: r["name"])
     paid = sum(1 for r in rows if r["paid"])
-    return {**_run_out(run), "payslips": rows,
+    return {**_run_out(run, await _waiting(db, school_id, PAYROLL)), "payslips": rows,
             "staff_count": len(rows), "paid_count": paid}
 
 
@@ -370,14 +363,13 @@ async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn,
                          request: Request, db: DbDep,
                          user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
-    run = await db.get(PayrollRun, run_id)
-    if run is None or run.school_id != school_id or run.deleted_at:
-        raise HTTPException(404, "Payroll run not found")
+    run = await _run(db, school_id, run_id)
     p = await db.get(Payslip, slip_id)
     if p is None or p.run_id != run_id or p.school_id != school_id or p.deleted_at:
         raise HTTPException(404, "Payslip not found")
     if p.paid:
         raise HTTPException(409, "This payslip is already paid")
+    await _not_waiting(db, run)
     old = {"gross": p.gross, "deduction": p.deduction}
     if payload.gross is not None:
         p.gross = payload.gross
@@ -387,12 +379,17 @@ async def adjust_payslip(run_id: str, slip_id: str, payload: PayslipAdjustIn,
         raise HTTPException(422, "The deduction cannot be more than the gross pay")
     p.net = round(p.gross - p.deduction, 2)
     await _recount_run(db, run)
+    # what was approved is no longer what would be paid
+    ask_again = run.status == RUN_APPROVED
+    if ask_again:
+        run.status = RUN_DRAFT
     await _log(db, request, user, "update", "payslips", p.id, {
         "staff_user_id": {"old": None, "new": p.staff_user_id},
         "gross": {"old": old["gross"], "new": p.gross},
         "deduction": {"old": old["deduction"], "new": p.deduction}})
     await db.commit()
-    return {"id": p.id, "net": p.net, "run_total": run.total_net}
+    return {"id": p.id, "net": p.net, "run_total": run.total_net,
+            "approve_again": ask_again}
 
 
 async def _recount_run(db, run: PayrollRun):
@@ -405,14 +402,14 @@ async def _recount_run(db, run: PayrollRun):
 async def pay_slip(run_id: str, slip_id: str, request: Request, db: DbDep,
                    user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
-    run = await db.get(PayrollRun, run_id)
+    run = await _run(db, school_id, run_id)
     p = await db.get(Payslip, slip_id)
-    if (run is None or run.deleted_at or p is None or p.run_id != run_id
-            or p.school_id != school_id or p.deleted_at):
+    if p is None or p.run_id != run_id or p.school_id != school_id or p.deleted_at:
         raise HTTPException(404, "Payslip not found")
     if p.paid:
         # a second click must not move the payment to another day
         return {"id": p.id, "paid": True}
+    _must_be_approved(run)
     p.paid = True
     p.paid_on = school_today()
     p.updated_by = actor_id(user)
@@ -428,9 +425,8 @@ async def pay_slip(run_id: str, slip_id: str, request: Request, db: DbDep,
 async def pay_all(run_id: str, request: Request, db: DbDep,
                   user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
-    run = await db.get(PayrollRun, run_id)
-    if run is None or run.school_id != school_id or run.deleted_at:
-        raise HTTPException(404, "Payroll run not found")
+    run = await _run(db, school_id, run_id)
+    _must_be_approved(run)
     slips = (await db.execute(select(Payslip).where(
         Payslip.run_id == run_id, Payslip.deleted_at.is_(None)))).scalars().all()
     today = school_today()
@@ -461,11 +457,10 @@ async def _settle_run(db, run_id: str, school_id: str):
 @router.delete("/payroll/{run_id}")
 async def delete_run(run_id: str, request: Request, db: DbDep, user: Annotated[User, FinanceRoles]):
     school_id = tenant_scope(user)
-    run = await db.get(PayrollRun, run_id)
-    if run is None or run.school_id != school_id or run.deleted_at:
-        raise HTTPException(404, "Payroll run not found")
+    run = await _run(db, school_id, run_id)
     if run.status == RUN_PAID:
         raise HTTPException(409, "A paid payroll run cannot be deleted")
+    await _not_waiting(db, run)
     slips = (await db.execute(select(Payslip).where(Payslip.run_id == run_id))).scalars().all()
     if any(p.paid for p in slips):
         raise HTTPException(409, "Someone in this run has been paid, so it cannot be deleted")

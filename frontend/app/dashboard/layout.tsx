@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
+import { APPROVALS_CHANGED } from "@/lib/approvals";
+import { api, me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
 import { checkSession, endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
 import SyncStatus from "@/components/SyncStatus";
@@ -59,6 +60,8 @@ const NAV: NavItem[] = [
   { href: "/dashboard/fees", label: "Fees", icon: "fees", group: "Money",
     roles: ["super_admin", "school_admin", "principal", "bursar"] },
   { href: "/dashboard/finance", label: "Finance", icon: "finance", group: "Money",
+    roles: ["school_admin", "principal", "bursar"] },
+  { href: "/dashboard/approvals", label: "Approvals", icon: "approvals", group: "Money",
     roles: ["school_admin", "principal", "bursar"] },
   { href: "/dashboard/delivery", label: "Delivery log", icon: "delivery", group: "Money",
     roles: ["school_admin", "bursar"] },
@@ -118,6 +121,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       window.removeEventListener("online", check);
     };
   }, [router]);
+
+  // how many requests wait for this person's yes or no
+  const [waiting, setWaiting] = useState(0);
+  const decides = user?.role === "school_admin" || user?.role === "principal";
+  useEffect(() => {
+    if (!decides) return;
+    const look = () => {
+      if (document.visibilityState === "visible")
+        api<{ count: number }>("/api/approvals/count").then((r) => setWaiting(r.count)).catch(() => {});
+    };
+    look();
+    const timer = setInterval(look, 5 * 60_000);
+    window.addEventListener(APPROVALS_CHANGED, look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(APPROVALS_CHANGED, look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [decides]);
 
   async function signOut() {
     if (await signOutDevice()) router.replace("/login");
@@ -238,6 +261,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   )}
                   <NavIcon name={n.icon} className={active ? "text-ledger" : ""} />
                   {!mini && <span className="truncate">{n.label}</span>}
+                  {n.icon === "approvals" && waiting > 0 && (
+                    <span className={`flex h-5 min-w-5 items-center justify-center rounded-full bg-brass px-1.5 text-xs font-semibold text-ink tabular ${mini ? "absolute right-1 top-0.5" : "ml-auto"}`}>
+                      {waiting > 99 ? "99+" : waiting}<span className="sr-only"> waiting for you</span>
+                    </span>
+                  )}
                 </Link>
               );
             })}
