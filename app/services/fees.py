@@ -7,12 +7,11 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models.academics import ClassArm
+from app.models.academics import AcademicSession, ClassArm, Term, TermName
 from app.models.student import Student
 from app.models.fees import (
     FeeStructure, Invoice, Payment, InvoiceStatus,
 )
-from app.models.academics import Term
 from app.services.audit import record_audit
 from app.services.due import position
 from app.services.payments import (
@@ -342,14 +341,36 @@ async def record_payment(db: AsyncSession, school_id: str, user_id: str | None,
             "invoice": await invoice_view(db, inv)}, None
 
 
-async def has_outstanding_debt(db: AsyncSession, school_id: str,
-                               student_id: str, term_id: str) -> bool:
-    """True if the student has an invoice for this term with a positive balance.
-    No invoice = no debt (school hasn't billed them)."""
-    inv = (await db.execute(select(Invoice).where(
-        Invoice.school_id == school_id, Invoice.student_id == student_id,
-        Invoice.term_id == term_id, Invoice.deleted_at.is_(None)))).scalars().first()
-    if not inv:
-        return False
-    paid = await paid_total(db, inv.id)
-    return (inv.amount - inv.discount - paid) > 0.009
+async def debts_withholding(db: AsyncSession, school_id: str, student_id: str,
+                            term_id: str) -> list[tuple[str, float]]:
+    """The unpaid bills that hold back one term's result: that term's and any
+    before it. A later bill does not hide a result already earned and paid for.
+
+    A family given extra time is not held back while it keeps to its dates."""
+    sessions = {s.id: s.name for s in (await db.execute(select(AcademicSession).where(
+        AcademicSession.school_id == school_id))).scalars()}
+    terms = {t.id: t for t in (await db.execute(select(Term).where(
+        Term.school_id == school_id))).scalars()}
+    in_year = list(TermName)
+
+    def when(t: Term) -> tuple[str, int]:
+        return sessions.get(t.session_id, ""), in_year.index(TermName(t.name))
+
+    if term_id not in terms:
+        return []
+    this = when(terms[term_id])
+    owed = []
+    for inv in (await db.execute(select(Invoice).where(
+            Invoice.school_id == school_id, Invoice.student_id == student_id,
+            Invoice.deleted_at.is_(None)))).scalars():
+        t = terms.get(inv.term_id)
+        if t is None or when(t) > this:
+            continue
+        paid = await paid_total(db, inv.id)
+        left = round(inv.amount - inv.discount - paid, 2)
+        if left <= 0 or (inv.agreement
+                         and not position(inv, t.fee_plan, paid)["overdue"]):
+            continue
+        year, n = when(t)
+        owed.append((year, n, f"{in_year[n].value} term {year}".strip(), left))
+    return [(label, left) for _, _, label, left in sorted(owed)]

@@ -58,6 +58,7 @@ _DID = {
     "discount_decline": "declined a discount on",
     "time_request": "asked for extra time on", "time_decline": "declined extra time on",
     "extra_time": "changed the payment dates of",
+    "leave": "marked as left", "return": "brought back",
     "approve_request": "asked for approval of", "approve": "approved",
     "decline": "declined", "withdraw": "took back a request about", "refund": "refunded", "handle": "dealt with",
     "connect": "changed where online money goes in",

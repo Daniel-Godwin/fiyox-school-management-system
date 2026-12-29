@@ -5,11 +5,11 @@ import { api, openPdf, ApiError, me, User } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import PayOnline, { PaymentReturn } from "@/components/PayOnline";
 import DueParts from "@/components/DueParts";
-import type { DuePosition } from "@/lib/due";
+import { nice, type DuePosition } from "@/lib/due";
 import PaymentHistory, { type WardMoney } from "@/components/PaymentHistory";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
-type Ward = { student_id: string; name: string; admission_number: string; class_label: string };
+type Ward = { student_id: string; name: string; admission_number: string; class_label: string; left_on?: string | null };
 type FeeLine = { name: string; amount: number };
 type FeeView = { id: string; student_id: string; invoice_number: string; amount: number; discount?: number; paid: number; balance: number; status: string; can_pay_online?: boolean; items?: FeeLine[] } & DuePosition;
 type AttSummary = { days_recorded: number; present: number; absent: number; late: number; excused: number };
@@ -211,7 +211,7 @@ export default function WardsPage() {
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold">{w.name}</h2>
                 <span className="text-xs text-ink-soft tabular">
-                  {w.admission_number} · {w.class_label}
+                  {w.admission_number} · {w.left_on ? `left on ${nice(w.left_on)}` : w.class_label}
                 </span>
               </div>
 

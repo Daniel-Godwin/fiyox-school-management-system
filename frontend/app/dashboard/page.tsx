@@ -15,7 +15,7 @@ const I = {
   cal: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M8 2v4M16 2v4M3 10h18" /></svg>,
 };
 
-type Student = { id: string };
+type Student = { id: string; is_active?: boolean };
 type Term = { id: string; name: string; session: string; is_current: boolean;
               next_term_begins: string | null };
 type FeeSummary = { collected: number; expected: number; collection_rate: number };
@@ -72,7 +72,7 @@ export default function Overview() {
       }).catch(() => {});
 
       if (staff || owns || u.role === "principal") {
-        api<Student[]>("/api/students").then((s) => setStudents(s.length)).catch(() => {});
+        api<Student[]>("/api/students").then((s) => setStudents(s.filter((x) => x.is_active !== false).length)).catch(() => {});
       }
       if (u.role === "principal") {
         api<ApprovalQueue>("/api/results/approval-queue").then(setApprovals).catch(() => {});

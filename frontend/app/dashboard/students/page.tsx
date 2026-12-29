@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import LeaveForm from "@/components/LeaveForm";
+import { ngn, nice } from "@/lib/due";
+import { useToast } from "@/components/Toast";
 import StudentImport from "@/components/StudentImport";
 
 type Student = {
@@ -13,6 +16,9 @@ type Student = {
   last_name: string;
   gender: "male" | "female";
   is_active: boolean;
+  current_arm_id: string | null;
+  left_on: string | null;
+  left_reason: string | null;
 };
 
 type Arm = { id: string; label: string };
@@ -45,6 +51,36 @@ export default function StudentsPage() {
   // transfer between arms
   const [selected, setSelected] = useState<string[]>([]);
   const [toArm, setToArm] = useState("");
+
+  // the roll, or those who have left
+  const toast = useToast();
+  const [view, setView] = useState<"in" | "left">("in");
+  const [leaving, setLeaving] = useState(false);
+  const [returning, setReturning] = useState<{ id: string; arm: string } | null>(null);
+
+  async function markLeft(leftOn: string, reason: string) {
+    setSaving(true);
+    try {
+      const r = await api<{ left: number; owing: number; owed: number }>("/api/students/leave", {
+        method: "POST", body: JSON.stringify({ student_ids: selected, left_on: leftOn, reason }) });
+      toast.ok(`${r.left} student${r.left === 1 ? "" : "s"} marked as left.` +
+        (r.owing ? ` ${ngn(r.owed)} is still owed and stays on the debtors list.` : ""));
+      setSelected([]); setLeaving(false);
+      load();
+    } catch (e) { toast.err(e instanceof ApiError ? e.message : "Could not reach Fiyox. Check your connection."); }
+    finally { setSaving(false); }
+  }
+
+  async function bringBack(id: string, arm: string) {
+    setSaving(true);
+    try {
+      await api(`/api/students/${id}/return`, { method: "POST", body: JSON.stringify({ arm_id: arm }) });
+      toast.ok("Back on the roll.");
+      setReturning(null);
+      load();
+    } catch (e) { toast.err(e instanceof ApiError ? e.message : "Could not reach Fiyox. Check your connection."); }
+    finally { setSaving(false); }
+  }
 
   const load = useCallback(() => {
     api<Student[]>("/api/students")
@@ -135,7 +171,10 @@ export default function StudentsPage() {
     } finally { setSaving(false); }
   }
 
-  const shown = (students ?? []).filter((s) =>
+  const inSchool = (students ?? []).filter((s) => s.is_active).length;
+  const gone = (students?.length ?? 0) - inSchool;
+  const classOf = (id: string | null) => arms.find((a) => a.id === id)?.label ?? "";
+  const shown = (students ?? []).filter((s) => s.is_active === (view === "in")).filter((s) =>
     `${s.admission_number} ${s.first_name} ${s.last_name}`
       .toLowerCase()
       .includes(q.toLowerCase()),
@@ -145,7 +184,7 @@ export default function StudentsPage() {
     <div className="max-w-4xl">
       <PageHeader icon={<NavIcon name="students" className="h-5 w-5" />}
         title="Students"
-        subtitle={`The school register — ${students ? `${students.length} enrolled` : "loading"}.`}
+        subtitle={`The school register — ${students ? `${inSchool} enrolled` : "loading"}.`}
         actions={
           <input
             value={q}
@@ -316,6 +355,14 @@ export default function StudentsPage() {
 
       {students && (
         <>
+        <div className="mt-6 flex flex-wrap gap-2">
+          {([["in", `In school (${inSchool})`], ["left", `Left (${gone})`]] as const).map(([key, label]) => (
+            <button key={key} onClick={() => { setView(key); setSelected([]); setLeaving(false); }} aria-pressed={view === key}
+                    className={`rounded-full border px-4 py-1.5 text-sm font-medium ${view === key ? "border-ink bg-ink text-white" : "border-line bg-card hover:bg-paper"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
         {selected.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-brass bg-brass/10 p-3">
             <span className="text-sm font-medium">
@@ -337,11 +384,54 @@ export default function StudentsPage() {
                     className="text-sm text-ink-soft underline underline-offset-2">
               Clear
             </button>
+            {role === "school_admin" && !leaving && (
+              <button onClick={() => setLeaving(true)} disabled={saving} className="btn-secondary btn-sm">Mark as left</button>
+            )}
+            {leaving && (
+              <LeaveForm busy={saving} onClose={() => setLeaving(false)} onSubmit={markLeft}
+                         names={(students ?? []).filter((s) => selected.includes(s.id)).map((s) => `${s.first_name} ${s.last_name}`)} />
+            )}
           </div>
         )}
 
+        {view === "left" && (
+          <ul className="mt-4 space-y-2">
+            {shown.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-card p-3">
+                <div className="min-w-0 grow basis-56">
+                  <p className="font-medium break-words">{s.first_name} {s.last_name}</p>
+                  <p className="text-xs text-ink-soft mt-0.5">
+                    <span className="tabular">{s.admission_number}</span>{classOf(s.current_arm_id) && `, last in ${classOf(s.current_arm_id)}`}
+                  </p>
+                  <p className="text-sm mt-1 break-words">{s.left_on ? `Left on ${nice(s.left_on)}` : "Left"}{s.left_reason && `: ${s.left_reason}`}</p>
+                </div>
+                {role === "school_admin" && (returning?.id === s.id ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select aria-label="Class they return to" value={returning.arm} onChange={(e) => setReturning({ id: s.id, arm: e.target.value })}
+                            className="rounded border border-line px-2 py-1.5 text-sm bg-white">
+                      <option value="">Select class…</option>
+                      {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                    </select>
+                    <button onClick={() => bringBack(s.id, returning.arm)} disabled={saving || !returning.arm} className="btn-primary btn-sm">{saving ? "Saving…" : "Bring back"}</button>
+                    <button onClick={() => setReturning(null)} disabled={saving} className="btn-secondary btn-sm">Close</button>
+                  </div>
+                ) : (
+                  <button onClick={() => setReturning({ id: s.id, arm: arms.some((a) => a.id === s.current_arm_id) ? s.current_arm_id! : "" })}
+                          disabled={saving} className="btn-secondary btn-sm">Bring back</button>
+                ))}
+              </li>
+            ))}
+            {shown.length === 0 && (
+              <li className="rounded-xl border border-dashed border-line bg-card px-4 py-8 text-center text-ink-soft text-sm">
+                {q ? "No student matches that search." : "Nobody has been marked as left. To do it, tick a student under In school."}
+              </li>
+            )}
+          </ul>
+        )}
+
+        {view === "in" && <>
         {/* ---- phones: one tappable card per student (no sideways scroll) ---- */}
-        <ul className="md:hidden mt-6 space-y-2">
+        <ul className="md:hidden mt-4 space-y-2">
           {shown.map((s) => {
             const on = selected.includes(s.id);
             return (
@@ -379,7 +469,7 @@ export default function StudentsPage() {
         </ul>
 
         {/* ---- tablet / desktop: the full register table ---- */}
-        <div className="hidden md:block mt-6 bg-card border border-line rounded-xl overflow-hidden overflow-x-auto">
+        <div className="hidden md:block mt-4 bg-card border border-line rounded-xl overflow-hidden overflow-x-auto">
           <table className="table-premium w-full min-w-[560px] text-sm">
             <thead>
               <tr className="bg-ink text-white text-left">
@@ -423,6 +513,7 @@ export default function StudentsPage() {
             </tbody>
           </table>
         </div>
+        </>}
         </>
       )}
     </div>

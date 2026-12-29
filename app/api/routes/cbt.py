@@ -1055,7 +1055,7 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
 
     students = (await db.execute(select(Student).where(
         Student.school_id == school_id,
-        Student.current_arm_id == ex.arm_id,
+        Student.current_arm_id == ex.arm_id, Student.is_active.is_(True),
         Student.deleted_at.is_(None)).order_by(Student.last_name, Student.first_name))).scalars().all()
     attempts = (await db.execute(select(CBTAttempt).where(
         CBTAttempt.school_id == school_id,

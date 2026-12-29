@@ -494,7 +494,8 @@ async def reissue_invoices(
 
     students = (await db.execute(select(Student).where(
         Student.school_id == school_id,
-        Student.current_arm_id.in_(arm_ids),
+        # a student who left keeps the bill they left with
+        Student.current_arm_id.in_(arm_ids), Student.is_active.is_(True),
         Student.deleted_at.is_(None)))).scalars().all()
     student_ids = [s.id for s in students]
     if not student_ids:
@@ -909,6 +910,9 @@ async def backfill_invoice_items(
 
 
 # ---------- Debtors (who owes, how much, how long) ----------
+LEFT = "left"        # in place of a class: students who have left
+
+
 async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | None,
                        overdue_only: bool = False):
     """Per-student outstanding balance, summed across every unpaid invoice in
@@ -923,9 +927,9 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
         stmt = stmt.where(Invoice.term_id == term_id)
     invoices = (await db.execute(stmt)).scalars().all()
 
+    # everyone, gone or not: leaving does not settle a bill
     students = {s.id: s for s in (await db.execute(select(Student).where(
-        Student.school_id == school_id,
-        Student.deleted_at.is_(None)))).scalars().all()}
+        Student.school_id == school_id))).scalars().all()}
     arms = {a.id: a for a in (await db.execute(select(ClassArm).where(
         ClassArm.school_id == school_id))).scalars().all()}
     classes = {c.id: c.name for c in (await db.execute(select(SchoolClass).where(
@@ -959,7 +963,8 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
         st = students.get(inv.student_id)
         if not st:
             continue
-        if arm_id and st.current_arm_id != arm_id:
+        left = not st.is_active or st.deleted_at is not None
+        if arm_id and not (left if arm_id == LEFT else st.current_arm_id == arm_id):
             continue
         due = round(inv.amount - inv.discount, 2)
         paid = paid_on.get(inv.id, 0.0)
@@ -974,6 +979,7 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
             "name": f"{st.first_name} {st.last_name}",
             "class": (lambda a: f"{classes.get(a.class_id, '')} {a.name}".strip()
                       if a else "")(arms.get(st.current_arm_id)),
+            "left": left, "left_on": str(st.left_on) if left and st.left_on else None,
             "outstanding": 0.0,
             "terms": [],
             "overdue": 0.0, "days_overdue": None, "oldest_due": None,
@@ -1019,7 +1025,7 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
 async def list_debtors(
     db: DbDep, user: Annotated[User, FinanceView],
     term_id: str | None = Query(None, description="one term, or all terms if omitted"),
-    arm_id: str | None = Query(None, description="restrict to one class arm"),
+    arm_id: str | None = Query(None, description="one class arm, or 'left'"),
     overdue_only: bool = Query(False, description="only those past a due date"),
 ):
     """Every student who owes fees, most owed first — with the guardian's phone
@@ -1113,7 +1119,8 @@ async def export_debtors(
         cell.fill = PatternFill("solid", fgColor="1D3557")
         cell.font = Font(color="FFFFFF", bold=True)
     for r in rows:
-        ws.append([r["admission_number"], r["name"], r["class"],
+        ws.append([r["admission_number"], r["name"],
+                   r["class"] + (" (left)" if r["left"] else ""),
                    r["guardian_name"], r["guardian_phone"], r["terms_owing"],
                    r["oldest_due"] or "", r["days_overdue"] if r["days_overdue"] is not None else "",
                    r["overdue"], *(r["ages"][k] for k in due_dates.AGES), r["outstanding"]])

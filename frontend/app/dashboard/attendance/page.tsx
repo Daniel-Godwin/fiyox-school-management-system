@@ -11,7 +11,7 @@ import { useToast } from "@/components/Toast";
 type Arm = { id: string; label: string };
 type Student = {
   id: string; admission_number: string; first_name: string; last_name: string;
-  gender: "male" | "female"; current_arm_id: string | null;
+  gender: "male" | "female"; current_arm_id: string | null; is_active?: boolean;
 };
 type Session = "present" | "absent" | "late" | "sick" | "excused" | "holiday";
 type Mark = { am: Session; pm: Session };
@@ -66,7 +66,7 @@ export default function AttendancePage() {
         cachedGet<Student[]>("/api/students"),
         cachedGet<RegisterRow[]>(registerPath),
       ]);
-      setStudents(all.data.filter((s) => s.current_arm_id === armId));
+      setStudents(all.data.filter((s) => s.current_arm_id === armId && s.is_active !== false));
       setMarks(Object.fromEntries(register.data.map((r) =>
         [r.student_id, { am: r.morning_status, pm: r.afternoon_status }])));
       if (all.stale || register.stale) {

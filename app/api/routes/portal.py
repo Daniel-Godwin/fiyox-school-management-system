@@ -63,6 +63,7 @@ async def my_wards(db: DbDep, user: Annotated[User, PortalRoles]):
             "name": f"{st.first_name} {st.last_name}",
             "admission_number": st.admission_number,
             "class_label": label,
+            "left_on": str(st.left_on) if st.left_on and not st.is_active else None,
         })
     return out
 

@@ -45,7 +45,7 @@ type Debtor = {
   student_id: string; admission_number: string; name: string; class: string;
   outstanding: number; terms_owing: number; oldest_due: string | null;
   days_overdue: number | null; guardian_name: string; guardian_phone: string;
-  overdue: number; next_due: string | null; next_amount: number; extra_time: boolean;
+  overdue: number; next_due: string | null; next_amount: number; extra_time: boolean; left: boolean; left_on: string | null;
 };
 type Ages = Record<"not_due" | "days_1_30" | "days_31_60" | "days_61_90" | "over_90" | "no_date", number>;
 type DebtorsResult = { count: number; total_outstanding: number; total_overdue: number; ages: Ages; debtors: Debtor[] };
@@ -545,7 +545,7 @@ export default function FeesPage() {
   }
 
   async function remindDebtors() {
-    const scope = debtorArm ? "this class" : "all classes";
+    const scope = debtorArm === "left" ? "the students who left" : debtorArm ? "this class" : "all classes";
     if (!window.confirm(`Email a fees reminder to the parents of every ${overdueOnly ? "overdue " : ""}debtor in ${scope}? Parents without an email on file are skipped.`)) return;
     setBusy("debtors-remind"); setNotice(null);
     try {
@@ -1072,6 +1072,7 @@ export default function FeesPage() {
             <select value={debtorArm} onChange={(e) => setDebtorArm(e.target.value)}
                     className="rounded border border-line px-2 py-1.5 text-sm">
               <option value="">All classes</option>
+              <option value="left">Students who left</option>
               {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
@@ -1145,6 +1146,7 @@ export default function FeesPage() {
                   <tr key={d.student_id} className={i % 2 ? "bg-paper/50" : ""}>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {d.name}<span className="block text-xs tabular text-ink-soft">{d.admission_number}</span>
+                      {d.left && <span className="block text-xs text-brass-ink">Left{d.left_on && ` on ${nice(d.left_on)}`}</span>}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{d.class}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{d.guardian_name || "—"}

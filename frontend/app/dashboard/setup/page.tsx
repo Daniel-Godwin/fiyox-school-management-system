@@ -432,7 +432,7 @@ export default function SetupPage() {
       setNotice({
         kind: "ok",
         text: next
-          ? "Results are now withheld from parents who owe fees for the term."
+          ? "Results are now withheld from parents who owe for the term or an earlier one."
           : "Withholding is off — parents can see published results regardless of fees.",
       });
       await load();
@@ -886,15 +886,15 @@ export default function SetupPage() {
               checked={school.withhold_results_on_debt}
               disabled={busy !== null}
               onChange={(e) => toggleWithhold(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[color:var(--ink,#0B2239)]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
             />
             <span className="text-sm">
               Withhold results from fee debtors
               <span className="block text-xs text-ink-soft mt-0.5">
-                When on, a parent or student with an outstanding balance for the term
-                cannot view or download the report card — they see a withheld notice
-                instead. Staff are never blocked, and the result unlocks the moment the
-                bursar records payment.
+                When on, a parent or student who owes for the term, or for an earlier one,
+                sees what is owed instead of the report card. A family given extra time is
+                not held back while it keeps to its dates. Staff are never blocked, and the
+                result opens as soon as the payment is recorded.
               </span>
             </span>
           </label>
@@ -910,7 +910,7 @@ export default function SetupPage() {
               checked={school.result_approval_required}
               disabled={busy !== null}
               onChange={(e) => toggleApproval(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[color:var(--ink,#0B2239)]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
             />
             <span className="text-sm">
               Require approval before results are published
@@ -933,7 +933,7 @@ export default function SetupPage() {
               checked={school.parent_notifications_enabled}
               disabled={busy !== null}
               onChange={(e) => toggleParentNotifications(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[color:var(--ink,#0B2239)]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
             />
             <span className="text-sm">
               Notify parents of results and payments
@@ -957,7 +957,7 @@ export default function SetupPage() {
               checked={school.rank_nursery_primary}
               disabled={busy !== null}
               onChange={(e) => toggleRankLower(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[color:var(--ink,#0B2239)]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
             />
             <span className="text-sm">
               Rank nursery &amp; primary pupils on report cards
