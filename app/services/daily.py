@@ -11,12 +11,13 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academics import Term
-from app.models.approvals import APPROVED, DISCOUNT, PAYROLL, Approval
+from app.models.approvals import APPROVED, DISCOUNT, EXTRA_TIME, PAYROLL, Approval
 from app.models.fees import Invoice, Payment, PaymentMethod
 from app.models.finance import Expense, IncomeEntry, Payslip
 from app.models.notifications import MessageStatus
 from app.models.school import Role, School, User
 from app.services.approvals import view
+from app.services.due import overdue_in_term
 from app.services.cash import closing_for, expected_cash
 from app.services.notify import get_email_provider
 from app.services.payments import naira, school_day_bounds
@@ -85,7 +86,8 @@ async def day_figures(db: AsyncSession, school_id: str, day: date) -> dict:
         paid = round(float((await db.execute(select(func.sum(Payment.amount)).join(
             Invoice, Invoice.id == Payment.invoice_id).where(
                 *bills, Payment.deleted_at.is_(None)))).scalar() or 0), 2)
-        term = {"billed": billed, "paid": paid, "left": round(billed - paid, 2)}
+        term = {"billed": billed, "paid": paid, "left": round(billed - paid, 2),
+                "overdue": await overdue_in_term(db, school_id, current)}
 
     return {
         "day": str(day), "collected": round(sum(t for _, t in by_method), 2),
@@ -93,8 +95,9 @@ async def day_figures(db: AsyncSession, school_id: str, day: date) -> dict:
             by_method, key=lambda x: -x[1])],
         "late": {"total": late, "count": late_n}, "refunded": -refunded, "undone": undone,
         "other_income": income, "spent": spent, "salaries": salaries, "cash": cash,
-        "cancelled": [a for a in seen if a["kind"] != DISCOUNT],
+        "cancelled": [a for a in seen if a["kind"] not in (DISCOUNT, EXTRA_TIME)],
         "discounts": [a for a in seen if a["kind"] == DISCOUNT],
+        "extra_time": [a for a in seen if a["kind"] == EXTRA_TIME],
         "waiting": waiting, "term": term,
     }
 
@@ -103,6 +106,7 @@ def quiet(f: dict) -> bool:
     """A day with nothing to say, such as a Sunday."""
     return not (f["collected"] or f["undone"] or f["late"]["count"] or f["refunded"] or f["other_income"]
                 or f["spent"] or f["salaries"] or f["cancelled"] or f["discounts"]
+                or f["extra_time"]
                 or f["waiting"] or f["cash"]["entries"])
 
 
@@ -131,7 +135,8 @@ def as_email(school: str, f: dict) -> tuple[str, str]:
             lines.append("  Nobody has signed this count yet")
     elif c["entries"]:
         lines.append(f"Cash count: NOT DONE. {naira(c['expected'])} in cash was recorded")
-    for label, key in (("Cancelled", "cancelled"), ("Discounts changed", "discounts")):
+    for label, key in (("Cancelled", "cancelled"), ("Discounts changed", "discounts"),
+                       ("Payment dates changed", "extra_time")):
         if f[key]:
             lines += ["", f"{label}:"] + [
                 f"  {naira(a['amount'])}, {a['about']}: {a['reason']} "
@@ -142,7 +147,8 @@ def as_email(school: str, f: dict) -> tuple[str, str]:
     if f["term"]:
         t = f["term"]
         lines += ["", f"This term: {naira(t['paid'])} paid of {naira(t['billed'])} billed, "
-                      f"{naira(max(t['left'], 0))} still to come"]
+                      f"{naira(max(t['left'], 0))} still to come"
+                      + (f", {naira(t['overdue'])} of it overdue" if t["overdue"] else "")]
     lines += ["", f"See the day in Fiyox: {site_address()}/dashboard/daily",
               "You can switch this email off on that page."]
     return f"{school}: {naira(f['collected'])} collected on {day.day} {day:%B}", "\n".join(lines)

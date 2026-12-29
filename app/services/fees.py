@@ -12,7 +12,9 @@ from app.models.student import Student
 from app.models.fees import (
     FeeStructure, Invoice, Payment, InvoiceStatus,
 )
+from app.models.academics import Term
 from app.services.audit import record_audit
+from app.services.due import position
 from app.services.payments import (
     BACKDATE_DAYS, RESERVED_PREFIXES, MoneyRefused, check_not_future, move_credit,
     naira, school_today,
@@ -111,6 +113,7 @@ async def invoice_view(db: AsyncSession, inv: Invoice) -> dict:
         "balance": round(inv.amount - inv.discount - paid, 2),
         "status": inv.status, "due_date": inv.due_date,
         "items": lines,
+        **position(inv, (await db.get(Term, inv.term_id)).fee_plan, paid),
     }
 
 

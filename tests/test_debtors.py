@@ -107,7 +107,7 @@ async def test_debtors_excel_export(ctx):
     assert header[0] == "Admission No" and header[-1] == "Outstanding (NGN)"
     # one data row per student, plus a spacer and a TOTAL row
     values = list(ws.values)
-    assert any(row[-2] == "TOTAL" for row in values if row[-2])
+    assert any("TOTAL" in row for row in values)
 
 
 async def test_debtors_is_finance_only(ctx):

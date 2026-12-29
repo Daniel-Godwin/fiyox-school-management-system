@@ -1,21 +1,21 @@
 """A request that a second person must decide before money changes."""
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, text
+from sqlalchemy import JSON, CheckConstraint, DateTime, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Money, TenantMixin, TimestampMixin, UUIDMixin
 
 PAYMENT, EXPENSE, INCOME = "payment_cancel", "expense_cancel", "income_cancel"
-DISCOUNT, PAYROLL = "discount", "payroll"
-KINDS = (PAYMENT, EXPENSE, INCOME, DISCOUNT, PAYROLL)
+DISCOUNT, PAYROLL, EXTRA_TIME = "discount", "payroll", "extra_time"
+KINDS = (PAYMENT, EXPENSE, INCOME, DISCOUNT, PAYROLL, EXTRA_TIME)
 
 APPROVED, DECLINED, WITHDRAWN = "approved", "declined", "withdrawn"
 
 
 class Approval(Base, UUIDMixin, TimestampMixin, TenantMixin):
     """`amount` is what was asked for: the money to cancel, the bill's new
-    discount, or the payroll total. `decision` is empty while it waits."""
+    discount, the payroll total, or what is owed on a bill given extra time. `decision` is empty while it waits."""
     __tablename__ = "approvals"
     __table_args__ = (
         # the rule, kept by the database as well as by the code
@@ -29,6 +29,7 @@ class Approval(Base, UUIDMixin, TimestampMixin, TenantMixin):
     kind: Mapped[str] = mapped_column(String(20))
     record_id: Mapped[str] = mapped_column(String(36), index=True)
     amount: Mapped[float] = mapped_column(Money)
+    plan: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))     # extra time: the dates
     reason: Mapped[str] = mapped_column(String(300))
     requested_by: Mapped[str] = mapped_column(String(36))
     decision: Mapped[str | None] = mapped_column(String(10))

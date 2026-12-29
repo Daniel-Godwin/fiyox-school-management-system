@@ -1,6 +1,6 @@
 import { api, ApiError } from "@/lib/api";
 
-export type Kind = "payment_cancel" | "expense_cancel" | "income_cancel" | "discount" | "payroll";
+export type Kind = "payment_cancel" | "expense_cancel" | "income_cancel" | "discount" | "payroll" | "extra_time";
 export type Approval = {
   id: string; kind: Kind; record_id: string; about: string; facts: string[]; amount: number;
   reason: string; asked_by: string; asked_on: string;
@@ -14,9 +14,9 @@ export const APPROVALS_CHANGED = "fiyox:approvals";
 export const approvalsChanged = () => window.dispatchEvent(new Event(APPROVALS_CHANGED));
 
 /** Ask a second person to agree. Nothing changes until they do. */
-export async function askApproval(kind: Kind, recordId: string, reason: string, amount?: number): Promise<Approval> {
+export async function askApproval(kind: Kind, recordId: string, reason: string, amount?: number, dates?: { due: string; amount: number | null }[]): Promise<Approval> {
   const a = await api<Approval>("/api/approvals", {
-    method: "POST", body: JSON.stringify({ kind, record_id: recordId, reason, amount }),
+    method: "POST", body: JSON.stringify({ kind, record_id: recordId, reason, amount, dates }),
   });
   approvalsChanged();
   return a;

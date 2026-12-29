@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api, openPdf, ApiError, me, User } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import PayOnline, { PaymentReturn } from "@/components/PayOnline";
+import DueParts from "@/components/DueParts";
+import type { DuePosition } from "@/lib/due";
 import PaymentHistory, { type WardMoney } from "@/components/PaymentHistory";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Ward = { student_id: string; name: string; admission_number: string; class_label: string };
 type FeeLine = { name: string; amount: number };
-type FeeView = { id: string; student_id: string; invoice_number: string; amount: number; discount?: number; paid: number; balance: number; status: string; can_pay_online?: boolean; items?: FeeLine[] };
+type FeeView = { id: string; student_id: string; invoice_number: string; amount: number; discount?: number; paid: number; balance: number; status: string; can_pay_online?: boolean; items?: FeeLine[] } & DuePosition;
 type AttSummary = { days_recorded: number; present: number; absent: number; late: number; excused: number };
 type Report = { summary: { average: number; position: number; class_size: number; grand_total: number } };
 
@@ -288,8 +290,9 @@ export default function WardsPage() {
                       {fee.status.replace("_", " ")}
                     </span>
                   </div>
+                  {fee.balance > 0 && <DueParts bill={fee} />}
                   {fee.balance > 0 && payAvailable && fee.can_pay_online && (
-                    <PayOnline invoiceId={fee.id} balance={fee.balance} />
+                    <PayOnline invoiceId={fee.id} balance={fee.balance} due={fee.overdue || fee.next_amount} />
                   )}
                   </>
                 ) : (

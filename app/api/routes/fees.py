@@ -2,7 +2,7 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from io import BytesIO
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
@@ -23,6 +23,7 @@ from app.schemas import (
     GenerateInvoicesIn, InvoiceOut, PaymentIn,
 )
 from app.services.audit import record_audit
+from app.services import due as due_dates
 from app.services.fees import (
     generate_invoices, record_payment, invoice_view, paid_total,
     replace_invoice_lines,
@@ -126,6 +127,50 @@ async def list_structures(
     if class_id:
         stmt = stmt.where(FeeStructure.class_id == class_id)
     return list((await db.execute(stmt)).scalars().all())
+
+
+# ---------- When fees are due ----------
+class SharePart(BaseModel):
+    due: date
+    percent: int = Field(ge=1, le=100)
+
+
+class DatesIn(BaseModel):
+    term_id: str
+    parts: list[SharePart] = Field(default=[], max_length=12)      # none: no dates
+
+
+@router.get("/dates")
+async def fee_dates(db: DbDep, user: Annotated[User, FinanceView], term_id: str = Query(...)):
+    term = await db.get(Term, term_id)
+    if not term or term.school_id != tenant_scope(user):
+        raise HTTPException(status_code=404, detail="Term not found")
+    return {"parts": term.fee_plan or []}
+
+
+@router.put("/dates")
+async def set_fee_dates(
+    payload: DatesIn, request: Request, db: DbDep,
+    user: Annotated[User, Depends(require_roles(Role.SCHOOL_ADMIN))],
+):
+    """The term's dates, for every bill in it, issued or not. What parents owe
+    does not change, and a family given extra time keeps its own dates."""
+    school_id = tenant_scope(user)
+    term = await db.get(Term, payload.term_id)
+    if not term or term.school_id != school_id or term.deleted_at:
+        raise HTTPException(status_code=404, detail="Term not found")
+    try:
+        new = due_dates.check_plan([(p.due, p.percent) for p in payload.parts])
+    except MoneyRefused as e:
+        raise _refused(e)
+    old = due_dates.plan_words(term.fee_plan)
+    term.fee_plan, term.updated_by = new or None, user.id
+    await record_audit(db, school_id=school_id, user_id=actor_id(user), action="update",
+                       table_name="fee_dates", record_id=term.id,
+                       changes={"dates": {"old": old, "new": due_dates.plan_words(new)}},
+                       ip_address=request.client.host if request.client else None)
+    await db.commit()
+    return {"parts": new}
 
 
 # ---------- Invoices ----------
@@ -864,11 +909,11 @@ async def backfill_invoice_items(
 
 
 # ---------- Debtors (who owes, how much, how long) ----------
-async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | None):
+async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | None,
+                       overdue_only: bool = False):
     """Per-student outstanding balance, summed across every unpaid invoice in
     scope. Balances are added up live from invoices and payments — nothing is
     copied onto a new invoice, so issued receipts never change."""
-    from datetime import date as _date
     from app.models.academics import ClassArm, SchoolClass, Term
     from app.models.student import Guardian
 
@@ -907,6 +952,8 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
         t = terms.get(tid)
         return f"{str(t.name).split('.')[-1].title()} term" if t else ""
 
+    today = due_dates.school_today()
+    paid_on = await due_dates.paid_by_bill(db, school_id)
     agg: dict[str, dict] = {}
     for inv in invoices:
         st = students.get(inv.student_id)
@@ -915,10 +962,12 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
         if arm_id and st.current_arm_id != arm_id:
             continue
         due = round(inv.amount - inv.discount, 2)
-        paid = await paid_total(db, inv.id)
+        paid = paid_on.get(inv.id, 0.0)
         balance = round(due - paid, 2)
         if balance <= 0:
             continue
+        term = terms.get(inv.term_id)
+        pos = due_dates.position(inv, term.fee_plan if term else None, paid, today)
         row = agg.setdefault(st.id, {
             "student_id": st.id,
             "admission_number": st.admission_number,
@@ -927,27 +976,33 @@ async def _debtor_rows(db, school_id: str, term_id: str | None, arm_id: str | No
                       if a else "")(arms.get(st.current_arm_id)),
             "outstanding": 0.0,
             "terms": [],
-            "oldest_due": None,
+            "overdue": 0.0, "days_overdue": None, "oldest_due": None,
+            "next_due": None, "next_amount": 0.0, "extra_time": False,
+            "ages": dict.fromkeys(due_dates.AGES, 0.0),
         })
         row["outstanding"] = round(row["outstanding"] + balance, 2)
         row["terms"].append({"term": term_label(inv.term_id),
                              "invoice_number": inv.invoice_number,
                              "balance": balance,
-                             "due_date": str(inv.due_date) if inv.due_date else None})
-        if inv.due_date:
-            if row["oldest_due"] is None or str(inv.due_date) < row["oldest_due"]:
-                row["oldest_due"] = str(inv.due_date)
+                             "due_date": pos["oldest_due"]})
+        row["overdue"] = round(row["overdue"] + pos["overdue"], 2)
+        row["extra_time"] = row["extra_time"] or pos["dates_from"] == "agreement"
+        if pos["days_overdue"] is not None:
+            row["days_overdue"] = max(row["days_overdue"] or 0, pos["days_overdue"])
+        if pos["oldest_due"]:
+            row["oldest_due"] = min(row["oldest_due"] or "9999", pos["oldest_due"])
+        if pos["next_due"]:
+            if row["next_due"] is None or pos["next_due"] < row["next_due"]:
+                row["next_due"], row["next_amount"] = pos["next_due"], pos["next_amount"]
+            elif pos["next_due"] == row["next_due"]:
+                row["next_amount"] = round(row["next_amount"] + pos["next_amount"], 2)
+        for k, v in due_dates.ages(pos, balance, today).items():
+            row["ages"][k] = round(row["ages"][k] + v, 2)
 
-    today = _date.today()
     rows = []
     for r in agg.values():
-        if r["oldest_due"]:
-            try:
-                r["days_overdue"] = max(0, (today - _date.fromisoformat(r["oldest_due"])).days)
-            except ValueError:
-                r["days_overdue"] = None
-        else:
-            r["days_overdue"] = None
+        if overdue_only and not r["overdue"]:
+            continue
         g = by_student_guardian.get(r["student_id"])
         r["guardian_name"] = f"{g.first_name} {g.last_name}" if g else ""
         r["guardian_phone"] = (g.phone if g else "") or ""
@@ -965,15 +1020,18 @@ async def list_debtors(
     db: DbDep, user: Annotated[User, FinanceView],
     term_id: str | None = Query(None, description="one term, or all terms if omitted"),
     arm_id: str | None = Query(None, description="restrict to one class arm"),
+    overdue_only: bool = Query(False, description="only those past a due date"),
 ):
     """Every student who owes fees, most owed first — with the guardian's phone
     and how long the oldest debt has been due. Totals are summed live across
     all terms in scope."""
     school_id = tenant_scope(user)
-    rows = await _debtor_rows(db, school_id, term_id, arm_id)
+    rows = await _debtor_rows(db, school_id, term_id, arm_id, overdue_only)
     return {
         "count": len(rows),
         "total_outstanding": round(sum(r["outstanding"] for r in rows), 2),
+        "total_overdue": round(sum(r["overdue"] for r in rows), 2),
+        "ages": {k: round(sum(r["ages"][k] for r in rows), 2) for k in due_dates.AGES},
         "debtors": rows,
     }
 
@@ -981,6 +1039,7 @@ async def list_debtors(
 class RemindDebtorsIn(BaseModel):
     term_id: str | None = None
     arm_id: str | None = None
+    overdue_only: bool = False
 
 
 @router.post("/debtors/remind")
@@ -993,7 +1052,8 @@ async def remind_debtors(
     skipped and reported back, never silently dropped."""
     school_id = tenant_scope(user)
     school = await db.get(School, school_id)
-    rows = await _debtor_rows(db, school_id, payload.term_id, payload.arm_id)
+    rows = await _debtor_rows(db, school_id, payload.term_id, payload.arm_id,
+                              payload.overdue_only)
 
     sent = skipped = 0
     for r in rows:
@@ -1002,12 +1062,14 @@ async def remind_debtors(
             skipped += 1
             continue
         who = r.get("guardian_name") or "Parent/Guardian"
+        when = due_dates.position_words(r)
         body = (
             f"Dear {who},\n\n"
             f"This is a reminder from {school.name if school else 'the school'} "
             f"that {r['name']} (Admission No. {r['admission_number']}) has an "
             f"outstanding school fees balance of NGN {r['outstanding']:,.2f}.\n\n"
-            f"Kindly arrange payment at your earliest convenience. If you have "
+            + (f"{when}\n\n" if when else "") +
+            f"Kindly arrange payment {'by then' if when and not r['overdue'] else 'at your earliest convenience'}. If you have "
             f"already paid, please disregard this message.\n\nThank you."
         )
         await send_email_and_log(
@@ -1029,6 +1091,7 @@ async def remind_debtors(
 async def export_debtors(
     db: DbDep, user: Annotated[User, FinanceView],
     term_id: str | None = Query(None), arm_id: str | None = Query(None),
+    overdue_only: bool = Query(False),
 ):
     """The debtors list as an Excel file the bursar can print or send."""
     from datetime import datetime, timezone
@@ -1036,13 +1099,15 @@ async def export_debtors(
     from openpyxl.styles import Font, PatternFill
 
     school_id = tenant_scope(user)
-    rows = await _debtor_rows(db, school_id, term_id, arm_id)
+    rows = await _debtor_rows(db, school_id, term_id, arm_id, overdue_only)
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Debtors"
     headers = ["Admission No", "Student", "Class", "Guardian", "Phone",
-               "Terms owing", "Oldest due", "Days overdue", "Outstanding (NGN)"]
+               "Terms owing", "Oldest due", "Days overdue", "Overdue (NGN)",
+               "Not yet due", "1-30 days", "31-60 days", "61-90 days", "Over 90 days",
+               "No date set", "Outstanding (NGN)"]
     ws.append(headers)
     for cell in ws[1]:
         cell.fill = PatternFill("solid", fgColor="1D3557")
@@ -1051,9 +1116,10 @@ async def export_debtors(
         ws.append([r["admission_number"], r["name"], r["class"],
                    r["guardian_name"], r["guardian_phone"], r["terms_owing"],
                    r["oldest_due"] or "", r["days_overdue"] if r["days_overdue"] is not None else "",
-                   r["outstanding"]])
+                   r["overdue"], *(r["ages"][k] for k in due_dates.AGES), r["outstanding"]])
     ws.append([])
-    ws.append(["", "", "", "", "", "", "", "TOTAL",
+    ws.append([*[""] * 7, "TOTAL", round(sum(r["overdue"] for r in rows), 2),
+               *(round(sum(r["ages"][k] for r in rows), 2) for k in due_dates.AGES),
                round(sum(r["outstanding"] for r in rows), 2)])
     for idx, h in enumerate(headers, 1):
         longest = max([len(h)] + [len(str(r.get(k, ""))) for r in rows

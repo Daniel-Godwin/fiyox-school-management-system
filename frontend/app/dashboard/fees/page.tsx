@@ -10,6 +10,9 @@ import { PageHeader } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
 import OnlinePayments from "@/components/OnlinePayments";
+import FeeDates from "@/components/FeeDates";
+import ExtraTimeForm, { type AskedDate } from "@/components/ExtraTimeForm";
+import { ngn as short, nice, type DuePosition } from "@/lib/due";
 import DiscountForm from "@/components/DiscountForm";
 import { askApproval, failure, SENT, type Approval, type Kind } from "@/lib/approvals";
 import Link from "next/link";
@@ -42,8 +45,10 @@ type Debtor = {
   student_id: string; admission_number: string; name: string; class: string;
   outstanding: number; terms_owing: number; oldest_due: string | null;
   days_overdue: number | null; guardian_name: string; guardian_phone: string;
+  overdue: number; next_due: string | null; next_amount: number; extra_time: boolean;
 };
-type DebtorsResult = { count: number; total_outstanding: number; debtors: Debtor[] };
+type Ages = Record<"not_due" | "days_1_30" | "days_31_60" | "days_61_90" | "over_90" | "no_date", number>;
+type DebtorsResult = { count: number; total_outstanding: number; total_overdue: number; ages: Ages; debtors: Debtor[] };
 type Recon = {
   date: string; payments: ReconRow[];
   by_method: { method: string; count: number; total: number }[];
@@ -53,13 +58,22 @@ type Recon = {
 type Invoice = {
   id: string; student_id: string; invoice_number: string; amount: number;
   discount: number; paid: number; balance: number; status: string;
-};
+} & DuePosition;
 type PayForm = { amount: string; method: string; reference: string; paidAt: string; note: string };
 type Category = { id: string; name: string };
 type Structure = { id: string; class_id: string; term_id: string; category_id: string; amount: number };
 
 const ngn = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(n);
+
+const AGE_BANDS: { key: keyof Ages; label: string; late: boolean }[] = [
+  { key: "not_due", label: "Not due yet", late: false },
+  { key: "days_1_30", label: "1 to 30 days late", late: true },
+  { key: "days_31_60", label: "31 to 60 days late", late: true },
+  { key: "days_61_90", label: "61 to 90 days late", late: true },
+  { key: "over_90", label: "Over 90 days late", late: true },
+  { key: "no_date", label: "No date set", late: false },
+];
 
 // money received by hand; online payments are recorded by Fiyox itself
 const METHODS = ["cash", "transfer", "pos"];
@@ -99,6 +113,8 @@ export default function FeesPage() {
   const [pay, setPay] = useState<PayForm>({ amount: "", method: "cash", reference: "", paidAt: "", note: "" });
   const [requests, setRequests] = useState<Approval[]>([]);
   const [discounting, setDiscounting] = useState<string | null>(null);   // invoice id
+  const [extending, setExtending] = useState<string | null>(null);   // invoice id
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);   // payment id
   const [lastReceipt, setLastReceipt] = useState<Record<string, string>>({}); // invoice -> payment id
   // receipts picker: an invoice may have several payments (instalments), and
@@ -154,7 +170,7 @@ export default function FeesPage() {
       ]);
       setSummary(sum.data);
       api<{ waiting: Approval[] }>("/api/approvals")
-        .then((r) => setRequests(r.waiting.filter((a) => a.kind === "payment_cancel" || a.kind === "discount")))
+        .then((r) => setRequests(r.waiting.filter((a) => a.kind === "payment_cancel" || a.kind === "discount" || a.kind === "extra_time")))
         .catch(() => {});     // offline: nothing to show
       setInvoices([...invs.data].sort((a, b) => b.balance - a.balance));
       setCategories(cats.data);
@@ -315,7 +331,7 @@ export default function FeesPage() {
   }
 
   function openPay(inv: Invoice) {
-    setPayOpen(inv.id); setDiscounting(null);
+    setPayOpen(inv.id); setDiscounting(null); setExtending(null);
     setPay({ amount: String(inv.balance > 0 ? inv.balance : ""), method: "cash", reference: "", paidAt: localToday(), note: "" });
     setNotice(null);
   }
@@ -359,6 +375,7 @@ export default function FeesPage() {
         const newBalance = inv.balance - amount;
         const next: Invoice = {
           ...inv, paid: newPaid, balance: newBalance,
+          overdue: Math.max(0, (inv.overdue ?? 0) - amount),
           status: newBalance <= 0 ? "paid" : "part_paid",
         };
         setInvoices((prev) => prev.map((x) => (x.id === inv.id ? next : x))
@@ -460,12 +477,12 @@ export default function FeesPage() {
   }
 
   /** Cancelling and discounts wait for a second person. */
-  async function ask(kind: Kind, id: string, reason: string, amount?: number) {
+  async function ask(kind: Kind, id: string, reason: string, amount?: number, dates?: AskedDate[]) {
     setBusy(`x-${id}`); setNotice(null);
     try {
-      await askApproval(kind, id, reason, amount);
+      await askApproval(kind, id, reason, amount, dates);
       setNotice({ kind: "ok", text: SENT });
-      setCancelling(null); setDiscounting(null);
+      setCancelling(null); setDiscounting(null); setExtending(null);
       if (receiptsFor) setReceiptList(await api<PaymentRow[]>(`/api/fees/invoices/${receiptsFor.id}/payments`));
       await load();
     } catch (e) {
@@ -505,8 +522,9 @@ export default function FeesPage() {
     const p = new URLSearchParams();
     if (debtorArm) p.set("arm_id", debtorArm);
     if (debtorTermScope === "current" && termId) p.set("term_id", termId);
+    if (overdueOnly) p.set("overdue_only", "true");
     return p.toString();
-  }, [debtorArm, debtorTermScope, termId]);
+  }, [debtorArm, debtorTermScope, termId, overdueOnly]);
 
   async function loadDebtors() {
     setBusy("debtors"); setNotice(null);
@@ -528,14 +546,14 @@ export default function FeesPage() {
 
   async function remindDebtors() {
     const scope = debtorArm ? "this class" : "all classes";
-    if (!window.confirm(`Email a fees reminder to the parents of every debtor in ${scope}? Parents without an email on file are skipped.`)) return;
+    if (!window.confirm(`Email a fees reminder to the parents of every ${overdueOnly ? "overdue " : ""}debtor in ${scope}? Parents without an email on file are skipped.`)) return;
     setBusy("debtors-remind"); setNotice(null);
     try {
       const r = await api<{ sent: number; skipped_no_email: number; note: string }>(
         `/api/fees/debtors/remind`, {
           method: "POST",
           body: JSON.stringify({
-            arm_id: debtorArm || null,
+            arm_id: debtorArm || null, overdue_only: overdueOnly,
             term_id: debtorTermScope === "current" && termId ? termId : null,
           }),
         });
@@ -760,6 +778,8 @@ export default function FeesPage() {
         )}
       </div>
 
+      {termId && <FeeDates termId={termId} canSet={isAdmin === true} onSaved={() => { load(); if (debtors) loadDebtors(); }} />}
+
       {requests.length > 0 && (
         <p className="rounded-lg border border-brass bg-brass/10 px-4 py-3 text-sm">
           {requests.length === 1 ? "1 request on these bills is" : `${requests.length} requests on these bills are`} waiting for approval.{" "}
@@ -840,6 +860,10 @@ export default function FeesPage() {
                           : "bg-sanction/10 text-sanction"}`}>
                         {inv.status.replace("_", " ")}
                       </span>
+                      {(inv.overdue ?? 0) > 0
+                        ? <span className="mt-1 block text-xs text-sanction min-w-[8rem]"><b className="tabular">{ngn(inv.overdue!)}</b> overdue by {inv.days_overdue} day{inv.days_overdue === 1 ? "" : "s"}</span>
+                        : inv.next_due && <span className="mt-1 block text-xs text-ink-soft min-w-[8rem]"><span className="tabular">{ngn(inv.next_amount!)}</span> due by {nice(inv.next_due)}</span>}
+                      {inv.dates_from === "agreement" && inv.balance > 0 && <span className="block text-xs text-brass-ink">Extra time given</span>}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <div className="flex flex-col items-end gap-0.5">
@@ -850,10 +874,17 @@ export default function FeesPage() {
                         </button>
                       )}
                       {canEdit && (
-                        <button onClick={() => { setPayOpen(null); setDiscounting(discounting === inv.id ? null : inv.id); }}
+                        <button onClick={() => { setPayOpen(null); setExtending(null); setDiscounting(discounting === inv.id ? null : inv.id); }}
                                 disabled={busy !== null}
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
                           Discount
+                        </button>
+                      )}
+                      {canEdit && inv.balance > 0 && (
+                        <button onClick={() => { setPayOpen(null); setDiscounting(null); setExtending(extending === inv.id ? null : inv.id); }}
+                                disabled={busy !== null}
+                                className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
+                          Extra time
                         </button>
                       )}
                       {(inv.paid > 0 || receiptsFor?.id === inv.id) && (
@@ -869,15 +900,29 @@ export default function FeesPage() {
                   {discounting === inv.id && (
                     <tr className={i % 2 ? "bg-paper" : "bg-card"}>
                       <td colSpan={7} className="px-3 pb-3">
+                        <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
                         <DiscountForm billed={inv.amount} current={inv.discount} busy={busy !== null}
                                       onClose={() => setDiscounting(null)}
                                       onSubmit={(amount, reason) => ask("discount", inv.id, reason, amount)} />
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  {extending === inv.id && (
+                    <tr className={i % 2 ? "bg-paper" : "bg-card"}>
+                      <td colSpan={7} className="px-3 pb-3">
+                        <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
+                        <ExtraTimeForm balance={inv.balance} hasExtra={inv.dates_from === "agreement"} busy={busy !== null}
+                                       onClose={() => setExtending(null)}
+                                       onSubmit={(dates, reason) => ask("extra_time", inv.id, reason, undefined, dates)} />
+                        </div>
                       </td>
                     </tr>
                   )}
                   {payOpen === inv.id && (
                     <tr className={i % 2 ? "bg-paper" : "bg-card"}>
                       <td colSpan={7} className="px-3 pb-3">
+                        <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
                         <div className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-white p-3">
                           <label className="block">
                             <span className="block text-xs text-ink-soft mb-1">Amount (NGN)</span>
@@ -922,6 +967,7 @@ export default function FeesPage() {
                                   className="text-sm text-ink-soft underline underline-offset-2">
                             Cancel
                           </button>
+                        </div>
                         </div>
                       </td>
                     </tr>
@@ -1038,7 +1084,11 @@ export default function FeesPage() {
               <option value="current">Selected term only</option>
             </select>
           </label>
-          <button onClick={loadDebtors} disabled={busy !== null}
+          <label className="flex items-center gap-2 py-2 pr-2 text-sm">
+            <input type="checkbox" checked={overdueOnly} onChange={(e) => { setOverdueOnly(e.target.checked); setDebtors(null); }} className="h-4 w-4" />
+            Overdue only
+          </label>
+          <button onClick={() => loadDebtors()} disabled={busy !== null}
                   className="btn-secondary">
             {busy === "debtors" ? "Loading…" : "Show debtors"}
           </button>
@@ -1056,14 +1106,25 @@ export default function FeesPage() {
           )}
           {debtors && (
             <span className="text-sm text-ink-soft pb-2">
-              {debtors.count} debtor{debtors.count === 1 ? "" : "s"} ·
-              &nbsp;owed <b className="tabular text-sanction">{ngn(debtors.total_outstanding)}</b>
+              {debtors.count} debtor{debtors.count === 1 ? "" : "s"}, owing{" "}
+              <b className="tabular text-sanction">{ngn(debtors.total_outstanding)}</b>
             </span>
           )}
         </div>
 
         {debtors && debtors.count === 0 && (
-          <p className="text-sm text-ledger">No outstanding fees for this selection — everyone is paid up.</p>
+          <p className="text-sm text-ledger">{overdueOnly ? "Nobody is overdue for this selection." : "No outstanding fees for this selection — everyone is paid up."}</p>
+        )}
+
+        {debtors && debtors.count > 0 && (
+          <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px overflow-hidden rounded-lg border border-line bg-line">
+            {AGE_BANDS.map((b) => (
+              <div key={b.key} className="bg-card px-3 py-2">
+                <dt className="text-xs text-ink-soft">{b.label}</dt>
+                <dd className={`text-sm font-semibold tabular break-words ${b.late && debtors.ages[b.key] > 0 ? "text-sanction" : ""}`}>{short(debtors.ages[b.key])}</dd>
+              </div>
+            ))}
+          </dl>
         )}
 
         {debtors && debtors.count > 0 && (
@@ -1074,9 +1135,8 @@ export default function FeesPage() {
                   <th className="px-3 py-2 font-medium">Student</th>
                   <th className="px-3 py-2 font-medium">Class</th>
                   <th className="px-3 py-2 font-medium">Guardian</th>
-                  <th className="px-3 py-2 font-medium">Phone</th>
                   <th className="px-3 py-2 font-medium text-right">Terms</th>
-                  <th className="px-3 py-2 font-medium text-right">Days overdue</th>
+                  <th className="px-3 py-2 font-medium text-right">Overdue</th>
                   <th className="px-3 py-2 font-medium text-right">Outstanding</th>
                 </tr>
               </thead>
@@ -1084,16 +1144,18 @@ export default function FeesPage() {
                 {debtors.debtors.map((d, i) => (
                   <tr key={d.student_id} className={i % 2 ? "bg-paper/50" : ""}>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <span className="tabular text-ink-soft mr-2">{d.admission_number}</span>{d.name}
+                      {d.name}<span className="block text-xs tabular text-ink-soft">{d.admission_number}</span>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{d.class}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{d.guardian_name || "—"}</td>
-                    <td className="px-3 py-2 whitespace-nowrap tabular">{d.guardian_phone || "—"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{d.guardian_name || "—"}
+                      {d.guardian_phone && <a href={`tel:${d.guardian_phone}`} className="block text-xs tabular text-ink-soft underline underline-offset-2">{d.guardian_phone}</a>}</td>
                     <td className="px-3 py-2 text-right tabular">{d.terms_owing}</td>
                     <td className="px-3 py-2 text-right tabular">
-                      {d.days_overdue === null ? "—" : (
-                        <span className={d.days_overdue > 30 ? "text-sanction font-medium" : ""}>{d.days_overdue}</span>
-                      )}
+                      {d.overdue > 0 ? <>
+                        <span className="font-medium text-sanction">{ngn(d.overdue)}</span>
+                        <span className="block text-xs text-ink-soft whitespace-nowrap">{d.days_overdue} day{d.days_overdue === 1 ? "" : "s"}</span>
+                      </> : d.next_due ? <span className="text-xs text-ink-soft whitespace-nowrap">Next by {nice(d.next_due)}</span> : "—"}
+                      {d.extra_time && <span className="block text-xs text-brass-ink whitespace-nowrap">Extra time given</span>}
                     </td>
                     <td className="px-3 py-2 text-right tabular font-medium text-sanction">
                       {ngn(d.outstanding)}

@@ -1,5 +1,5 @@
 """Requests waiting for a second person, and the decisions made on them."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -58,17 +58,25 @@ async def count(db: DbDep, user: Annotated[User, View]):
     return {"count": n}
 
 
+class PartIn(BaseModel):
+    due: date
+    amount: float | None = Field(default=None, ge=0, le=999_999_999)     # empty: the rest
+
+
 class AskIn(BaseModel):
-    kind: Literal["payment_cancel", "expense_cancel", "income_cancel", "discount", "payroll"]
+    kind: Literal["payment_cancel", "expense_cancel", "income_cancel", "discount", "payroll",
+                  "extra_time"]
     record_id: str = Field(max_length=36)
     reason: str = Field(min_length=5, max_length=300)
     # a discount only: the bill's whole discount from now on; 0 removes it
     amount: float | None = Field(default=None, ge=0, le=999_999_999)
+    # extra time only; none goes back to the school's dates
+    dates: list[PartIn] = Field(default=[], max_length=12)
 
 
 _ASKS = {"payment_cancel": "cancel a payment of", "expense_cancel": "cancel an expense of",
          "income_cancel": "cancel other income of", "discount": "give a discount of",
-         "payroll": "release a payroll of"}
+         "payroll": "release a payroll of", "extra_time": "change the payment dates for"}
 
 
 async def _tell(emails: list[str], subject: str, body: str) -> None:
@@ -84,7 +92,8 @@ async def ask(payload: AskIn, request: Request, db: DbDep, later: BackgroundTask
         a = await approvals.ask(
             db, school_id=school_id, actor=actor, kind=payload.kind,
             record_id=payload.record_id, reason=payload.reason.strip(),
-            amount=payload.amount, ip=_ip(request))
+            amount=payload.amount, ip=_ip(request),
+            dates=[(p.due, p.amount) for p in payload.dates])
     except MoneyRefused as e:
         raise _refused(e)
     await db.commit()

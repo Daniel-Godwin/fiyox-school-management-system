@@ -2,7 +2,7 @@
 classes, arms, subjects."""
 import enum
 import re
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, UUIDMixin, TimestampMixin, TenantMixin
 
@@ -89,6 +89,8 @@ class Term(Base, UUIDMixin, TimestampMixin, TenantMixin):
     name: Mapped[TermName] = mapped_column(String(10))
     start_date: Mapped["Date | None"] = mapped_column(Date)
     end_date: Mapped["Date | None"] = mapped_column(Date)
+    # when this term's fees are due: [{"due": "2027-01-15", "percent": 50}, ...]
+    fee_plan: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
     next_term_begins: Mapped["Date | None"] = mapped_column(Date)
     is_current: Mapped[bool] = mapped_column(Boolean, default=False)
 

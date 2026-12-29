@@ -16,6 +16,7 @@ const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-
 const WANTS: Record<Kind, string> = {
   payment_cancel: "Cancel a payment", expense_cancel: "Cancel an expense",
   income_cancel: "Cancel other income", discount: "Change a discount", payroll: "Pay salaries",
+  extra_time: "Change payment dates",
 };
 // what saying yes will do, in the words of the person it affects
 const EFFECT: Record<Kind, string> = {
@@ -24,6 +25,7 @@ const EFFECT: Record<Kind, string> = {
   income_cancel: "It leaves the totals and stays on the list as cancelled.",
   discount: "The bill changes at once.",
   payroll: "The bursar can then mark staff as paid.",
+  extra_time: "The bill stays the same. Only the dates change.",
 };
 
 export default function ApprovalsPage() {
@@ -62,7 +64,7 @@ export default function ApprovalsPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader icon={<NavIcon name="approvals" className="h-5 w-5" />} title="Approvals"
-        subtitle="Cancelling money, giving a discount and paying salaries: the bursar or admin asks, the principal or proprietor decides." />
+        subtitle="Cancelling money, discounts, extra time to pay and salaries: the bursar or admin asks, the principal or proprietor decides." />
 
       {error && (
         <p role="alert" className="text-sm text-sanction">{error}{" "}
@@ -71,7 +73,7 @@ export default function ApprovalsPage() {
       {!rows && !error && <div className="grid place-items-center py-16 text-sm text-ink-soft"><span className="spinner" /> Loading…</div>}
 
       {rows && (rows.waiting.length === 0
-        ? <EmptyState title="Nothing is waiting" hint="Requests appear here when someone asks to cancel money, change a discount or pay salaries." />
+        ? <EmptyState title="Nothing is waiting" hint="Requests appear here when someone asks to cancel money, change a discount, give extra time or pay salaries." />
         : (
           <ul className="space-y-3">
             {rows.waiting.map((a) => (
