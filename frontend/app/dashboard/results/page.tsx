@@ -2,11 +2,12 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, openPdf, User, ApiError } from "@/lib/api";
-import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
+import { cachedGet } from "@/lib/offline/offlineApi";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { Columns } from "@/components/Charts";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import RatingsGrid, { type RatingKind } from "@/components/RatingsGrid";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -26,6 +27,8 @@ type Row = {
   approval_status: "draft" | "submitted" | "approved" | "rejected" | "not_computed";
   approval_note: string;
   computed: boolean;
+  character_rated?: boolean;
+  skills_rated?: boolean;
 };
 
 const ordinal = (n: number) =>
@@ -42,10 +45,7 @@ export default function ResultsPage() {
   const [editing, setEditing] = useState<string | null>(null);   // term_result_id
   const [draft, setDraft] = useState({ teacher: "", principal: "" });
   const [suggestions, setSuggestions] = useState<{ teacher: string[]; principal: string[] }>({ teacher: [], principal: [] });
-  const [gridOpen, setGridOpen] = useState(false);
-  const [gridKind, setGridKind] = useState<"affective" | "psychomotor">("affective");
-  const [gridTraits, setGridTraits] = useState<string[]>([]);
-  const [gridRows, setGridRows] = useState<{ student_id: string; admission_number: string; name: string; ratings: Record<string, number> }[]>([]);
+  const [rating, setRating] = useState<RatingKind | null>(null);   // the open ratings grid
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [approvalOn, setApprovalOn] = useState(false);
   const [assignments, setAssignments] = useState<{ arm_id: string }[] | null>(null);
@@ -95,7 +95,7 @@ export default function ResultsPage() {
       const data = await cachedGet<Row[]>(`/api/results?arm_id=${armId}&term_id=${termId}`);
       setRows(data.data);
       if (data.stale) {
-        setNotice({ kind: "ok", text: "You're offline — showing the last saved copy. Ratings you enter will sync automatically." });
+        setNotice({ kind: "ok", text: "You're offline — showing the last saved copy. Ratings you enter are kept and sent when you are online." });
       }
     } catch {
       setNotice({ kind: "err", text: "Could not load results. Open this page once while online to use it offline." });
@@ -104,7 +104,7 @@ export default function ResultsPage() {
 
   // cleared when another class is chosen, not on every reload: actions reload the
   // list, and that used to wipe their own message before anyone could read it
-  useEffect(() => { setNotice(null); load(); }, [load]);
+  useEffect(() => { setNotice(null); setRating(null); load(); }, [load]);
 
   async function compute() {
     setBusy("compute");
@@ -132,6 +132,9 @@ export default function ResultsPage() {
   }
 
   async function workflow(action: "submit" | "approve", label: string) {
+    const unrated = rows?.filter((r) => r.computed && !(r.character_rated && r.skills_rated)).length ?? 0;
+    if (action === "submit" && unrated > 0 && !confirm(
+      `${unrated} student${unrated === 1 ? " has" : "s have"} no complete character and skill ratings. Once sent, a teacher cannot add them. Send for approval anyway?`)) return;
     setBusy(action);
     setNotice(null);
     try {
@@ -206,64 +209,6 @@ export default function ResultsPage() {
     } finally {
       setBusy(null);
     }
-  }
-
-  async function openGrid(kind: "affective" | "psychomotor") {
-    setBusy(kind === "affective" ? "grid-load" : "grid-load-psy"); setNotice(null);
-    try {
-      const gg = await cachedGet<{ traits: string[]; students: typeof gridRows }>(
-        `/api/results/${kind}?arm_id=${armId}&term_id=${termId}`);
-      const g = gg.data;
-      setGridKind(kind);
-      setGridTraits(g.traits);
-      setGridRows(g.students);
-      setGridOpen(true);
-      if (g.traits.length === 0) {
-        const what = kind === "affective" ? "character traits" : "psychomotor skills";
-        setNotice({ kind: "err", text: `No ${what} set up yet — add them under School setup.` });
-      }
-    } catch {
-      setNotice({ kind: "err", text: "Could not load the ratings grid." });
-    } finally { setBusy(null); }
-  }
-
-  function setRating(studentId: string, trait: string, value: number) {
-    setGridRows((rows) => rows.map((r) =>
-      r.student_id === studentId
-        ? { ...r, ratings: value === 0
-            ? Object.fromEntries(Object.entries(r.ratings).filter(([k]) => k !== trait))
-            : { ...r.ratings, [trait]: value } }
-        : r));
-  }
-
-  async function saveGrid() {
-    setBusy("grid-save"); setNotice(null);
-    try {
-      const ratings: Record<string, Record<string, number>> = {};
-      for (const r of gridRows) ratings[r.student_id] = r.ratings;
-      const what = gridKind === "affective" ? "Character" : "Skill";
-      const cls = arms.find((a) => a.id === armId)?.label ?? "class";
-      // upsert keyed by student+trait+term on the server, so a replay is harmless
-      const r = await queuedPost<{ saved: number }>(
-        `/api/results/${gridKind}`,
-        { arm_id: armId, term_id: termId, ratings },
-        `${what} ratings — ${cls}`,
-      );
-      if (r.queued) {
-        // keep the entered ratings in the cache so reopening the grid shows them
-        void putCache(
-          `/api/results/${gridKind}?arm_id=${armId}&term_id=${termId}`,
-          { traits: gridTraits, students: gridRows },
-        );
-        setNotice({ kind: "ok", text: "Ratings saved on this device — they will sync automatically when you're back online." });
-      } else {
-        const n = r.result?.saved ?? 0;
-        setNotice({ kind: "ok", text: `${what} ratings saved for ${n} student${n === 1 ? "" : "s"}.` });
-      }
-      setGridOpen(false);
-    } catch (e) {
-      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not save the ratings." });
-    } finally { setBusy(null); }
   }
 
   function openComments(row: Row) {
@@ -411,18 +356,15 @@ export default function ResultsPage() {
               </button>
             )}
 
-            {canSubmit && hasRows && (
-              <button onClick={() => openGrid("affective")} disabled={busy !== null}
-                      className="btn-secondary">
-                {busy === "grid-load" ? "Loading…" : "Rate character"}
-              </button>
-            )}
-            {canSubmit && hasRows && (
-              <button onClick={() => openGrid("psychomotor")} disabled={busy !== null}
-                      className="btn-secondary">
-                {busy === "grid-load-psy" ? "Loading…" : "Rate skills"}
-              </button>
-            )}
+            {canSubmit && hasRows && (["affective", "psychomotor"] as const).map((kind) => {
+              const n = rows.filter((r) => kind === "affective" ? r.character_rated : r.skills_rated).length;
+              return (
+                <button key={kind} onClick={() => setRating(kind)} disabled={busy !== null} aria-pressed={rating === kind}
+                        className="btn-secondary">
+                  {kind === "affective" ? "Character ratings" : "Skill ratings"} ({n} of {rows.length} done)
+                </button>
+              );
+            })}
 
             {/* ---- approval gate ON: submit -> approve -> publish ---- */}
             {approvalOn && canSubmit && hasRows && anySubmittable && (
@@ -475,49 +417,10 @@ export default function ResultsPage() {
             )}
           </div>
 
-          {gridOpen && gridTraits.length > 0 && (
-            <section className="rounded-lg border border-brass bg-brass/5 p-4 space-y-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-sm font-medium">{gridKind === "affective" ? "Character ratings (1–5)" : "Skill ratings (1–5)"}</p>
-                <button onClick={() => setGridOpen(false)}
-                        className="text-xs text-ink-soft underline underline-offset-2">Close</button>
-              </div>
-              <div className="overflow-x-auto rounded-lg border border-line bg-card">
-                <table className="table-premium min-w-[560px] w-full text-sm">
-                  <thead>
-                    <tr className="bg-gradient-to-r from-ink to-ink-deep text-white text-left">
-                      <th className="px-3 py-2 font-medium">Student</th>
-                      {gridTraits.map((t) => (
-                        <th key={t} className="px-2 py-2 font-medium text-center whitespace-nowrap">{t}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {gridRows.map((r, i) => (
-                      <tr key={r.student_id} className={i % 2 ? "bg-paper" : "bg-card"}>
-                        <td className="px-3 py-1.5 whitespace-nowrap">
-                          <span className="tabular text-ink-soft mr-2">{r.admission_number}</span>{r.name}
-                        </td>
-                        {gridTraits.map((t) => (
-                          <td key={t} className="px-2 py-1.5 text-center">
-                            <select value={r.ratings[t] ?? 0}
-                                    onChange={(e) => setRating(r.student_id, t, Number(e.target.value))}
-                                    className="rounded border border-line px-1.5 py-1 text-sm">
-                              <option value={0}>–</option>
-                              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                            </select>
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <button onClick={saveGrid} disabled={busy !== null}
-                      className="btn-primary">
-                {busy === "grid-save" ? "Saving…" : "Save ratings"}
-              </button>
-            </section>
+          {rating && (
+            <RatingsGrid key={`${rating}-${armId}-${termId}`} kind={rating} armId={armId} termId={termId}
+                         label={arms.find((a) => a.id === armId)?.label ?? "class"}
+                         onClose={() => { setRating(null); load(); }} />
           )}
 
           {returnNote && (

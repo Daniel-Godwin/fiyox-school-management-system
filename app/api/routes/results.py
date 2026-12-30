@@ -4,13 +4,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from io import BytesIO
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
-from app.models.school import User, Role
+from app.models.school import School, User, Role
 from app.models.student import Student, Guardian, TeachingAssignment
 from app.models.results import (
-    AssessmentComponent, ScoreEntry, TermResult, CommentBankEntry,
+    AssessmentComponent, ScoreEntry, StudentRating, TermResult, CommentBankEntry,
 )
 from pydantic import BaseModel, Field
 from app.schemas import (
@@ -26,7 +28,7 @@ from app.services.broadsheet_pdf import build_broadsheet_pdf
 from app.services.parent_notify import notify_result_published
 from app.models.academics import Term, Subject, ClassArm
 from app.services.audit import record_audit
-from app.services.teaching import assert_may_touch_scores
+from app.services.teaching import assert_may_touch_scores, may_access_arm
 
 router = APIRouter(prefix="/api")
 
@@ -323,6 +325,14 @@ async def list_results(
                   if s.current_arm_id == arm_id and s.is_active and s.deleted_at is None]
     student_ids = list(dict.fromkeys(roster_ids + list(by_student.keys())))
 
+    # shown on the page, so a teacher can see at a glance that ratings are kept
+    school = await db.get(School, school_id)
+    ratings = await _ratings_of(db, term_id, student_ids)
+
+    def rated(sid: str, kind: str) -> bool:
+        have = getattr(ratings[sid], kind) or {} if sid in ratings else {}
+        return all(t in have for t in getattr(school, f"{kind}_traits") or [])
+
     rows = []
     for sid in student_ids:
         st = students.get(sid)
@@ -364,6 +374,10 @@ async def list_results(
                 "principal_comment": "",
                 "computed": False,
             })
+
+    for r in rows:
+        r["character_rated"] = rated(r["student_id"], "affective")
+        r["skills_rated"] = rated(r["student_id"], "psychomotor")
 
     # computed results first (ranked by position), then the not-yet-computed
     # students alphabetically, so the class reads sensibly.
@@ -889,139 +903,128 @@ async def delete_comment_bank(
     return {"removed": True}
 
 
-# ====================== Affective traits (grid) ======================
-# The school configures its trait list under settings. Here a form teacher
-# rates a whole arm at once; ratings land on each student's TermResult.
+# ====================== Character and skill ratings ======================
+# The school lists its traits and skills under settings. A class's teacher rates
+# its students here, before or after results are computed. Each rating is kept in
+# student_ratings until someone changes it.
 
-class AffectiveGridIn(BaseModel):
+class RatingsIn(BaseModel):
     arm_id: str
     term_id: str
-    # {student_id: {trait: rating(1-5)}}
+    # {student_id: {trait: rating(1-5)}}; only the students named are changed
     ratings: dict[str, dict[str, int]]
 
 
-@router.get("/results/affective", tags=["results"])
-async def get_affective_grid(
-    db: DbDep, user: Annotated[User, Depends(require_roles(
-        Role.TEACHER, Role.SCHOOL_ADMIN))],
-    arm_id: str = Query(...), term_id: str = Query(...),
-):
-    """The school's trait list plus each student's current ratings, for the
-    grid the form teacher fills in."""
-    from app.models.school import School
-    school_id = tenant_scope(user)
-    school = await db.get(School, school_id)
-    traits = (school.affective_traits or []) if school else []
+async def _may_rate(db, user: User, school_id: str, arm_id: str) -> None:
+    arm = await db.get(ClassArm, arm_id)
+    if not arm or arm.school_id != school_id:
+        raise HTTPException(404, "Class not found")
+    if not await may_access_arm(db, user, school_id, arm_id):
+        raise HTTPException(403, "You can only rate a class you teach or are the form master of. "
+                                 "Ask the school admin if this is a mistake.")
 
-    results = await _arm_term_results(db, school_id, arm_id, term_id)
-    students = {s.id: s for s in (await db.execute(select(Student).where(
-        Student.school_id == school_id))).scalars().all()}
-    rows = []
-    for tr in results:
-        st = students.get(tr.student_id)
-        rows.append({
-            "student_id": tr.student_id,
-            "admission_number": st.admission_number if st else "",
-            "name": f"{st.first_name} {st.last_name}" if st else "",
-            "ratings": tr.affective or {},
-        })
-    rows.sort(key=lambda r: r["name"])
-    return {"traits": traits, "students": rows}
+
+async def _class_of(db, school_id: str, arm_id: str, term_id: str) -> list[Student]:
+    """Who sits in the class now, and whoever has a result from it this term."""
+    had = select(TermResult.student_id).where(
+        TermResult.school_id == school_id, TermResult.arm_id == arm_id,
+        TermResult.term_id == term_id)
+    return list((await db.execute(select(Student).where(
+        Student.school_id == school_id, or_(
+            and_(Student.current_arm_id == arm_id, Student.is_active.is_(True),
+                 Student.deleted_at.is_(None)),
+            Student.id.in_(had))).order_by(Student.first_name, Student.last_name))).scalars())
+
+
+async def _ratings_of(db, term_id: str, student_ids) -> dict[str, StudentRating]:
+    return {r.student_id: r for r in (await db.execute(select(StudentRating).where(
+        StudentRating.term_id == term_id,
+        StudentRating.student_id.in_(list(student_ids))))).scalars()}
+
+
+async def _ratings_grid(db, user: User, kind: str, arm_id: str, term_id: str) -> dict:
+    school_id = tenant_scope(user)
+    await _may_rate(db, user, school_id, arm_id)
+    school = await db.get(School, school_id)
+    students = await _class_of(db, school_id, arm_id, term_id)
+    ids = [s.id for s in students]
+    have = await _ratings_of(db, term_id, ids)
+    locked = (await locked_results(db, school_id, term_id, ids)
+              if user.role == Role.TEACHER else {})
+    return {"traits": getattr(school, f"{kind}_traits") or [], "students": [{
+        "student_id": s.id, "admission_number": s.admission_number,
+        "name": f"{s.first_name} {s.last_name}",
+        "ratings": getattr(have[s.id], kind) or {} if s.id in have else {},
+        "locked": s.id in locked} for s in students]}
+
+
+async def _save_ratings(db, user: User, request: Request, kind: str, payload: RatingsIn) -> dict:
+    school_id = tenant_scope(user)
+    await _may_rate(db, user, school_id, payload.arm_id)
+    term = await db.get(Term, payload.term_id)
+    if not term or term.school_id != school_id:
+        raise HTTPException(404, "Term not found")
+    school = await db.get(School, school_id)
+    traits = getattr(school, f"{kind}_traits") or []
+    ids = {s.id for s in await _class_of(db, school_id, payload.arm_id, payload.term_id)}
+    wanted = {sid: {t: v for t, v in r.items() if t in traits and 1 <= v <= 5}
+              for sid, r in payload.ratings.items() if sid in ids}
+    # what the principal reads is what the parent gets, ratings included
+    if user.role == Role.TEACHER and await locked_results(db, school_id, payload.term_id, wanted):
+        raise HTTPException(409, "These results were already sent for approval, so the ratings are "
+                                 "locked. Ask the principal or admin to return them for revision first.")
+    if wanted:
+        # two people rating the same new student at once must both succeed
+        insert = (pg_insert if db.bind.dialect.name == "postgresql" else sqlite_insert)(StudentRating)
+        await db.execute(insert.values([{
+            "id": str(uuid.uuid4()), "school_id": school_id, "student_id": sid,
+            "term_id": payload.term_id, "affective": {}, "psychomotor": {},
+            "created_by": user.id} for sid in wanted]).on_conflict_do_nothing(
+                index_elements=["student_id", "term_id"]))
+    changed = {}
+    for sid, row in (await _ratings_of(db, payload.term_id, wanted)).items():
+        if (getattr(row, kind) or {}) != wanted[sid]:
+            changed[sid] = wanted[sid]
+            setattr(row, kind, wanted[sid])
+            row.updated_by = user.id
+    if changed:
+        await record_audit(db, school_id=school_id, user_id=user.id, action="update",
+                           table_name="term_results", record_id=payload.arm_id,
+                           changes={f"{kind}_rated": {"old": None, "new": len(changed)}},
+                           ip_address=request.client.host if request.client else None)
+    await db.commit()
+    return {"saved": len(wanted)}
+
+
+RATER = Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN))
+
+
+@router.get("/results/affective", tags=["results"])
+async def get_affective_grid(db: DbDep, user: Annotated[User, RATER],
+                             arm_id: str = Query(...), term_id: str = Query(...)):
+    """The school's character traits and each student's ratings."""
+    return await _ratings_grid(db, user, "affective", arm_id, term_id)
 
 
 @router.post("/results/affective", tags=["results"])
-async def save_affective_grid(
-    payload: AffectiveGridIn, request: Request, db: DbDep,
-    user: Annotated[User, Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN))],
-):
-    """Save behaviour ratings for a whole arm. Ratings are clamped to 1-5 and
-    only known traits are kept; an empty rating clears that trait."""
-    from app.models.school import School
-    school_id = tenant_scope(user)
-    school = await db.get(School, school_id)
-    traits = set((school.affective_traits or []) if school else [])
-
-    results = {tr.student_id: tr for tr in
-               await _arm_term_results(db, school_id, payload.arm_id, payload.term_id)}
-    saved = 0
-    for sid, ratings in payload.ratings.items():
-        tr = results.get(sid)
-        if not tr:
-            continue
-        clean = {}
-        for trait, val in ratings.items():
-            if trait in traits and isinstance(val, int) and 1 <= val <= 5:
-                clean[trait] = val
-        tr.affective = clean
-        tr.updated_by = user.id
-        saved += 1
-    await record_audit(db, school_id=school_id, user_id=user.id, action="update",
-                       table_name="term_results", record_id=payload.arm_id,
-                       changes={"affective_rated": {"old": None, "new": saved}},
-                       ip_address=request.client.host if request.client else None)
-    await db.commit()
-    return {"saved": saved}
+async def save_affective_grid(payload: RatingsIn, request: Request, db: DbDep,
+                              user: Annotated[User, RATER]):
+    """Save character ratings. A trait left out for a named student is cleared."""
+    return await _save_ratings(db, user, request, "affective", payload)
 
 
 @router.get("/results/psychomotor", tags=["results"])
-async def get_psychomotor_grid(
-    db: DbDep, user: Annotated[User, Depends(require_roles(
-        Role.TEACHER, Role.SCHOOL_ADMIN))],
-    arm_id: str = Query(...), term_id: str = Query(...),
-):
-    """The school's psychomotor skill list plus each student's current ratings."""
-    from app.models.school import School
-    school_id = tenant_scope(user)
-    school = await db.get(School, school_id)
-    traits = (school.psychomotor_traits or []) if school else []
-
-    results = await _arm_term_results(db, school_id, arm_id, term_id)
-    students = {s.id: s for s in (await db.execute(select(Student).where(
-        Student.school_id == school_id))).scalars().all()}
-    rows = []
-    for tr in results:
-        st = students.get(tr.student_id)
-        rows.append({
-            "student_id": tr.student_id,
-            "admission_number": st.admission_number if st else "",
-            "name": f"{st.first_name} {st.last_name}" if st else "",
-            "ratings": tr.psychomotor or {},
-        })
-    rows.sort(key=lambda r: r["name"])
-    return {"traits": traits, "students": rows}
+async def get_psychomotor_grid(db: DbDep, user: Annotated[User, RATER],
+                               arm_id: str = Query(...), term_id: str = Query(...)):
+    """The school's skills and each student's ratings."""
+    return await _ratings_grid(db, user, "psychomotor", arm_id, term_id)
 
 
 @router.post("/results/psychomotor", tags=["results"])
-async def save_psychomotor_grid(
-    payload: AffectiveGridIn, request: Request, db: DbDep,
-    user: Annotated[User, Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN))],
-):
-    """Save psychomotor ratings for a whole arm (1-5; unknown skills dropped)."""
-    from app.models.school import School
-    school_id = tenant_scope(user)
-    school = await db.get(School, school_id)
-    traits = set((school.psychomotor_traits or []) if school else [])
-
-    results = {tr.student_id: tr for tr in
-               await _arm_term_results(db, school_id, payload.arm_id, payload.term_id)}
-    saved = 0
-    for sid, ratings in payload.ratings.items():
-        tr = results.get(sid)
-        if not tr:
-            continue
-        clean = {}
-        for trait, val in ratings.items():
-            if trait in traits and isinstance(val, int) and 1 <= val <= 5:
-                clean[trait] = val
-        tr.psychomotor = clean
-        tr.updated_by = user.id
-        saved += 1
-    await record_audit(db, school_id=school_id, user_id=user.id, action="update",
-                       table_name="term_results", record_id=payload.arm_id,
-                       changes={"psychomotor_rated": {"old": None, "new": saved}},
-                       ip_address=request.client.host if request.client else None)
-    await db.commit()
-    return {"saved": saved}
+async def save_psychomotor_grid(payload: RatingsIn, request: Request, db: DbDep,
+                                user: Annotated[User, RATER]):
+    """Save skill ratings. A skill left out for a named student is cleared."""
+    return await _save_ratings(db, user, request, "psychomotor", payload)
 
 
 @router.get("/results/approval-queue", tags=["results"])

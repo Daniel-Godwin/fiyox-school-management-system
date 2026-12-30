@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.school import School, bands_for_category
 from app.models.student import Student
 from app.models.academics import Term, ClassArm, SchoolClass, Subject, AcademicSession
-from app.models.results import AssessmentComponent, SubjectResult, TermResult
+from app.models.results import AssessmentComponent, StudentRating, SubjectResult, TermResult
 
 
 def _grading_key(bands: list[dict]) -> list[dict]:
@@ -183,6 +183,9 @@ async def build_report_data(db: AsyncSession, school_id: str,
     # school prefers not to rank young pupils
     show_positions = not (is_lower and not school.rank_nursery_primary)
     session = await db.get(AcademicSession, term.session_id) if term else None
+    rating = (await db.execute(select(StudentRating).where(
+        StudentRating.student_id == tr.student_id,
+        StudentRating.term_id == tr.term_id))).scalars().first()
     title_label = {"nursery": "NURSERY REPORT CARD",
                    "primary": "PRIMARY REPORT CARD"}.get(cat, "STUDENT REPORT CARD")
 
@@ -211,8 +214,8 @@ async def build_report_data(db: AsyncSession, school_id: str,
                     "class_average": tr.class_average},
         "attendance": attendance,
         "cumulative": cumulative,
-        "affective": tr.affective,
-        "psychomotor": tr.psychomotor,
+        "affective": rating.affective if rating else {},
+        "psychomotor": rating.psychomotor if rating else {},
         "comments": {"form_teacher": tr.form_teacher_comment,
                      "principal": tr.principal_comment},
         "published": tr.is_published,
