@@ -33,16 +33,17 @@ export default function CheckReceiptPage() {
 
   const r = state.kind === "found" ? state.r : null;
   return (
-    <main className="min-h-screen bg-paper flex flex-col items-center px-4 py-8 sm:py-14">
+    <main className="min-h-dvh bg-paper flex flex-col items-center px-4 py-3 sm:py-14">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <a href="/" className="rounded-xl bg-ink px-5 py-3"><img src="/fiyox-logo-white.png" alt="Fiyox" className="h-9 w-auto" /></a>
-      <h1 className="display mt-6 text-2xl font-bold text-center">Check a school receipt</h1>
+      <a href="/" className="rounded-xl bg-ink px-4 py-2 sm:px-5 sm:py-3"><img src="/fiyox-logo-white.png" alt="Fiyox" className="h-7 w-auto sm:h-9" /></a>
+      {/* on a phone the answer itself is the heading, so all of it fits one screen */}
+      <h1 className={`display mt-3 text-xl font-bold sm:mt-6 sm:text-2xl text-center ${r ? "max-sm:sr-only" : ""}`}>Check a school receipt</h1>
 
-      <div className="mt-6 w-full max-w-md space-y-4" aria-live="polite">
+      <div className="mt-3 w-full max-w-md space-y-3 sm:mt-6 sm:space-y-4" aria-live="polite">
         {state.kind === "checking" && <p className="text-center text-sm text-ink-soft">Checking…</p>}
 
         {r && (
-          <section className={`rounded-xl border-2 bg-card p-5 ${r.cancelled_on ? "border-sanction" : "border-ledger"}`}>
+          <section className={`rounded-xl border-2 bg-card px-4 py-3 sm:p-5 ${r.cancelled_on ? "border-sanction" : "border-ledger"}`}>
             <p className={`text-lg font-semibold ${r.cancelled_on ? "text-sanction" : "text-ledger"}`}>
               {r.cancelled_on ? "This receipt was cancelled" : "This receipt is genuine"}
             </p>
@@ -51,12 +52,12 @@ export default function CheckReceiptPage() {
                 ? `${r.school} cancelled it on ${nice(r.cancelled_on)}. It is not proof of payment.`
                 : r.refunded > 0
                 ? `${ngn(r.refunded)} of it was later refunded to the payer.`
-                : "Compare these details with the paper. If anything is different, the paper was altered."}
+                : "Compare with the paper. If anything differs, the paper was altered."}
             </p>
-            <dl className="mt-4 divide-y divide-line text-sm">
+            <dl className="mt-2 divide-y divide-line text-sm sm:mt-4">
               {([["School", r.school], ["Receipt", r.receipt_number], ["Amount", ngn(r.amount)],
                  ["Date paid", nice(r.paid_on)], ["Paid by", r.method], ["Student", r.student]] as const).map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-4 py-2">
+                <div key={k} className="flex justify-between gap-4 py-1 sm:py-2">
                   <dt className="text-ink-soft">{k}</dt>
                   <dd className={`text-right font-medium break-words min-w-0 ${k === "Paid by" ? "capitalize" : ""}`}>{v}</dd>
                 </div>
@@ -79,17 +80,24 @@ export default function CheckReceiptPage() {
           </p>
         )}
 
+        {/* one answer, one screen: the next code is asked for only when wanted */}
+        {r ? (
+          <button type="button" onClick={() => { setCode(""); setState({ kind: "ask" }); }} className="btn-secondary w-full">
+            Check another receipt
+          </button>
+        ) : (
         <form onSubmit={(e) => { e.preventDefault(); check(code); }} className="rounded-xl border border-line bg-card p-5">
           <label className="block">
-            <span className="block text-sm font-medium mb-1.5">{r ? "Check another receipt" : "Code on the receipt"}</span>
+            <span className="block text-sm font-medium mb-1.5">Code on the receipt</span>
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XXXX"
                    autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={20}
                    className="w-full rounded-lg border border-line bg-white px-3 py-2.5 font-mono text-base uppercase tracking-wider placeholder:normal-case" />
           </label>
           <button type="submit" disabled={!code.trim() || state.kind === "checking"} className="btn-primary mt-3 w-full">Check receipt</button>
         </form>
+        )}
       </div>
-      <div className="mt-auto pt-10"><KyshloxCredit variant="dark" className="text-xs text-ink-soft" /></div>
+      <div className="mt-auto pt-2 sm:pt-6"><KyshloxCredit variant="dark" className="text-xs text-ink-soft" /></div>
     </main>
   );
 }
