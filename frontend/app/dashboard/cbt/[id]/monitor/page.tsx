@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import { ask } from "@/components/Ask";
 
 type Row = {
   student_id: string; name: string; attempt_id: string | null;
@@ -123,7 +124,7 @@ export default function ProctorMonitor() {
   }
 
   async function forceSubmit(attemptId: string, name: string) {
-    if (!confirm(`End ${name}'s test now and grade what they have?`)) return;
+    if (!await ask(`End ${name}'s test now and grade what they have?`, { yes: "End test", danger: true })) return;
     setBusy(attemptId);
     try {
       await api(`/api/cbt/attempts/${attemptId}/force-submit`, { method: "POST" });

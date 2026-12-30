@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import CbtBulkImport from "@/components/CbtBulkImport";
+import { ask } from "@/components/Ask";
 
 type Subject = { id: string; name: string };
 type Opt = { id: string; text: string };
@@ -115,7 +116,7 @@ export default function QuestionBank() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this question from the bank? This cannot be undone.")) return;
+    if (!await ask("Delete this question from the bank?\n\nThis cannot be undone.", { yes: "Delete", danger: true })) return;
     try {
       await api(`/api/cbt/bank/${id}`, { method: "DELETE" });
       if (editingId === id) reset();

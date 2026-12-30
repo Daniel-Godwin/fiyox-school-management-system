@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { useToast } from "@/components/Toast";
+import { useToast, missing } from "@/components/Toast";
 
 export type OnlineRow = {
   id: string; reference: string; status: "started" | "paid" | "failed" | "expired"; mode: string;
@@ -38,7 +38,6 @@ export function ProblemCard({ row, canAct, onDone }: { row: OnlineRow; canAct: b
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const ready = note.trim().length >= 5;
 
   async function save() {
     setBusy(true);
@@ -59,15 +58,15 @@ export function ProblemCard({ row, canAct, onDone }: { row: OnlineRow; canAct: b
       <p className="break-words">{row.problem}</p>
       <p className="text-xs text-ink-soft break-all">{when(row.started_at)}, {row.reference}</p>
       {canAct && (open ? (
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) save(); }}>
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!busy && !missing([[note.trim().length < 5, "handled", "Say what was done, in a few words."]])) save(); }}>
           <label className="block">
             <span className="block font-medium mb-1">What was done about it?</span>
-            <input autoFocus value={note} maxLength={300} onChange={(e) => setNote(e.target.value)}
+            <input data-field="handled" autoFocus value={note} maxLength={300} onChange={(e) => setNote(e.target.value)}
                    placeholder="e.g. refunded on Paystack, parent told"
                    className="w-full rounded border border-line bg-white px-3 py-2 text-sm" />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={!ready || busy} className="btn-primary btn-sm">{busy ? "Saving…" : "Mark as dealt with"}</button>
+            <button type="submit" disabled={busy} className="btn-primary btn-sm">{busy ? "Saving…" : "Mark as dealt with"}</button>
             <button type="button" onClick={() => setOpen(false)} disabled={busy} className="btn-secondary btn-sm">Not yet</button>
           </div>
         </form>

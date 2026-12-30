@@ -5,7 +5,7 @@ import { api, ApiError, me, User } from "@/lib/api";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
-import { useToast } from "@/components/Toast";
+import { useToast, useNotice, missing } from "@/components/Toast";
 
 // a stable, readable colour per subject so the grid is easy to scan
 const SUBJECT_COLORS = [
@@ -46,7 +46,7 @@ export default function TimetablePage() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [armId, setArmId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const toast = useToast();
 
   const [newPeriod, setNewPeriod] = useState({
@@ -90,10 +90,10 @@ export default function TimetablePage() {
   useEffect(() => { load(); }, [load]);
 
   async function addPeriod() {
-    if (!newPeriod.name.trim() || !newPeriod.sequence) {
-      toast.err("A period needs a name and a row number.");
-      return;
-    }
+    if (missing([
+      [!newPeriod.name.trim(), "period-name", "Name the period."],
+      [!newPeriod.sequence, "period-row", "Enter its row number."],
+    ])) return;
     setBusy("period");
     try {
       await api("/api/timetable/periods", {
@@ -115,10 +115,10 @@ export default function TimetablePage() {
   }
 
   async function saveLesson() {
-    if (!slot || !lessonForm.subject_id) {
-      toast.err("Pick a subject.");
-      return;
-    }
+    if (!slot) return;
+    if (missing([
+      [!lessonForm.subject_id, "lesson-subject", "Pick a subject."],
+    ])) return;
     setBusy("lesson");
     try {
       await api("/api/timetable/lessons", {
@@ -213,20 +213,9 @@ export default function TimetablePage() {
               {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
-          {notice && (
-            <span role="status"
-                  className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-              {notice.text}
-            </span>
-          )}
         </div>
       )}
 
-      {!isAdmin && notice && (
-        <p className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-          {notice.text}
-        </p>
-      )}
 
       {/* periods setup */}
       {isAdmin && (
@@ -241,13 +230,13 @@ export default function TimetablePage() {
           <div className="flex flex-wrap items-end gap-2">
             <label className="block">
               <span className="block text-xs text-ink-soft mb-1">Name</span>
-              <input value={newPeriod.name} placeholder="Period 1"
+              <input data-field="period-name" value={newPeriod.name} placeholder="Period 1"
                      onChange={(e) => setNewPeriod({ ...newPeriod, name: e.target.value })}
                      className="w-28 rounded border border-line px-2 py-1.5 text-sm" />
             </label>
             <label className="block">
               <span className="block text-xs text-ink-soft mb-1">Row</span>
-              <input value={newPeriod.sequence} inputMode="numeric" placeholder="1"
+              <input data-field="period-row" value={newPeriod.sequence} inputMode="numeric" placeholder="1"
                      onChange={(e) => setNewPeriod({ ...newPeriod, sequence: e.target.value })}
                      className="w-14 rounded border border-line px-2 py-1.5 text-sm" />
             </label>
@@ -378,7 +367,7 @@ export default function TimetablePage() {
             {grid?.periods.find((p) => p.id === slot.period_id)?.name}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <select value={lessonForm.subject_id}
+            <select data-field="lesson-subject" value={lessonForm.subject_id}
                     onChange={(e) => setLessonForm({ ...lessonForm, subject_id: e.target.value })}
                     className="rounded border border-line px-2 py-1.5 text-sm bg-white">
               <option value="">Subject…</option>

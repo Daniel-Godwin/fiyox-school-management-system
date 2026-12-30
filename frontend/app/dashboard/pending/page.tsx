@@ -5,6 +5,7 @@ import { discard, flush, isOnline, onSyncChange, pendingOps } from "@/lib/offlin
 import type { OutboxOp } from "@/lib/offline/db";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { ask } from "@/components/Ask";
 
 function timeAgo(ts: number): string {
   const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
@@ -99,8 +100,8 @@ export default function PendingChangesPage() {
                 )}
               </div>
               <button
-                onClick={() => {
-                  if (confirm(`Discard "${op.label}"?\n\nIt will be removed from this device and cannot be recovered.`)) void discard(op.id);
+                onClick={async () => {
+                  if (await ask(`Discard "${op.label}"?\n\nIt will be removed from this device and cannot be recovered.`, { yes: "Discard", danger: true })) void discard(op.id);
                 }}
                 className="shrink-0 rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink-soft hover:border-sanction hover:text-sanction"
               >

@@ -8,6 +8,8 @@ import { Columns } from "@/components/Charts";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import RatingsGrid, { type RatingKind } from "@/components/RatingsGrid";
+import { useNotice } from "@/components/Toast";
+import { ask, askText } from "@/components/Ask";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -46,7 +48,7 @@ export default function ResultsPage() {
   const [draft, setDraft] = useState({ teacher: "", principal: "" });
   const [suggestions, setSuggestions] = useState<{ teacher: string[]; principal: string[] }>({ teacher: [], principal: [] });
   const [rating, setRating] = useState<RatingKind | null>(null);   // the open ratings grid
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const [approvalOn, setApprovalOn] = useState(false);
   const [assignments, setAssignments] = useState<{ arm_id: string }[] | null>(null);
 
@@ -133,8 +135,9 @@ export default function ResultsPage() {
 
   async function workflow(action: "submit" | "approve", label: string) {
     const unrated = rows?.filter((r) => r.computed && !(r.character_rated && r.skills_rated)).length ?? 0;
-    if (action === "submit" && unrated > 0 && !confirm(
-      `${unrated} student${unrated === 1 ? " has" : "s have"} no complete character and skill ratings. Once sent, a teacher cannot add them. Send for approval anyway?`)) return;
+    if (action === "submit" && unrated > 0 && !await ask(
+      `${unrated} student${unrated === 1 ? " has" : "s have"} no complete character and skill ratings. Send for approval anyway?\n\nOnce sent, a teacher cannot add them.`,
+      { yes: "Send for approval" })) return;
     setBusy(action);
     setNotice(null);
     try {
@@ -149,8 +152,8 @@ export default function ResultsPage() {
   }
 
   async function returnToTeacher() {
-    const reason = window.prompt(
-      "Return these results to the form teacher. What needs correcting?");
+    const reason = await askText("Return these results to the form teacher?",
+      { label: "What needs correcting?", yes: "Return results", long: true });
     if (reason === null) return;
     setBusy("return");
     setNotice(null);
@@ -166,14 +169,10 @@ export default function ResultsPage() {
   }
 
   async function reopenForRevision() {
-    const reason = window.prompt(
-      "Reopen these approved/published results for revision. This unpublishes "
-      + "them from parents until re-approved. Reason (kept on the audit trail):");
+    const reason = await askText(
+      "Reopen these results for revision?\n\nParents cannot see them until they are approved and published again.",
+      { label: "Reason, kept in the activity log", yes: "Reopen results", required: true, long: true });
     if (reason === null) return;
-    if (!reason.trim()) {
-      setNotice({ kind: "err", text: "A reason is required to reopen approved results." });
-      return;
-    }
     setBusy("reopen");
     setNotice(null);
     try {
@@ -408,12 +407,6 @@ export default function ResultsPage() {
                       className="btn-secondary">
                 {busy === "publish" ? "Publishing…" : `Publish all${unpublished ? ` (${unpublished})` : ""}`}
               </button>
-            )}
-            {notice && (
-              <span role="status"
-                    className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-                {notice.text}
-              </span>
             )}
           </div>
 

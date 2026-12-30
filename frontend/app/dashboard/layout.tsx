@@ -7,6 +7,7 @@ import { APPROVALS_CHANGED } from "@/lib/approvals";
 import { api, me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
 import { checkSession, endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
+import { AskHost } from "@/components/Ask";
 import SyncStatus from "@/components/SyncStatus";
 import FiyoxLoader from "@/components/FiyoxLoader";
 import ForcePasswordChange from "@/components/ForcePasswordChange";
@@ -387,7 +388,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   Your email isn&apos;t verified yet — tap to verify {user.email}.
                 </Link>
               )}
-              {mayOpen(pathname, user.role) ? <ToastProvider>{children}</ToastProvider> : (
+              {mayOpen(pathname, user.role) ? <ToastProvider>{children}<AskHost /></ToastProvider> : (
                 <div className="max-w-md space-y-3">
                   <h1 className="text-2xl font-bold">This page is not part of your account</h1>
                   <p className="text-sm text-ink-soft">

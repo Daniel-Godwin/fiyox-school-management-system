@@ -5,6 +5,8 @@ import { api, ApiError } from "@/lib/api";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useNotice } from "@/components/Toast";
+import { ask } from "@/components/Ask";
 
 type Arm = { id: string; label: string };
 type Term = { id: string; name: string; session: string; is_current: boolean };
@@ -40,7 +42,7 @@ export default function EndOfTermPage() {
   const [risks, setRisks] = useState<Risk[] | null>(null);
   const [ai, setAi] = useState<AiStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
 
   useEffect(() => {
     Promise.all([
@@ -89,7 +91,7 @@ export default function EndOfTermPage() {
     const what = preview.graduating_class
       ? `Graduate ${preview.graduated.length} student(s)? Their accounts will be deactivated (records are kept).`
       : `Promote ${preview.promoted.length} student(s) from ${preview.from} to ${preview.to}? ${preview.repeated.length} will repeat.`;
-    if (!confirm(what)) return;
+    if (!await ask(what, { yes: "Go ahead" })) return;
 
     setBusy("commit"); setNotice(null);
     try {
@@ -157,12 +159,6 @@ export default function EndOfTermPage() {
             {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
         </label>
-        {notice && (
-          <span role="status"
-                className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-            {notice.text}
-          </span>
-        )}
       </div>
 
       {/* at-risk register */}

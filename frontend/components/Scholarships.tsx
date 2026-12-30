@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { askApproval, failure, SENT } from "@/lib/approvals";
 import { isoIn, naira, ngn, nice, number } from "@/lib/due";
-import { useToast } from "@/components/Toast";
+import { useToast, missing } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
 
 type Award = {
@@ -34,25 +34,35 @@ function GiveForm({ students, busy, onSubmit, onClose }: {
     : typed && !(value > 0) ? "Enter a number above zero."
     : kind === "percent" && (value > 100 || !Number.isInteger(value)) && typed ? "Enter a whole number from 1 to 100."
     : !ends || ends < isoIn(0) ? "The end date must be today or later." : null;
-  const ready = !!student && value > 0 && !problem && reason.trim().length >= 5;
+
+  function submit() {
+    if (busy || missing([
+      [!student, "sch-student", "Choose the student from the list."],
+      [!(value > 0), "sch-value", "Enter a number above zero."],
+      [kind === "percent" && (value > 100 || !Number.isInteger(value)), "sch-value", "Enter a whole number from 1 to 100."],
+      [!ends || ends < isoIn(0), "sch-until", "Choose today or a later day."],
+      [reason.trim().length < 5, "sch-why", "Say why, in a few words."],
+    ])) return;
+    onSubmit(student!.id, reason.trim(), { [kind]: value, ends_on: ends, this_term: thisTerm });
+  }
 
   return (
     <form onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !busy) onSubmit(student!.id, reason.trim(), { [kind]: value, ends_on: ends, this_term: thisTerm });
+            submit();
           }}
           className="rounded-md border border-line bg-white p-3 space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <label className="block grow basis-56 max-w-sm">
           <span className="block text-xs text-ink-soft mb-1">Student</span>
-          <input autoFocus list="scholarship-students" value={who} onChange={(e) => setWho(e.target.value)}
+          <input data-field="sch-student" autoFocus list="scholarship-students" value={who} onChange={(e) => setWho(e.target.value)}
                  placeholder="Type a name or admission number" className={`${box} w-full`} />
           <datalist id="scholarship-students">{students.map((s) => <option key={s.id} value={named(s)} />)}</datalist>
         </label>
         <div>
           <span className="block text-xs text-ink-soft mb-1">Off each bill</span>
           <div className="flex">
-            <input aria-label={kind === "percent" ? "Share of each bill, in percent" : "Amount off each bill, in naira"} inputMode="decimal"
+            <input data-field="sch-value" aria-label={kind === "percent" ? "Share of each bill, in percent" : "Amount off each bill, in naira"} inputMode="decimal"
                    value={typed} onChange={(e) => setTyped(e.target.value)} className={`${box} w-28 rounded-r-none tabular`} />
             <select aria-label="Percent or naira" value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setTyped(""); }}
                     className={`${box} rounded-l-none border-l-0`}>
@@ -63,11 +73,11 @@ function GiveForm({ students, busy, onSubmit, onClose }: {
         </div>
         <label className="block">
           <span className="block text-xs text-ink-soft mb-1">Until</span>
-          <input type="date" value={ends} min={isoIn(0)} onChange={(e) => setEnds(e.target.value)} className={box} />
+          <input data-field="sch-until" type="date" value={ends} min={isoIn(0)} onChange={(e) => setEnds(e.target.value)} className={box} />
         </label>
         <label className="block grow basis-52 max-w-sm">
           <span className="block text-xs text-ink-soft mb-1">Why?</span>
-          <input list="scholarship-reasons" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)}
+          <input data-field="sch-why" list="scholarship-reasons" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)}
                  placeholder="e.g. Best in entrance exam" className={`${box} w-full`} />
           <datalist id="scholarship-reasons">{REASONS.map((r) => <option key={r} value={r} />)}</datalist>
         </label>
@@ -80,7 +90,7 @@ function GiveForm({ students, busy, onSubmit, onClose }: {
         {problem ?? "Once the principal or proprietor approves, every new bill carries it by itself until the end date. It replaces any scholarship the student has now."}
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={!ready || busy} className="btn-primary btn-sm">{busy ? "Sending…" : "Ask for approval"}</button>
+        <button type="submit" disabled={busy} className="btn-primary btn-sm">{busy ? "Sending…" : "Ask for approval"}</button>
         <button type="button" onClick={onClose} disabled={busy} className="btn-secondary btn-sm">Close</button>
       </div>
     </form>

@@ -6,7 +6,7 @@ import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
-import { useToast } from "@/components/Toast";
+import { useToast, useNotice } from "@/components/Toast";
 
 type Arm = { id: string; label: string };
 type Student = {
@@ -41,7 +41,7 @@ export default function AttendancePage() {
   const [mode, setMode] = useState<Mode>("full_day");
   const [sortByAdmission, setSortByAdmission] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const toast = useToast();
 
   // the school's configured default roll-call mode
@@ -217,11 +217,6 @@ export default function AttendancePage() {
         )}
       </div>
 
-      {notice && (
-        <p role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-          {notice.text}
-        </p>
-      )}
 
       {!armId && (
         <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6 max-w-xl">

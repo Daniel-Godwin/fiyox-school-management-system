@@ -7,7 +7,7 @@ import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { Donut, ProgressRing } from "@/components/Charts";
 import { PageHeader } from "@/components/ui";
-import { useToast } from "@/components/Toast";
+import { useToast, useNotice, missing } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
 import OnlinePayments from "@/components/OnlinePayments";
 import Scholarships from "@/components/Scholarships";
@@ -20,6 +20,7 @@ import { askApproval, failure, SENT, type Approval, type Kind } from "@/lib/appr
 import Link from "next/link";
 import CashClosing from "@/components/CashClosing";
 import NavIcon from "@/components/NavIcons";
+import { ask } from "@/components/Ask";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -124,14 +125,7 @@ export default function FeesPage() {
   const [receiptsFor, setReceiptsFor] = useState<Invoice | null>(null);
   const [receiptList, setReceiptList] = useState<PaymentRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-
-  // the page is long: say it where the person is working, not only at the top
-  const toast = useToast();
-  useEffect(() => {
-    if (notice) toast[notice.kind](notice.text);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notice]);
+  const setNotice = useNotice();
 
   // fee setup
   const [categories, setCategories] = useState<Category[]>([]);
@@ -282,10 +276,11 @@ export default function FeesPage() {
 
   async function addStructure() {
     const amount = Number(newStruct.amount);
-    if (!newStruct.class_id || !newStruct.category_id || Number.isNaN(amount) || amount <= 0) {
-      setNotice({ kind: "err", text: "Pick a class and category, and enter a positive amount." });
-      return;
-    }
+    if (missing([
+      [!newStruct.class_id, "fee-class", "Pick a class."],
+      [!newStruct.category_id, "fee-category", "Pick a category."],
+      [!(amount > 0), "fee-amount", "Enter an amount above 0."],
+    ])) return;
     setBusy("struct"); setNotice(null);
     try {
       await api("/api/fees/structures", {
@@ -341,24 +336,19 @@ export default function FeesPage() {
 
   async function recordPayment(inv: Invoice, answers: { allow_credit?: boolean; shared_reference?: boolean } = {}) {
     const amount = Number(pay.amount);
-    if (!pay.reference.trim() || Number.isNaN(amount) || amount <= 0) {
-      setNotice({ kind: "err", text: "Enter a positive amount and a reference (e.g. teller or transfer number)." });
-      return;
-    }
     const reference = pay.reference.trim();
     const today = localToday();
-    if (!pay.paidAt || pay.paidAt > today) {
-      setNotice({ kind: "err", text: "Choose the day the money was received. It cannot be in the future." });
-      return;
-    }
-    if (isLate(pay.paidAt) && !pay.note.trim()) {
-      setNotice({ kind: "err", text: "This payment is more than 7 days old. Say why it is being entered late." });
-      return;
-    }
+    if (missing([
+      [!(amount > 0), "pay-amount", "Enter an amount above 0."],
+      [!reference, "pay-reference", "Enter the teller, transfer or receipt number."],
+      [!pay.paidAt || pay.paidAt > today, "pay-date", "Choose the day the money was received, not a future day."],
+      [isLate(pay.paidAt) && !pay.note.trim(), "pay-note", "This is more than 7 days old. Say why it is entered late."],
+    ])) return;
     // asked here as well as on the server, so it also works offline
     const extra = Math.round((amount - Math.max(inv.balance, 0)) * 100) / 100;
     if (extra > 0 && !answers.allow_credit) {
-      if (!confirm(`${ngn(amount)} is ${ngn(extra)} more than ${nameOf(inv.student_id)} owes on this bill (${ngn(Math.max(inv.balance, 0))}).\n\nPress OK only if the parent really paid this much. The extra ${ngn(extra)} is kept as credit and used on the student's other bills.`)) return;
+      if (!await ask(`${ngn(amount)} is ${ngn(extra)} more than ${nameOf(inv.student_id)} owes. Did the parent really pay this much?\n\nThis bill has ${ngn(Math.max(inv.balance, 0))} left to pay. The extra ${ngn(extra)} is kept as credit and used on the student's other bills.`,
+        { yes: "Yes, record it" })) return;
       answers = { ...answers, allow_credit: true };
     }
     setBusy(inv.id); setNotice(null);
@@ -405,8 +395,8 @@ export default function FeesPage() {
       setPayOpen(null);
       await load();
     } catch (e) {
-      if (e instanceof ApiError && e.code === "shared_reference" && confirm(
-        `${e.message}\n\nDid one transfer pay for both children? Press OK to use it for ${nameOf(inv.student_id)} as well.`)) {
+      if (e instanceof ApiError && e.code === "shared_reference" && await ask(
+        `Did one transfer pay for both children?\n\n${e.message}`, { yes: `Yes, use it for ${nameOf(inv.student_id)}` })) {
         await recordPayment(inv, { ...answers, shared_reference: true });
         return;
       }
@@ -435,13 +425,13 @@ export default function FeesPage() {
       }
 
       const skipped = preview.left_alone.length;
-      if (!confirm(
+      if (!await ask(
         `Add the fee breakdown to ${preview.breakdown_added} invoice(s) for this term?\n\n` +
         (skipped
           ? `${skipped} invoice(s) will be LEFT ALONE because the fee structure has changed since they were issued — inventing a breakdown that contradicts what a parent paid would be wrong.\n\n`
           : "") +
-        `Nothing about the amounts billed or paid changes — this only records what the total was made up of.`
-      )) return;
+        `Nothing about the amounts billed or paid changes — this only records what the total was made up of.`,
+        { yes: "Add breakdown" })) return;
 
       const done = await api<{ breakdown_added: number }>(
         `/api/fees/invoices/backfill-items?term_id=${termId}&commit=true`, { method: "POST" });
@@ -480,7 +470,7 @@ export default function FeesPage() {
   }
 
   /** Cancelling and discounts wait for a second person. */
-  async function ask(kind: Kind, id: string, reason: string, amount?: number, dates?: AskedDate[]) {
+  async function askApproval(kind: Kind, id: string, reason: string, amount?: number, dates?: AskedDate[]) {
     setBusy(`x-${id}`); setNotice(null);
     try {
       await askApproval(kind, id, reason, amount, dates);
@@ -559,7 +549,7 @@ export default function FeesPage() {
 
   async function remindDebtors() {
     const scope = debtorArm === "left" ? "the students who left" : debtorArm ? "this class" : "all classes";
-    if (!window.confirm(`Email a fees reminder to the parents of every ${overdueOnly ? "overdue " : ""}debtor in ${scope}? Parents without an email on file are skipped.`)) return;
+    if (!await ask(`Email a fees reminder to the parents of every ${overdueOnly ? "overdue " : ""}debtor in ${scope}?\n\nParents without an email on file are skipped.`, { yes: "Send reminders" })) return;
     setBusy("debtors-remind"); setNotice(null);
     try {
       const r = await api<{ sent: number; skipped_no_email: number; note: string }>(
@@ -622,8 +612,8 @@ export default function FeesPage() {
                       className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
                   {c.name}
                   {isAdmin && <button
-                    onClick={() => {
-                      if (confirm(`Retire "${c.name}"? Fees under it are removed from future invoices. Existing invoices are not changed.`))
+                    onClick={async () => {
+                      if (await ask(`Retire "${c.name}"?\n\nFees under it are removed from future invoices. Existing invoices are not changed.`, { yes: "Retire", danger: true }))
                         retireCategory(c.id, c.name);
                     }}
                     disabled={busy !== null}
@@ -678,8 +668,8 @@ export default function FeesPage() {
                       </td>
                       <td className="py-1 pl-3 text-right">
                         {isAdmin && <button
-                          onClick={() => {
-                            if (confirm(`Remove ${catName(s.category_id)} from ${className(s.class_id)}? Existing invoices are not changed.`))
+                          onClick={async () => {
+                            if (await ask(`Remove ${catName(s.category_id)} from ${className(s.class_id)}?\n\nExisting invoices are not changed.`, { yes: "Remove", danger: true }))
                               removeFee(s.id);
                           }}
                           disabled={busy !== null}
@@ -706,8 +696,8 @@ export default function FeesPage() {
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {classes.map((c) => (
-                    <button key={c.id} onClick={() => {
-                              if (confirm(`Re-issue ${c.name} invoices at the current fee total?`))
+                    <button key={c.id} onClick={async () => {
+                              if (await ask(`Re-issue ${c.name} invoices at the current fee total?`, { yes: "Re-issue" }))
                                 reissue(c.id);
                             }}
                             disabled={busy !== null || !termId}
@@ -722,7 +712,7 @@ export default function FeesPage() {
             {canEdit && <div className="flex flex-wrap items-end gap-3">
               <label className="block">
                 <span className="block text-xs text-ink-soft mb-1">Class</span>
-                <select value={newStruct.class_id}
+                <select data-field="fee-class" value={newStruct.class_id}
                         onChange={(e) => setNewStruct({ ...newStruct, class_id: e.target.value })}
                         className="rounded border border-line px-2 py-1.5 text-sm bg-white">
                   <option value="">Select…</option>
@@ -731,7 +721,7 @@ export default function FeesPage() {
               </label>
               <label className="block">
                 <span className="block text-xs text-ink-soft mb-1">Category</span>
-                <select value={newStruct.category_id}
+                <select data-field="fee-category" value={newStruct.category_id}
                         onChange={(e) => setNewStruct({ ...newStruct, category_id: e.target.value })}
                         className="rounded border border-line px-2 py-1.5 text-sm bg-white">
                   <option value="">Select…</option>
@@ -740,7 +730,7 @@ export default function FeesPage() {
               </label>
               <label className="block">
                 <span className="block text-xs text-ink-soft mb-1">Amount (NGN)</span>
-                <input inputMode="decimal" value={newStruct.amount}
+                <input data-field="fee-amount" inputMode="decimal" value={newStruct.amount}
                        onChange={(e) => setNewStruct({ ...newStruct, amount: e.target.value })}
                        className="w-32 rounded border border-line px-2 py-1.5 text-sm tabular" />
               </label>
@@ -783,12 +773,6 @@ export default function FeesPage() {
           {busy === "backfill" ? "Checking…" : "Add breakdown to old invoices"}
         </button>}
         </>}
-        {notice && (
-          <span role="status"
-                className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-            {notice.text}
-          </span>
-        )}
       </div>
 
       {termId && <FeeDates termId={termId} canSet={isAdmin === true} onSaved={() => { load(); if (debtors) loadDebtors(); }} />}
@@ -926,7 +910,7 @@ export default function FeesPage() {
                         <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
                         <DiscountForm billed={inv.amount} current={inv.discount} busy={busy !== null}
                                       onClose={() => setDiscounting(null)}
-                                      onSubmit={(amount, reason) => ask("discount", inv.id, reason, amount)} />
+                                      onSubmit={(amount, reason) => askApproval("discount", inv.id, reason, amount)} />
                         </div>
                       </td>
                     </tr>
@@ -937,7 +921,7 @@ export default function FeesPage() {
                         <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
                         <ExtraTimeForm balance={inv.balance} hasExtra={inv.dates_from === "agreement"} busy={busy !== null}
                                        onClose={() => setExtending(null)}
-                                       onSubmit={(dates, reason) => ask("extra_time", inv.id, reason, undefined, dates)} />
+                                       onSubmit={(dates, reason) => askApproval("extra_time", inv.id, reason, undefined, dates)} />
                         </div>
                       </td>
                     </tr>
@@ -949,7 +933,7 @@ export default function FeesPage() {
                         <div className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-white p-3">
                           <label className="block">
                             <span className="block text-xs text-ink-soft mb-1">Amount (NGN)</span>
-                            <input inputMode="decimal" value={pay.amount}
+                            <input data-field="pay-amount" inputMode="decimal" value={pay.amount}
                                    onChange={(e) => setPay({ ...pay, amount: e.target.value })}
                                    className="w-32 rounded border border-line px-2 py-1.5 text-sm tabular" />
                           </label>
@@ -963,20 +947,20 @@ export default function FeesPage() {
                           </label>
                           <label className="block grow max-w-xs">
                             <span className="block text-xs text-ink-soft mb-1">Reference (teller / transfer no.)</span>
-                            <input value={pay.reference}
+                            <input data-field="pay-reference" value={pay.reference}
                                    onChange={(e) => setPay({ ...pay, reference: e.target.value })}
                                    className="w-full rounded border border-line px-2 py-1.5 text-sm" />
                           </label>
                           <label className="block">
                             <span className="block text-xs text-ink-soft mb-1">Date received</span>
-                            <input type="date" value={pay.paidAt} max={localToday()}
+                            <input data-field="pay-date" type="date" value={pay.paidAt} max={localToday()}
                                    onChange={(e) => setPay({ ...pay, paidAt: e.target.value })}
                                    className="rounded border border-line px-2 py-1.5 text-sm bg-white" />
                           </label>
                           {pay.paidAt && isLate(pay.paidAt) && (
                             <label className="block grow max-w-sm">
                               <span className="block text-xs text-ink-soft mb-1">Why is it entered late?</span>
-                              <input value={pay.note} maxLength={300}
+                              <input data-field="pay-note" value={pay.note} maxLength={300}
                                      onChange={(e) => setPay({ ...pay, note: e.target.value })}
                                      placeholder="e.g. teller found in the file"
                                      className="w-full rounded border border-line px-2 py-1.5 text-sm" />
@@ -1070,7 +1054,7 @@ export default function FeesPage() {
                         <ReasonForm title={`Cancel this payment of ${ngn(p.amount)}?`}
                                     action="Ask for approval"
                                     busy={busy !== null} onClose={() => setCancelling(null)}
-                                    onSubmit={(reason) => ask("payment_cancel", p.payment_id, reason)} />
+                                    onSubmit={(reason) => askApproval("payment_cancel", p.payment_id, reason)} />
                       )}
                     </li>
                   );

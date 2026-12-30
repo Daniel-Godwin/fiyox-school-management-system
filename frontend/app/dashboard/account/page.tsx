@@ -5,6 +5,7 @@ import { api, me, ApiError, User, ROLE_LABEL } from "@/lib/api";
 import PasswordStrength from "@/components/PasswordStrength";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useNotice, missing } from "@/components/Toast";
 
 type Availability = { phone: boolean; email: boolean; online_payments: boolean };
 
@@ -13,7 +14,7 @@ export default function AccountPage() {
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
 
   // --- email verification ---
   const [user, setUser] = useState<User | null>(null);
@@ -50,14 +51,10 @@ export default function AccountPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (next.length < 8) {
-      setNotice({ kind: "err", text: "New password must be at least 8 characters." });
-      return;
-    }
-    if (next !== confirm) {
-      setNotice({ kind: "err", text: "New passwords do not match." });
-      return;
-    }
+    if (missing([
+      [next.length < 8, "new-password", "Use at least 8 characters."],
+      [next !== confirm, "confirm-password", "This is not the same as the new password."],
+    ])) return;
     setSaving(true); setNotice(null);
     try {
       await api("/api/auth/change-password", {
@@ -241,14 +238,14 @@ export default function AccountPage() {
         </label>
         <label className="block">
           <span className="block text-xs text-ink-soft mb-1">New password</span>
-          <input type="password" required value={next} autoComplete="new-password"
+          <input data-field="new-password" type="password" required value={next} autoComplete="new-password"
                  onChange={(e) => setNext(e.target.value)}
                  className="w-full rounded border border-line px-3 py-2 text-sm" />
           <PasswordStrength value={next} />
         </label>
         <label className="block">
           <span className="block text-xs text-ink-soft mb-1">Confirm new password</span>
-          <input type="password" required value={confirm} autoComplete="new-password"
+          <input data-field="confirm-password" type="password" required value={confirm} autoComplete="new-password"
                  onChange={(e) => setConfirm(e.target.value)}
                  className="w-full rounded border border-line px-3 py-2 text-sm" />
         </label>
@@ -257,12 +254,6 @@ export default function AccountPage() {
                   className="btn-primary">
             {saving ? "Saving…" : "Change password"}
           </button>
-          {notice && (
-            <span role="status"
-                  className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-              {notice.text}
-            </span>
-          )}
         </div>
       </form>
     </div>

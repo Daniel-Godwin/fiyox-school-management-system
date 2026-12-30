@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { api, ApiError, downloadFile } from "@/lib/api";
+import { useNotice } from "@/components/Toast";
 
 type Row = { row: number; admission_number: string; status: "created" | "skipped" | "error"; reason?: string };
 type Report = {
@@ -20,7 +21,7 @@ export default function StudentImport({ onImported }: { onImported: () => void }
   const [createClasses, setCreateClasses] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState<"check" | "import" | "template" | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const input = useRef<HTMLInputElement>(null);
 
   function send(f: File, dryRun: boolean, create: boolean) {
@@ -141,9 +142,6 @@ export default function StudentImport({ onImported }: { onImported: () => void }
             </div>
           )}
 
-          {notice && (
-            <p role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>{notice.text}</p>
-          )}
         </div>
       )}
     </section>

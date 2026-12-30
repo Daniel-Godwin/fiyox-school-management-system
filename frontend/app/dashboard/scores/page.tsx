@@ -6,6 +6,7 @@ import { cachedGet, queuedPost, putCache } from "@/lib/offline/offlineApi";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { useNotice } from "@/components/Toast";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -46,7 +47,7 @@ export default function ScoreEntryPage() {
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const [preview, setPreview] = useState<Preview | null>(null);
 
   // load selectors once (served from the offline cache when there's no network)
@@ -427,14 +428,6 @@ export default function ScoreEntryPage() {
             {invalidCount > 0 && (
               <span className="text-sm text-sanction">
                 {invalidCount} score{invalidCount === 1 ? " is" : "s are"} above the maximum — fix the red cells.
-              </span>
-            )}
-            {notice && (
-              <span
-                role="status"
-                className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}
-              >
-                {notice.text}
               </span>
             )}
           </div>
