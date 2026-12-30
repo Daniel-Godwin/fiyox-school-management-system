@@ -109,3 +109,26 @@ async def test_ratings_follow_a_student_to_another_class(ctx):
         await db.commit()
     got = await _read(client, h, {**ids, "arm_id": other})
     assert got[sid]["ratings"] == {"Punctuality": 4}
+
+
+async def test_the_log_holds_one_line_for_rating_and_every_correction(ctx):
+    from sqlalchemy import select
+    from app.models.audit import AuditLog
+    client, ids = ctx
+    await _set_traits(ids)
+    h = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    first, second = ids["student_ids"][:2]
+    for ratings in ({first: {"Punctuality": 3}}, {first: {"Punctuality": 3, "Neatness": 2}},
+                    {second: {"Punctuality": 4}}, {second: {"Punctuality": 4}}):
+        await _rate(client, h, ids, ratings)
+    await _rate(client, h, ids, {first: {"Punctuality": 5}})
+    async with ids["session_factory"]() as db:
+        rows = (await db.execute(select(AuditLog.changes).where(
+            AuditLog.record_id == ids["arm_id"]).order_by(AuditLog.created_at))).scalars().all()
+        name = await db.get(Student, first)
+    who = f"{name.first_name} {name.last_name}"
+    assert rows == [{"character_ratings": {"old": None, "new": "started"}},
+                    {f"{who}, Punctuality": {"old": 3, "new": 5},
+                     f"{who}, Neatness": {"old": 2, "new": "none"}}]
+    log = (await client.get("/api/audit-logs/activity", headers=h)).json()
+    assert who in str(log)

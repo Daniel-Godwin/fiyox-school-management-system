@@ -1,5 +1,6 @@
 """Result-engine endpoints: configure components, enter scores, compute, view/print."""
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -9,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
+from app.models.audit import AuditLog
 from app.models.school import School, User, Role
 from app.models.student import Student, Guardian, TeachingAssignment
 from app.models.results import (
@@ -958,6 +960,13 @@ async def _ratings_grid(db, user: User, kind: str, arm_id: str, term_id: str) ->
         "locked": s.id in locked} for s in students]}
 
 
+async def _logged_lately(db, user: User, arm_id: str, marker: str) -> bool:
+    lately = (await db.execute(select(AuditLog.changes).where(
+        AuditLog.record_id == arm_id, AuditLog.user_id == user.id,
+        AuditLog.created_at > datetime.now(timezone.utc) - timedelta(hours=1)))).scalars()
+    return any(marker in (c or {}) for c in lately)
+
+
 async def _save_ratings(db, user: User, request: Request, kind: str, payload: RatingsIn) -> dict:
     school_id = tenant_scope(user)
     await _may_rate(db, user, school_id, payload.arm_id)
@@ -966,7 +975,8 @@ async def _save_ratings(db, user: User, request: Request, kind: str, payload: Ra
         raise HTTPException(404, "Term not found")
     school = await db.get(School, school_id)
     traits = getattr(school, f"{kind}_traits") or []
-    ids = {s.id for s in await _class_of(db, school_id, payload.arm_id, payload.term_id)}
+    students = await _class_of(db, school_id, payload.arm_id, payload.term_id)
+    ids = {s.id for s in students}
     wanted = {sid: {t: v for t, v in r.items() if t in traits and 1 <= v <= 5}
               for sid, r in payload.ratings.items() if sid in ids}
     # what the principal reads is what the parent gets, ratings included
@@ -981,16 +991,25 @@ async def _save_ratings(db, user: User, request: Request, kind: str, payload: Ra
             "term_id": payload.term_id, "affective": {}, "psychomotor": {},
             "created_by": user.id} for sid in wanted]).on_conflict_do_nothing(
                 index_elements=["student_id", "term_id"]))
-    changed = {}
+    people = {s.id: f"{s.first_name} {s.last_name}" for s in students}
+    given, corrected = 0, {}
     for sid, row in (await _ratings_of(db, payload.term_id, wanted)).items():
-        if (getattr(row, kind) or {}) != wanted[sid]:
-            changed[sid] = wanted[sid]
-            setattr(row, kind, wanted[sid])
-            row.updated_by = user.id
-    if changed:
+        had, now = getattr(row, kind) or {}, wanted[sid]
+        if had == now:
+            continue
+        given += 1
+        corrected |= {f"{people[sid]}, {t}": {"old": v, "new": now.get(t) or "none"}
+                      for t, v in had.items() if now.get(t) != v}
+        setattr(row, kind, now)
+        row.updated_by = user.id
+    # Every choice arrives by itself. A mark that was changed is always written
+    # down, old and new; giving first marks is one line an hour, or a class of 50
+    # would bury the rest of the log.
+    marker = "character_ratings" if kind == "affective" else "skill_ratings"
+    if given and (corrected or not await _logged_lately(db, user, payload.arm_id, marker)):
         await record_audit(db, school_id=school_id, user_id=user.id, action="update",
                            table_name="term_results", record_id=payload.arm_id,
-                           changes={f"{kind}_rated": {"old": None, "new": len(changed)}},
+                           changes=corrected or {marker: {"old": None, "new": "started"}},
                            ip_address=request.client.host if request.client else None)
     await db.commit()
     return {"saved": len(wanted)}
