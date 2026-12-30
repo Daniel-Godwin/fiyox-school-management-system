@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { failure } from "@/lib/approvals";
 import { isoIn, nice } from "@/lib/due";
 import { useToast } from "@/components/Toast";
+import { ask } from "@/components/Ask";
 
 type Part = { due: string; percent: number };
 type Row = { due: string; percent: string };
@@ -96,7 +97,7 @@ export default function FeeDates({ termId, canSet, onSaved }: { termId: string; 
             <button type="button" onClick={() => setRows(null)} disabled={busy} className="btn-secondary btn-sm">Close</button>
             {parts.length > 0 && (
               <button type="button" disabled={busy} className="btn-danger-outline btn-sm"
-                      onClick={() => { if (confirm("Remove this term's due dates? Nobody will be shown as overdue.")) save([]); }}>Remove dates</button>
+                      onClick={async () => { if (await ask("Remove this term's due dates?\n\nNobody will be shown as overdue.", { yes: "Remove dates", danger: true })) save([]); }}>Remove dates</button>
             )}
           </div>
         </form>

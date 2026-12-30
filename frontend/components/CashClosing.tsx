@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import ReasonForm from "@/components/ReasonForm";
-import { useToast } from "@/components/Toast";
+import { useToast, missing } from "@/components/Toast";
+import { ask } from "@/components/Ask";
 
 type Closing = {
   id: string; day: string; expected: number; counted: number; difference: number;
@@ -88,11 +89,11 @@ export default function CashClosing({ day, canCount, decides, onPickDay, refresh
           <b>{nice(day)}</b> is closed. {ngn(now.closing.counted)} was counted by {now.closing.closed_by}. <Difference value={now.closing.difference} />
         </p>
       ) : canCount ? (
-        <form className="space-y-3" onSubmit={(e) => {
+        <form className="space-y-3" onSubmit={async (e) => {
           e.preventDefault();
-          if (!typed || busy) return;
-          if (difference !== 0 && !note.trim()) { toast.err("Say why the count is different."); return; }
-          if (confirm(`Close the cash for ${nice(day)} at ${ngn(amount)}?\n\nAfter this, no cash can be recorded or cancelled for that day unless the principal or proprietor reopens it.`))
+          if (busy) return;
+          if (missing([[!typed, "cash-count", "Count the cash and enter it here."], [difference !== 0 && !note.trim(), "cash-note", "Say why the count is different."]])) return;
+          if (await ask(`Close the cash for ${nice(day)} at ${ngn(amount)}?\n\nAfter this, no cash can be recorded or cancelled for that day unless the principal or proprietor reopens it.`, { yes: "Close the day" }))
             send("close", { day, counted: amount, note: note.trim() || null }, "Day closed. It now waits for a signature.");
         }}>
           <div className="flex flex-wrap items-end gap-3">
@@ -102,16 +103,16 @@ export default function CashClosing({ day, canCount, decides, onPickDay, refresh
             </div>
             <label className="block">
               <span className="block text-xs text-ink-soft mb-1">Cash you counted (NGN)</span>
-              <input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)}
+              <input data-field="cash-count" inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)}
                      className="w-40 rounded border border-line bg-white px-3 py-2 text-sm tabular" />
             </label>
             {typed && <p className="py-2 text-sm"><Difference value={difference} /></p>}
-            <button type="submit" disabled={!typed || busy} className="btn-primary">{busy ? "Saving…" : "Close the day"}</button>
+            <button type="submit" disabled={busy} className="btn-primary">{busy ? "Saving…" : "Close the day"}</button>
           </div>
           {typed && difference !== 0 && (
             <label className="block max-w-xl">
               <span className="block text-xs text-ink-soft mb-1">Why is it different?</span>
-              <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)}
+              <input data-field="cash-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)}
                      placeholder="e.g. 500 spent on diesel, receipt in the file"
                      className="w-full rounded border border-line bg-white px-3 py-2 text-sm" />
             </label>
@@ -146,8 +147,8 @@ export default function CashClosing({ day, canCount, decides, onPickDay, refresh
                   <div className="flex gap-3">
                     {c.can_sign && (
                       <button disabled={busy} className="btn-primary btn-sm"
-                              onClick={() => {
-                                if (confirm(`Sign the cash for ${nice(c.day)}?\n\nYou confirm that ${ngn(c.counted)} was handed over.`))
+                              onClick={async () => {
+                                if (await ask(`Sign the cash for ${nice(c.day)}?\n\nYou confirm that ${ngn(c.counted)} was handed over.`, { yes: "Sign" }))
                                   send(`${c.id}/sign`, null, "Signed.");
                               }}>Sign</button>
                     )}

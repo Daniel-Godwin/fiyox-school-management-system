@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/ui";
 import { useIsProprietor } from "@/lib/useCanEditMoney";
 import NavIcon from "@/components/NavIcons";
 import Pager, { matches, usePages } from "@/components/Pager";
+import { useNotice, missing, pointAt } from "@/components/Toast";
+import { ask } from "@/components/Ask";
 
 type Role = "proprietor" | "principal" | "school_admin" | "bursar" | "teacher" | "parent" | "student";
 type UserRow = {
@@ -64,7 +66,7 @@ export default function UsersPage() {
   const [wardList, setWardList] = useState<Ward[] | null>(null);
   const [addWardId, setAddWardId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
 
   const load = useCallback(async () => {
     try {
@@ -102,10 +104,11 @@ export default function UsersPage() {
   }
 
   async function addAssignment(allowCoTeacher = false) {
-    if (!asg.teacher_id || !asg.subject_id || !asg.arm_id) {
-      setNotice({ kind: "err", text: "Pick a teacher, a subject and a class." });
-      return;
-    }
+    if (missing([
+      [!asg.teacher_id, "asg-teacher", "Pick a teacher."],
+      [!asg.subject_id, "asg-subject", "Pick a subject."],
+      [!asg.arm_id, "asg-class", "Pick a class."],
+    ])) return;
     setBusy("assign"); setNotice(null);
     try {
       await api("/api/users/assignments", {
@@ -124,7 +127,7 @@ export default function UsersPage() {
       const msg = e instanceof ApiError ? e.message : "Could not assign the teacher.";
       // the subject is already owned: make the admin choose deliberately
       if (e instanceof ApiError && e.status === 409 && msg.includes("already assigned to")) {
-        if (confirm(`${msg}\n\nAdd as a co-teacher anyway? Both will be able to enter and change these marks.`)) {
+        if (await ask(`Add as a co-teacher?\n\n${msg}\n\nBoth will be able to enter and change these marks.`, { yes: "Add co-teacher" })) {
           setBusy(null);
           await addAssignment(true);
           return;
@@ -180,7 +183,7 @@ export default function UsersPage() {
 
   async function unlinkWard(w: Ward) {
     if (!wardsFor) return;
-    if (!confirm(`Unlink ${w.name} from ${wardsFor.first_name} ${wardsFor.last_name}? They will no longer see this child's results, fees or timetable. The student's records are not deleted.`)) return;
+    if (!await ask(`Unlink ${w.name} from ${wardsFor.first_name} ${wardsFor.last_name}?\n\nThey will no longer see this child's results, fees or timetable. The student's records are not deleted.`, { yes: "Unlink", danger: true })) return;
     setBusy(`u-${w.student_id}`); setNotice(null);
     try {
       await api(`/api/users/${wardsFor.id}/wards/${w.student_id}`, { method: "DELETE" });
@@ -191,10 +194,11 @@ export default function UsersPage() {
   }
 
   async function createUser() {
-    if (!form.email.trim() || !form.first_name.trim() || !form.last_name.trim()) {
-      setNotice({ kind: "err", text: "Email, first name and last name are required." });
-      return;
-    }
+    if (missing([
+      [!form.first_name.trim(), "first-name", "Enter the first name."],
+      [!form.last_name.trim(), "last-name", "Enter the last name."],
+      [!/^\S+@\S+\.\S+$/.test(form.email.trim()), "email", "Enter an email address, like name@example.com."],
+    ])) return;
     setBusy("create"); setNotice(null); setReveal(null);
     try {
       const body: Record<string, unknown> = {
@@ -218,6 +222,7 @@ export default function UsersPage() {
       await load();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not create the user." });
+      if (e instanceof ApiError && /email/i.test(e.message)) pointAt("email", "Check this email address.");
     } finally { setBusy(null); }
   }
 
@@ -260,15 +265,15 @@ export default function UsersPage() {
       school_admin: "Their sign-in stops immediately. The school must always keep at least one active admin.",
       student: "Their sign-in stops immediately. Their academic records are untouched.",
     };
-    if (!confirm(
+    if (!await ask(
       `Offboard ${u.first_name} ${u.last_name} (${ROLE_LABEL[u.role] ?? u.role})?
 
 ` +
       `${consequences[u.role] ?? "Their sign-in stops immediately."}
 
 ` +
-      `Their email is released so a future account can reuse it. This is for someone who has LEFT the school — for a temporary block, use Deactivate instead.`
-    )) return;
+      `Their email is released so a future account can reuse it. This is for someone who has LEFT the school — for a temporary block, use Deactivate instead.`,
+      { yes: "Offboard", danger: true })) return;
     setBusy(`o-${u.id}`); setNotice(null);
     try {
       const r = await api<{ note: string }>(`/api/users/${u.id}`, { method: "DELETE" });
@@ -422,19 +427,19 @@ export default function UsersPage() {
           </label>
           <label className="block">
             <span className="block text-xs text-ink-soft mb-1">First name</span>
-            <input value={form.first_name}
+            <input data-field="first-name" value={form.first_name}
                    onChange={(e) => setForm({ ...form, first_name: e.target.value })}
                    className="w-full rounded border border-line px-2 py-1.5 text-sm" />
           </label>
           <label className="block">
             <span className="block text-xs text-ink-soft mb-1">Last name</span>
-            <input value={form.last_name}
+            <input data-field="last-name" value={form.last_name}
                    onChange={(e) => setForm({ ...form, last_name: e.target.value })}
                    className="w-full rounded border border-line px-2 py-1.5 text-sm" />
           </label>
           <label className="block">
             <span className="block text-xs text-ink-soft mb-1">Email</span>
-            <input type="email" value={form.email}
+            <input data-field="email" type="email" value={form.email}
                    onChange={(e) => setForm({ ...form, email: e.target.value })}
                    className="w-full rounded border border-line px-2 py-1.5 text-sm" />
           </label>
@@ -498,12 +503,6 @@ export default function UsersPage() {
                   className="btn-primary">
             {busy === "create" ? "Creating…" : "Create account"}
           </button>
-          {notice && (
-            <span role="status"
-                  className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-              {notice.text}
-            </span>
-          )}
         </div>
 
         {reveal && (
@@ -540,8 +539,8 @@ export default function UsersPage() {
                 <b>{a.teacher_name}</b> · {a.subject_name} · {a.class_label}
                 {shared && <span className="text-ink-soft">(co-taught)</span>}
                 <button
-                  onClick={() => {
-                    if (confirm(`Remove ${a.teacher_name} from ${a.subject_name} (${a.class_label})?`))
+                  onClick={async () => {
+                    if (await ask(`Remove ${a.teacher_name} from ${a.subject_name} (${a.class_label})?`, { yes: "Remove", danger: true }))
                       removeAssignment(a.id, a.teacher_name);
                   }}
                   disabled={busy !== null}
@@ -569,7 +568,7 @@ export default function UsersPage() {
         })()}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
-          <select value={asg.teacher_id}
+          <select data-field="asg-teacher" value={asg.teacher_id}
                   onChange={(e) => setAsg({ ...asg, teacher_id: e.target.value })}
                   className="rounded border border-line px-2 py-1.5 text-sm bg-white">
             <option value="">Teacher…</option>
@@ -577,13 +576,13 @@ export default function UsersPage() {
               <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>
             ))}
           </select>
-          <select value={asg.subject_id}
+          <select data-field="asg-subject" value={asg.subject_id}
                   onChange={(e) => setAsg({ ...asg, subject_id: e.target.value })}
                   className="rounded border border-line px-2 py-1.5 text-sm bg-white">
             <option value="">Subject…</option>
             {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <select value={asg.arm_id}
+          <select data-field="asg-class" value={asg.arm_id}
                   onChange={(e) => setAsg({ ...asg, arm_id: e.target.value })}
                   className="rounded border border-line px-2 py-1.5 text-sm bg-white">
             <option value="">Class…</option>

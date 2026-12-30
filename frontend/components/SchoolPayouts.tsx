@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { accountLine, ProblemCard, type Account, type OnlineRow } from "@/components/OnlinePayments";
+import { ask } from "@/components/Ask";
 
 type Row = { id: string; name: string; account: Account | null; enabled: boolean };
 type View = {
@@ -84,7 +85,7 @@ export default function SchoolPayouts({ schools }: { schools: unknown }) {
                     {s.account && (
                       <button disabled={busy} className="text-xs text-sanction underline underline-offset-2"
                               onClick={async () => {
-                                if (confirm(`Stop online payments for ${s.name}?\n\nParents will no longer see a pay button. Payments already made are not affected.`)
+                                if (await ask(`Stop online payments for ${s.name}?\n\nParents will no longer see a pay button. Payments already made are not affected.`, { yes: "Stop payments", danger: true })
                                   && await run(`${s.id}/disconnect`, null)) { toast.ok("Disconnected."); load(); }
                               }}>Disconnect</button>
                     )}

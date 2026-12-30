@@ -381,10 +381,23 @@ select:focus, textarea:focus {
 
 /* toast entrance */
 @keyframes fiyox-toast-in {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.toast-in { animation: fiyox-toast-in 0.2s ease-out; }
+.toast-in { animation: fiyox-toast-in 0.18s ease-out; }
+.toast-in .toast-x { min-height: 0; padding: 0; }
+
+/* a question over the page: up from the bottom on a phone, in place elsewhere */
+@keyframes fiyox-rise { from { transform: translateY(100%); } }
+@keyframes fiyox-pop { from { opacity: 0; transform: scale(0.97); } }
+@keyframes fiyox-fade { from { opacity: 0; } }
+.ask-back { animation: fiyox-fade 0.15s ease-out; }
+.ask-box { animation: fiyox-rise 0.2s ease-out; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+@media (min-width: 640px) { .ask-box { animation: fiyox-pop 0.14s ease-out; } }
+html.asking { overflow: hidden; }
+
+/* the entry a message is about */
+html body [aria-invalid="true"], html body [aria-invalid="true"]:focus { border-color: var(--color-sanction) !important; box-shadow: 0 0 0 3px rgba(180, 35, 42, 0.14) !important; }
 
 /* money and register columns line up like a ledger */
 .tabular {

@@ -7,7 +7,7 @@ import NavIcon from "@/components/NavIcons";
 import Pager, { matches, usePages } from "@/components/Pager";
 import LeaveForm from "@/components/LeaveForm";
 import { ngn, nice } from "@/lib/due";
-import { useToast } from "@/components/Toast";
+import { useToast, useNotice, missing } from "@/components/Toast";
 import StudentImport from "@/components/StudentImport";
 
 type Student = {
@@ -47,7 +47,7 @@ export default function StudentsPage() {
     gender: "male", arm_id: "",
   });
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
 
   // transfer between arms
   const [selected, setSelected] = useState<string[]>([]);
@@ -146,11 +146,12 @@ export default function StudentsPage() {
   }
 
   async function admit() {
-    if (!form.admission_number.trim() || !form.first_name.trim() ||
-        !form.last_name.trim() || !form.arm_id) {
-      setNotice({ kind: "err", text: "Admission number, names and class are all required." });
-      return;
-    }
+    if (missing([
+      [!form.admission_number.trim(), "admission", "Enter the admission number."],
+      [!form.first_name.trim(), "first-name", "Enter the first name."],
+      [!form.last_name.trim(), "last-name", "Enter the last name."],
+      [!form.arm_id, "class", "Pick a class."],
+    ])) return;
     setSaving(true); setNotice(null);
     try {
       await api("/api/students", {
@@ -211,19 +212,19 @@ export default function StudentsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="block">
                     <span className="block text-xs text-ink-soft mb-1">Admission number</span>
-                    <input value={form.admission_number} placeholder="FDC/26/001"
+                    <input data-field="admission" value={form.admission_number} placeholder="FDC/26/001"
                            onChange={(e) => setForm({ ...form, admission_number: e.target.value })}
                            className="w-full rounded border border-line px-2 py-1.5 text-sm" />
                   </label>
                   <label className="block">
                     <span className="block text-xs text-ink-soft mb-1">First name</span>
-                    <input value={form.first_name}
+                    <input data-field="first-name" value={form.first_name}
                            onChange={(e) => setForm({ ...form, first_name: e.target.value })}
                            className="w-full rounded border border-line px-2 py-1.5 text-sm" />
                   </label>
                   <label className="block">
                     <span className="block text-xs text-ink-soft mb-1">Last name</span>
-                    <input value={form.last_name}
+                    <input data-field="last-name" value={form.last_name}
                            onChange={(e) => setForm({ ...form, last_name: e.target.value })}
                            className="w-full rounded border border-line px-2 py-1.5 text-sm" />
                   </label>
@@ -238,7 +239,7 @@ export default function StudentsPage() {
                   </label>
                   <label className="block">
                     <span className="block text-xs text-ink-soft mb-1">Class</span>
-                    <select value={form.arm_id}
+                    <select data-field="class" value={form.arm_id}
                             onChange={(e) => setForm({ ...form, arm_id: e.target.value })}
                             className="w-full rounded border border-line px-2 py-1.5 text-sm bg-white">
                       <option value="">Select class…</option>
@@ -251,12 +252,6 @@ export default function StudentsPage() {
                           className="btn-primary">
                     {saving ? "Admitting…" : "Admit student"}
                   </button>
-                  {notice && (
-                    <span role="status"
-                          className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-                      {notice.text}
-                    </span>
-                  )}
                 </div>
               </>
             )}
@@ -313,9 +308,6 @@ export default function StudentsPage() {
                         className="btn-secondary">
                   {rBusy ? "Working…" : "Preview"}
                 </button>
-                {notice && (
-                  <span role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>{notice.text}</span>
-                )}
               </div>
 
               {rPreview && rPreview.length > 0 && (() => {

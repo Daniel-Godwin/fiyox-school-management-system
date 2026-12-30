@@ -5,6 +5,8 @@ import { api, ApiError } from "@/lib/api";
 import { PageHeader, Badge, EmptyState } from "@/components/ui";
 import { Card } from "@/components/Panels";
 import NavIcon from "@/components/NavIcons";
+import { useNotice, missing } from "@/components/Toast";
+import { ask } from "@/components/Ask";
 
 type Teacher = { id: string; first_name: string; last_name: string };
 type Subject = { id: string; name: string };
@@ -37,7 +39,7 @@ export default function AssignmentsPage() {
   const [fmForm, setFmForm] = useState({ teacher_id: "", arm_id: "", starts_on: "", ends_on: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
 
   const load = useCallback(async () => {
     try {
@@ -63,10 +65,11 @@ export default function AssignmentsPage() {
   };
 
   async function addSubject(allowCoTeacher = false) {
-    if (!subjForm.teacher_id || !subjForm.subject_id || !subjForm.arm_id) {
-      setNotice({ kind: "err", text: "Pick a teacher, a subject and a class." });
-      return;
-    }
+    if (missing([
+      [!subjForm.teacher_id, "subj-teacher", "Pick a teacher."],
+      [!subjForm.subject_id, "subj-subject", "Pick a subject."],
+      [!subjForm.arm_id, "subj-class", "Pick a class."],
+    ])) return;
     setBusy("subj"); setNotice(null);
     try {
       await api("/api/users/assignments", {
@@ -79,7 +82,7 @@ export default function AssignmentsPage() {
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "Could not assign.";
       if (e instanceof ApiError && e.status === 409 && msg.includes("already assigned to")) {
-        if (confirm(`${msg}\n\nAdd as a co-teacher anyway? Both will be able to enter these marks.`)) {
+        if (await ask(`Add as a co-teacher?\n\n${msg}\n\nBoth will be able to enter these marks.`, { yes: "Add co-teacher" })) {
           setBusy(null);
           await addSubject(true);
           return;
@@ -92,10 +95,10 @@ export default function AssignmentsPage() {
   }
 
   async function addFormMaster() {
-    if (!fmForm.teacher_id || !fmForm.arm_id) {
-      setNotice({ kind: "err", text: "Pick a teacher and a class." });
-      return;
-    }
+    if (missing([
+      [!fmForm.teacher_id, "fm-teacher", "Pick a teacher."],
+      [!fmForm.arm_id, "fm-class", "Pick a class."],
+    ])) return;
     setBusy("fm"); setNotice(null);
     try {
       await api("/api/users/assignments", {
@@ -114,7 +117,7 @@ export default function AssignmentsPage() {
     const what = a.kind === "form_master"
       ? `Remove ${a.teacher_name} as form master of ${a.class_label}?`
       : `Remove ${a.teacher_name} from ${a.subject_name} (${a.class_label})?`;
-    if (!confirm(what)) return;
+    if (!await ask(what, { yes: "Remove", danger: true })) return;
     setBusy(a.id); setNotice(null);
     try {
       await api(`/api/users/assignments/${a.id}`, { method: "DELETE" });
@@ -173,30 +176,24 @@ export default function AssignmentsPage() {
         }
       />
 
-      {notice && (
-        <div className={`mb-4 rounded-lg px-4 py-2.5 text-sm ${
-          notice.kind === "ok" ? "bg-ledger/10 text-ledger" : "bg-sanction/10 text-sanction"}`}>
-          {notice.text}
-        </div>
-      )}
 
       {/* add forms */}
       <div className="grid gap-4 sm:grid-cols-2 mb-6">
         <Card title="Assign a subject teacher">
           <div className="grid gap-2">
-            <select value={subjForm.teacher_id}
+            <select data-field="subj-teacher" value={subjForm.teacher_id}
               onChange={(e) => setSubjForm({ ...subjForm, teacher_id: e.target.value })}
               className="rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <option value="">Teacher…</option>
               {teachers.map((t) => <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>)}
             </select>
-            <select value={subjForm.subject_id}
+            <select data-field="subj-subject" value={subjForm.subject_id}
               onChange={(e) => setSubjForm({ ...subjForm, subject_id: e.target.value })}
               className="rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <option value="">Subject…</option>
               {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <select value={subjForm.arm_id}
+            <select data-field="subj-class" value={subjForm.arm_id}
               onChange={(e) => setSubjForm({ ...subjForm, arm_id: e.target.value })}
               className="rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <option value="">Class…</option>
@@ -223,13 +220,13 @@ export default function AssignmentsPage() {
 
         <Card title="Assign a form master">
           <div className="grid gap-2">
-            <select value={fmForm.teacher_id}
+            <select data-field="fm-teacher" value={fmForm.teacher_id}
               onChange={(e) => setFmForm({ ...fmForm, teacher_id: e.target.value })}
               className="rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <option value="">Teacher…</option>
               {teachers.map((t) => <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>)}
             </select>
-            <select value={fmForm.arm_id}
+            <select data-field="fm-class" value={fmForm.arm_id}
               onChange={(e) => setFmForm({ ...fmForm, arm_id: e.target.value })}
               className="rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <option value="">Class…</option>

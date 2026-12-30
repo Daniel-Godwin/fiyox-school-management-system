@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import SchoolPayouts from "@/components/SchoolPayouts";
 import { openSchoolAsAdmin } from "@/lib/session";
+import { useNotice, missing } from "@/components/Toast";
+import { ask, askText } from "@/components/Ask";
 
 type SchoolRow = {
   id: string; name: string; slug: string; state: string | null;
@@ -36,13 +38,12 @@ function slugify(name: string): string {
 }
 
 /** The message sits at the top; bring it into view for buttons further down. */
-const showNotice = (el: HTMLElement | null) => { el?.scrollIntoView({ block: "center" }); };
 
 export default function SchoolsConsole() {
   const router = useRouter();
   const [schools, setSchools] = useState<SchoolRow[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const [slugTouched, setSlugTouched] = useState(false);
   const [form, setForm] = useState({
     name: "", slug: "", state: "", phone: "",
@@ -105,9 +106,9 @@ export default function SchoolsConsole() {
 
   async function toggleAi(s: SchoolRow) {
     const next = !s.ai_comments_enabled;
-    if (next && !confirm(
-      `Switch on AI report card comments for ${s.name}?\n\nEach student's first name and results will be sent to an AI company to draft comments.`
-    )) return;
+    if (next && !await ask(
+      `Switch on AI report card comments for ${s.name}?\n\nEach student's first name and results will be sent to an AI company to draft comments.`,
+      { yes: "Switch on" })) return;
     setBusy(true); setNotice(null);
     try {
       await api(`/api/schools/${s.id}/ai-comments`, {
@@ -121,14 +122,10 @@ export default function SchoolsConsole() {
   }
 
   async function offboardSchool(s: SchoolRow) {
-    const typed = prompt(
-      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept, and you can reopen it under Closed schools. Deleting the records becomes possible after 7 days.\n\nThe school should download its full data export FIRST.\n\nType the school's name to confirm:`
-    );
+    const typed = await askText(
+      `Offboard ${s.name}?\n\nEvery account in this school (${s.active_accounts} active) stops signing in immediately. Its records are kept, and you can reopen it under Closed schools. Deleting the records becomes possible after 7 days.\n\nThe school should download its full data export first.`,
+      { label: `Type ${s.name} to confirm`, mustEqual: s.name, required: true, yes: "Offboard school", danger: true });
     if (typed === null) return;
-    if (typed.trim().toLowerCase() !== s.name.trim().toLowerCase()) {
-      setNotice({ kind: "err", text: "The name did not match — nothing was done." });
-      return;
-    }
     setBusy(true); setNotice(null);
     try {
       const r = await api<{ accounts_blocked: number; note: string }>(
@@ -142,7 +139,7 @@ export default function SchoolsConsole() {
   }
 
   async function reopenSchool(s: ClosedSchool) {
-    if (!confirm(`Reopen ${s.name}?\n\nIts records come back as they were, and the accounts that were working when it was closed can sign in again with their old passwords.`)) return;
+    if (!await ask(`Reopen ${s.name}?\n\nIts records come back as they were, and the accounts that were working when it was closed can sign in again with their old passwords.`, { yes: "Reopen school" })) return;
     setBusy(true); setNotice(null);
     try {
       const r = await api<{ name: string; accounts_restored: number; accounts_still_inactive: number;
@@ -163,9 +160,9 @@ export default function SchoolsConsole() {
   }
 
   async function eraseSchool(s: ClosedSchool) {
-    const typed = prompt(
-      `Permanently delete all ${s.records.toLocaleString("en-GB")} records of ${s.name}?\n\nThis removes its students, parents, staff, results, fees and everything else. It cannot be undone.\n\nMake sure the school has its data export first.\n\nType the school's name to confirm:`
-    );
+    const typed = await askText(
+      `Permanently delete all ${s.records.toLocaleString("en-GB")} records of ${s.name}?\n\nThis removes its students, parents, staff, results, fees and everything else. It cannot be undone.\n\nMake sure the school has its data export first.`,
+      { label: `Type ${s.name} to confirm`, mustEqual: s.name, required: true, yes: "Delete for ever", danger: true });
     if (typed === null) return;
     setBusy(true); setNotice(null);
     try {
@@ -190,10 +187,11 @@ export default function SchoolsConsole() {
   async function createAccount() {
     if (!accountFor) return;
     const { role, first_name, last_name, email } = acctForm;
-    if (!first_name.trim() || !last_name.trim() || !email.trim()) {
-      setNotice({ kind: "err", text: "Name and email are required." });
-      return;
-    }
+    if (missing([
+      [!/^\S+@\S+\.\S+$/.test(email.trim()), "acct-email", "Enter an email address, like name@example.com."],
+      [!first_name.trim(), "acct-first", "Enter the first name."],
+      [!last_name.trim(), "acct-last", "Enter the last name."],
+    ])) return;
     setBusy(true); setNotice(null);
     try {
       const r = await api<{ email: string; password: string; role: string }>(
@@ -210,12 +208,14 @@ export default function SchoolsConsole() {
   }
 
   async function createSchool() {
-    const required = ["name", "slug", "admin_first_name", "admin_last_name",
-                      "admin_email", "admin_password"] as const;
-    if (required.some((k) => !form[k].trim())) {
-      setNotice({ kind: "err", text: "School name, slug, and the admin's name, email and password are all required." });
-      return;
-    }
+    if (missing([
+      [!form.name.trim(), "school-name", "Enter the school's name."],
+      [!form.slug.trim(), "school-slug", "Enter a web name."],
+      [!form.admin_first_name.trim(), "admin-first", "Enter the admin's first name."],
+      [!form.admin_last_name.trim(), "admin-last", "Enter the admin's last name."],
+      [!/^\S+@\S+\.\S+$/.test(form.admin_email.trim()), "admin-email", "Enter an email address, like name@example.com."],
+      [!form.admin_password.trim(), "admin-password", "Enter a temporary password."],
+    ])) return;
     setBusy(true); setNotice(null);
     try {
       await api("/api/schools", {
@@ -250,11 +250,6 @@ export default function SchoolsConsole() {
         </p>
       </header>
 
-      {notice && (
-        <p ref={showNotice} role="status" className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-          {notice.text}
-        </p>
-      )}
 
       {/* credentials handover — shown once */}
       {handover && (
@@ -296,13 +291,13 @@ export default function SchoolsConsole() {
               <option value="school_admin">Admin</option>
               <option value="bursar">Bursar</option>
             </select>
-            <input value={acctForm.email} type="email" placeholder="Email"
+            <input data-field="acct-email" value={acctForm.email} type="email" placeholder="Email"
                    onChange={(e) => setAcctForm({ ...acctForm, email: e.target.value })}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={acctForm.first_name} placeholder="First name"
+            <input data-field="acct-first" value={acctForm.first_name} placeholder="First name"
                    onChange={(e) => setAcctForm({ ...acctForm, first_name: e.target.value })}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={acctForm.last_name} placeholder="Last name"
+            <input data-field="acct-last" value={acctForm.last_name} placeholder="Last name"
                    onChange={(e) => setAcctForm({ ...acctForm, last_name: e.target.value })}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
           </div>
@@ -320,10 +315,10 @@ export default function SchoolsConsole() {
       <section className="rounded-lg border border-line bg-card p-4 space-y-3">
         <p className="text-sm font-medium">Onboard a new school</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input value={form.name} placeholder="School name"
+          <input data-field="school-name" value={form.name} placeholder="School name"
                  onChange={(e) => setName(e.target.value)}
                  className="rounded border border-line px-2 py-1.5 text-sm sm:col-span-2" />
-          <input value={form.slug} placeholder="Web name (automatic)"
+          <input data-field="school-slug" value={form.slug} placeholder="Web name (automatic)"
                  onChange={(e) => { setSlugTouched(true); setForm({ ...form, slug: e.target.value }); }}
                  className="rounded border border-line px-2 py-1.5 text-sm font-mono" />
           <input value={form.state} placeholder="State (e.g. Adamawa)"
@@ -336,17 +331,17 @@ export default function SchoolsConsole() {
 
         <p className="text-xs font-medium text-ink-soft pt-1">The school&apos;s first admin</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input value={form.admin_first_name} placeholder="First name"
+          <input data-field="admin-first" value={form.admin_first_name} placeholder="First name"
                  onChange={(e) => setForm({ ...form, admin_first_name: e.target.value })}
                  className="rounded border border-line px-2 py-1.5 text-sm" />
-          <input value={form.admin_last_name} placeholder="Last name"
+          <input data-field="admin-last" value={form.admin_last_name} placeholder="Last name"
                  onChange={(e) => setForm({ ...form, admin_last_name: e.target.value })}
                  className="rounded border border-line px-2 py-1.5 text-sm" />
-          <input value={form.admin_email} placeholder="Admin email" type="email"
+          <input data-field="admin-email" value={form.admin_email} placeholder="Admin email" type="email"
                  onChange={(e) => setForm({ ...form, admin_email: e.target.value })}
                  className="rounded border border-line px-2 py-1.5 text-sm" />
           <div className="flex flex-wrap gap-2">
-            <input value={form.admin_password} placeholder="Temporary password"
+            <input data-field="admin-password" value={form.admin_password} placeholder="Temporary password"
                    onChange={(e) => setForm({ ...form, admin_password: e.target.value })}
                    className="flex-1 basis-52 rounded border border-line px-2 py-1.5 text-sm font-mono" />
             <button onClick={generatePassword}

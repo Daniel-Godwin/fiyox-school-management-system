@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, downloadFile } from "@/lib/api";
-import { useToast } from "@/components/Toast";
+import { useToast, useNotice, missing } from "@/components/Toast";
 import { BRAND as C } from "@/components/Panels";
 import { ProgressRing } from "@/components/Charts";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { ask } from "@/components/Ask";
 
 type Term = {
   id: string; name: string; session: string; is_current: boolean;
@@ -63,7 +64,7 @@ export default function SetupPage() {
     online_payments: { live: boolean; message: string };
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setNotice = useNotice();
   const [testPhone, setTestPhone] = useState("");
   const toast = useToast();
 
@@ -110,9 +111,9 @@ export default function SetupPage() {
   const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
   async function removeSubject(id: string, name: string) {
-    if (!confirm(
-      `Remove ${name}?\n\nIt leaves the pick lists, its teacher assignments end, and its timetable lessons are removed. Past results and printed report cards keep the subject — history never changes.`
-    )) return;
+    if (!await ask(
+      `Remove ${name}?\n\nIt leaves the pick lists, its teacher assignments end, and its timetable lessons are removed. Past results and printed report cards keep the subject.`,
+      { yes: "Remove", danger: true })) return;
     setBusy(`sub-${id}`); setNotice(null);
     try {
       const r = await api<{ note: string; assignments_closed: number; lessons_removed: number }>(
@@ -285,9 +286,13 @@ export default function SetupPage() {
     const bands = pbands.map((b) => ({ grade: b.grade.trim(), min: b.min, remark: b.remark.trim() }))
                         .filter((b) => b.grade);
     if (bands.length === 0) { toast.err("Add at least one grade band."); return; }
-    if (!bands.some((b) => b.min === 0)) { toast.err("The lowest band must start at 0."); return; }
-    const mins = bands.map((b) => b.min);
-    if (new Set(mins).size !== mins.length) { toast.err("Two bands cannot start at the same score."); return; }
+    const kept = pbands.map((b, i) => ({ ...b, i })).filter((b) => b.grade.trim());
+    const last = kept.reduce((a, b) => (b.min < a.min ? b : a));
+    const twice = kept.find((b, i) => kept.slice(0, i).some((x) => x.min === b.min));
+    if (missing([
+      [!!twice, `pband-${twice?.i}`, "Another band starts at this score."],
+      [last.min !== 0, `pband-${last.i}`, "The lowest band must start at 0."],
+    ])) return;
     setBusy("pgrading");
     try {
       await api("/api/schools/me/grading/primary", { method: "PUT", body: JSON.stringify({ bands }) });
@@ -310,9 +315,13 @@ export default function SetupPage() {
     const bands = gbands.map((b) => ({ grade: b.grade.trim(), min: b.min, remark: b.remark.trim() }))
                         .filter((b) => b.grade);
     if (bands.length === 0) { toast.err("Add at least one grade band."); return; }
-    if (!bands.some((b) => b.min === 0)) { toast.err("The lowest band must start at 0."); return; }
-    const mins = bands.map((b) => b.min);
-    if (new Set(mins).size !== mins.length) { toast.err("Two bands cannot start at the same score."); return; }
+    const kept = gbands.map((b, i) => ({ ...b, i })).filter((b) => b.grade.trim());
+    const last = kept.reduce((a, b) => (b.min < a.min ? b : a));
+    const twice = kept.find((b, i) => kept.slice(0, i).some((x) => x.min === b.min));
+    if (missing([
+      [!!twice, `band-${twice?.i}`, "Another band starts at this score."],
+      [last.min !== 0, `band-${last.i}`, "The lowest band must start at 0."],
+    ])) return;
     setBusy("grading");
     try {
       await api("/api/schools/me/grading", { method: "PUT", body: JSON.stringify({ bands }) });
@@ -342,7 +351,7 @@ export default function SetupPage() {
     const t = newTrait.trim();
     if (!t || !school) return;
     if (school.affective_traits.some((x) => x.toLowerCase() === t.toLowerCase())) {
-      toast.err("That trait is already in the list."); return;
+      missing([[true, "trait", "That trait is already in the list."]]); return;
     }
     setNewTrait("");
     saveTraits([...school.affective_traits, t]);
@@ -365,7 +374,7 @@ export default function SetupPage() {
     const t = newPsy.trim();
     if (!t || !school) return;
     if (school.psychomotor_traits.some((x) => x.toLowerCase() === t.toLowerCase())) {
-      toast.err("That skill is already in the list."); return;
+      missing([[true, "skill", "That skill is already in the list."]]); return;
     }
     setNewPsy("");
     savePsy([...school.psychomotor_traits, t]);
@@ -378,10 +387,11 @@ export default function SetupPage() {
   async function addComment() {
     const text = newComment.text.trim();
     const min = Number(newComment.min), max = Number(newComment.max);
-    if (!text) { toast.err("Enter the comment text."); return; }
-    if (Number.isNaN(min) || Number.isNaN(max) || min < 0 || max > 100) {
-      toast.err("Average band must be between 0 and 100."); return;
-    }
+    if (missing([
+      [!text, "comment", "Enter the comment."],
+      [!(min >= 0 && min <= 100), "comment-min", "Enter 0 to 100."],
+      [!(max >= min && max <= 100), "comment-max", "Enter a number from the lower one to 100."],
+    ])) return;
     setBusy("comment");
     try {
       await api("/api/comment-bank", { method: "POST", body: JSON.stringify({
@@ -527,7 +537,7 @@ export default function SetupPage() {
   }
 
   async function addClass() {
-    if (!newClass.name.trim()) return;
+    if (missing([[!newClass.name.trim(), "class-name", "Name the class, e.g. SS1."]])) return;
     setBusy("class"); setNotice(null);
     try {
       await api("/api/academics/classes", {
@@ -541,10 +551,10 @@ export default function SetupPage() {
   }
 
   async function addArm() {
-    if (!newArm.class_id || !newArm.name.trim()) {
-      setNotice({ kind: "err", text: "Pick a class and name the arm (e.g. B)." });
-      return;
-    }
+    if (missing([
+      [!newArm.class_id, "arm-class", "Pick a class."],
+      [!newArm.name.trim(), "arm-name", "Name the arm, e.g. B."],
+    ])) return;
     setBusy("arm"); setNotice(null);
     try {
       await api("/api/academics/arms", {
@@ -574,7 +584,7 @@ export default function SetupPage() {
   }
 
   async function addSubject() {
-    if (!newSubject.name.trim()) return;
+    if (missing([[!newSubject.name.trim(), "subject-name", "Name the subject."]])) return;
     setBusy("subject"); setNotice(null);
     try {
       await api("/api/academics/subjects", {
@@ -631,12 +641,6 @@ export default function SetupPage() {
         );
       })()}
 
-      {notice && (
-        <p role="status"
-           className={`text-sm ${notice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-          {notice.text}
-        </p>
-      )}
 
       {!configured && (
         <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3">
@@ -1032,7 +1036,7 @@ export default function SetupPage() {
                              className="w-16 rounded border border-line px-2 py-1 text-sm" />
                     </td>
                     <td className="px-3 py-1.5">
-                      <input value={String(b.min)} onChange={(e) => editBand(b.i, "min", e.target.value)}
+                      <input data-field={`band-${b.i}`} value={String(b.min)} onChange={(e) => editBand(b.i, "min", e.target.value)}
                              inputMode="numeric"
                              className="w-16 rounded border border-line px-2 py-1 text-sm tabular" />
                     </td>
@@ -1104,7 +1108,7 @@ export default function SetupPage() {
                              className="w-16 rounded border border-line px-2 py-1 text-sm" />
                     </td>
                     <td className="px-3 py-1.5">
-                      <input value={String(b.min)} onChange={(e) => editPBand(b.i, "min", e.target.value)}
+                      <input data-field={`pband-${b.i}`} value={String(b.min)} onChange={(e) => editPBand(b.i, "min", e.target.value)}
                              inputMode="numeric"
                              className="w-16 rounded border border-line px-2 py-1 text-sm tabular" />
                     </td>
@@ -1162,7 +1166,7 @@ export default function SetupPage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input value={newTrait} placeholder="e.g. Punctuality"
+            <input data-field="trait" value={newTrait} placeholder="e.g. Punctuality"
                    onChange={(e) => setNewTrait(e.target.value)}
                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTrait(); } }}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
@@ -1196,7 +1200,7 @@ export default function SetupPage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input value={newPsy} placeholder="e.g. Handwriting"
+            <input data-field="skill" value={newPsy} placeholder="e.g. Handwriting"
                    onChange={(e) => setNewPsy(e.target.value)}
                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPsy(); } }}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
@@ -1249,13 +1253,13 @@ export default function SetupPage() {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2 items-end">
-            <input value={newComment.text} placeholder="A hardworking and focused student."
+            <input data-field="comment" value={newComment.text} placeholder="A hardworking and focused student."
                    onChange={(e) => setNewComment({ ...newComment, text: e.target.value })}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={newComment.min} type="number" min={0} max={100} aria-label="Minimum average"
+            <input data-field="comment-min" value={newComment.min} type="number" min={0} max={100} aria-label="Minimum average"
                    onChange={(e) => setNewComment({ ...newComment, min: e.target.value })}
                    className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={newComment.max} type="number" min={0} max={100} aria-label="Maximum average"
+            <input data-field="comment-max" value={newComment.max} type="number" min={0} max={100} aria-label="Maximum average"
                    onChange={(e) => setNewComment({ ...newComment, max: e.target.value })}
                    className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
             <select value={newComment.audience}
@@ -1265,7 +1269,7 @@ export default function SetupPage() {
               <option value="principal">Principal</option>
             </select>
           </div>
-          <button onClick={addComment} disabled={busy !== null || !newComment.text.trim()}
+          <button onClick={addComment} disabled={busy !== null}
                   className="mt-2 btn-secondary btn-sm">
             {busy === "comment" ? "Adding…" : "Add comment"}
           </button>
@@ -1345,8 +1349,8 @@ export default function SetupPage() {
                         className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
                     {a.label}
                     <button
-                      onClick={() => {
-                        if (confirm(`Close ${a.label}? This is refused if students are still in it.`))
+                      onClick={async () => {
+                        if (await ask(`Close ${a.label}?\n\nThis is refused if students are still in it.`, { yes: "Close class", danger: true }))
                           closeArm(a.id, a.label);
                       }}
                       disabled={busy !== null}
@@ -1367,7 +1371,7 @@ export default function SetupPage() {
           <div className="flex flex-wrap items-end gap-2 pt-1">
             <label className="block">
               <span className="block text-xs text-ink-soft mb-1">New class</span>
-              <input value={newClass.name} placeholder="SS1"
+              <input data-field="class-name" value={newClass.name} placeholder="SS1"
                      onChange={(e) => setNewClass({ ...newClass, name: e.target.value })}
                      className="w-24 rounded border border-line px-2 py-1.5 text-sm" />
             </label>
@@ -1387,14 +1391,14 @@ export default function SetupPage() {
           <div className="flex flex-wrap items-end gap-2">
             <label className="block">
               <span className="block text-xs text-ink-soft mb-1">New arm in</span>
-              <select value={newArm.class_id}
+              <select data-field="arm-class" value={newArm.class_id}
                       onChange={(e) => setNewArm({ ...newArm, class_id: e.target.value })}
                       className="rounded border border-line px-2 py-1.5 text-sm bg-white">
                 <option value="">Class…</option>
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
-            <input value={newArm.name} placeholder="B"
+            <input data-field="arm-name" value={newArm.name} placeholder="B"
                    onChange={(e) => setNewArm({ ...newArm, name: e.target.value })}
                    className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
             <button onClick={addArm} disabled={busy !== null}
@@ -1424,7 +1428,7 @@ export default function SetupPage() {
             </div>
           )}
           <div className="flex flex-wrap items-end gap-2 pt-1">
-            <input value={newSubject.name} placeholder="Civic Education"
+            <input data-field="subject-name" value={newSubject.name} placeholder="Civic Education"
                    onChange={(e) => setNewSubject({ ...newSubject, name: e.target.value })}
                    className="rounded border border-line px-2 py-1.5 text-sm" />
             <input value={newSubject.code} placeholder="CIV"
