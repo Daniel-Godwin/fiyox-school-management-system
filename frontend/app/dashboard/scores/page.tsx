@@ -7,6 +7,7 @@ import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { useNotice } from "@/components/Toast";
+import { LoadingRows } from "@/components/Loading";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -301,7 +302,7 @@ export default function ScoreEntryPage() {
         </p>
       )}
 
-      {ready && loading && <p className="text-sm text-ink-soft">Loading the sheet…</p>}
+      {ready && loading && <LoadingRows />}
 
       {ready && !loading && students.length === 0 && (
         <p className="text-sm text-ink-soft">No students in this class yet.</p>

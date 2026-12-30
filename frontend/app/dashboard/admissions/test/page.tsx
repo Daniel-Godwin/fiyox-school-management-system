@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import { LoadingLines } from "@/components/Loading";
 
 type Option = { id: string; text: string };
 type Question = { id: string; type: string; text: string; options: Option[]; correct: unknown; marks: number };
@@ -169,7 +170,7 @@ export default function EntranceTestSetup() {
 
           {openId === t.id && (
             <div className="border-t border-line px-4 py-4 space-y-3">
-              {!detail ? <p className="text-sm text-ink-soft"><span className="spinner" /> Loading…</p> : (
+              {!detail ? <LoadingLines /> : (
                 <>
                   {(detail.questions ?? []).map((q, i) => (
                     <div key={q.id} className="rounded-lg border border-line p-3 flex items-start justify-between gap-3">

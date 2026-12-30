@@ -6,6 +6,7 @@ import { api, me } from "@/lib/api";
 import { Donut, ProgressRing, Columns, BarRow } from "@/components/Charts";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { LoadingPage } from "@/components/Loading";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Overview = {
@@ -124,8 +125,7 @@ export default function AnalyticsPage() {
     return <p className="text-sm text-sanction">Could not load analytics. Is the backend running?</p>;
   }
   if (loading && !data) {
-    return <div className="grid place-items-center py-24 text-ink-soft text-sm gap-3">
-      <span className="spinner" /> Crunching the numbers…</div>;
+    return <LoadingPage />;
   }
   if (!data) return null;
 

@@ -48,7 +48,7 @@ function GiveForm({ students, busy, onSubmit, onClose }: {
   }
 
   return (
-    <form onSubmit={(e) => {
+    <form noValidate onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}

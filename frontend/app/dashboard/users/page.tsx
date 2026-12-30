@@ -11,6 +11,8 @@ import { useNotice, missing, pointAt } from "@/components/Toast";
 import { ask } from "@/components/Ask";
 import Panel from "@/components/Panel";
 import OneTimePassword from "@/components/OneTimePassword";
+import Tabs, { useTab } from "@/components/Tabs";
+import { LoadFailed, LoadingCards, LoadingLines, LoadingRows } from "@/components/Loading";
 
 type Role = "proprietor" | "principal" | "school_admin" | "bursar" | "teacher" | "parent" | "student";
 type UserRow = {
@@ -46,7 +48,10 @@ const ROLE_LABEL: Record<string, string> = {
 
 export default function UsersPage() {
   const owns = useIsProprietor();
-  const [users, setUsers] = useState<UserRow[]>([]);
+  const [all, setAll] = useState<UserRow[] | null>(null);   // every account, whatever is being shown
+  const [failed, setFailed] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [tab, setTab] = useTab(["accounts", "teaching"]);
   const [students, setStudents] = useState<Student[]>([]);
   const [filter, setFilter] = useState<Role | "">("");
   const [find, setFind] = useState("");
@@ -73,18 +78,20 @@ export default function UsersPage() {
   const load = useCallback(async () => {
     try {
       const [u, s, a, subj, asgs] = await Promise.all([
-        api<UserRow[]>(`/api/users${filter ? `?role=${filter}` : ""}`),
+        api<UserRow[]>("/api/users"),
         api<Student[]>("/api/students"),
         api<Arm[]>("/api/academics/arms"),
         api<Subject[]>("/api/academics/subjects"),
         api<Assignment[]>("/api/users/assignments"),
       ]);
-      setUsers(u);
+      setFailed(false);
+      setAll(u);
       setStudents(s);
       setArms(a);
       setSubjects(subj);
       setAssignments(asgs);
     } catch (e) {
+      setFailed(true);
       setNotice({
         kind: "err",
         text: e instanceof ApiError && e.status === 403
@@ -92,7 +99,7 @@ export default function UsersPage() {
           : "Could not load users.",
       });
     }
-  }, [filter]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -219,6 +226,7 @@ export default function UsersPage() {
         setReveal({ email: res.user.email, temp: res.temporary_password });
       }
       setNotice({ kind: "ok", text: `${ROLE_LABEL[res.user.role]} account created for ${res.user.email}.` });
+      setAdding(false);
       setForm({ email: "", role: form.role, first_name: "", last_name: "",
                 phone: "", password: "", student_id: "", ward_ids: [] });
       await load();
@@ -381,6 +389,7 @@ export default function UsersPage() {
     </span>
   );
 
+  const users = useMemo(() => (all ?? []).filter((u) => !filter || u.role === filter), [all, filter]);
   const stats = useMemo(() => {
     const staffRoles = ["school_admin", "proprietor", "principal", "bursar", "teacher"];
     return {
@@ -404,8 +413,15 @@ export default function UsersPage() {
     <div className="space-y-5">
       <PageHeader icon={<NavIcon name="users" className="h-5 w-5" />}
         title="Users"
-        subtitle="Create accounts for staff, parents and students. Temporary passwords are shown once — the person changes it under Account after first sign-in." />
+        subtitle="Accounts for staff, parents and students."
+        actions={<button onClick={() => setAdding(true)} className="btn-primary">New account</button>} />
 
+      {!owns && <Tabs label="Parts of Users" value={tab} onChange={setTab}
+                     tabs={[["accounts", "Accounts"], ["teaching", "Teaching assignments"]]} />}
+
+      {!all && (failed ? <LoadFailed what="the accounts" onRetry={load} /> : <><LoadingCards /><LoadingRows /></>)}
+
+      {all && (owns || tab === "accounts") && <>
       {/* account summary */}
       {users.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 fiyox-rise">
@@ -420,9 +436,165 @@ export default function UsersPage() {
         </div>
       )}
 
+      {/* list */}
+      <div className="flex flex-wrap gap-1.5">
+        <button onClick={() => setFilter("")}
+                className={`rounded-full border px-3 py-1 text-xs ${!filter ? "bg-ink text-white border-ink" : "border-line bg-white text-ink-soft"}`}>
+          All
+        </button>
+        {ROLES.map((r) => (
+          <button key={r.value} onClick={() => setFilter(r.value)}
+                  className={`rounded-full border px-3 py-1 text-xs ${filter === r.value ? "bg-ink text-white border-ink" : "border-line bg-white text-ink-soft"}`}>
+            {r.label}s
+          </button>
+        ))}
+      </div>
+
+      <input id="accounts" type="search" aria-label="Find an account" value={find} onChange={(e) => setFind(e.target.value)}
+             placeholder="Name, email or phone" className="w-full sm:w-72 scroll-mt-24 rounded-md border border-line bg-white px-3 py-2 text-sm" />
+      {foundUsers.length === 0 && <p className="rounded-lg border border-dashed border-line p-6 text-sm text-ink-soft">{find ? "No account matches that search." : "No accounts of this kind yet."}</p>}
+
+      {/* ---- phones: one card per account ---- */}
+      <ul className="md:hidden space-y-2">
+        {people.shown.map((u) => (
+          <li key={u.id} className="rounded-xl border border-line bg-card p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-medium">{u.first_name} {u.last_name}{phoneBadge(u)}</p>
+                <p className="text-xs text-ink-soft break-all mt-0.5">{u.email}{emailBadge(u)}</p>
+                <p className="text-xs text-ink-soft mt-0.5">{ROLE_LABEL[u.role] ?? u.role}</p>
+              </div>
+              <span className="shrink-0">{statusBadge(u)}</span>
+            </div>
+            <div className="mt-2 pt-2 border-t border-line flex flex-wrap gap-x-4 gap-y-2 text-sm">
+              {rowActions(u)}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {/* ---- tablet / desktop: the full table ---- */}
+      <div className="hidden md:block overflow-x-auto rounded-lg border border-line bg-card">
+        <table className="table-premium min-w-full text-sm">
+          <thead>
+            <tr className="bg-ink text-white text-left">
+              <th className="px-3 py-2 font-medium">Name</th>
+              <th className="px-3 py-2 font-medium">Email</th>
+              <th className="px-3 py-2 font-medium">Role</th>
+              <th className="px-3 py-2 font-medium">Status</th>
+              <th className="px-3 py-2 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.shown.map((u, i) => (
+              <tr key={u.id} className={i % 2 ? "bg-paper" : "bg-card"}>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {u.first_name} {u.last_name}{phoneBadge(u)}
+                </td>
+                <td className="px-3 py-2">{u.email}{emailBadge(u)}</td>
+                <td className="px-3 py-2">{ROLE_LABEL[u.role] ?? u.role}</td>
+                <td className="px-3 py-2">{statusBadge(u)}</td>
+                <td className="px-3 py-2 text-right">
+                  <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+                    {rowActions(u)}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager {...people.pager} label="accounts" top="accounts" />
+      </>}
+
+      {/* teaching assignments: the admin's work, so the proprietor is not shown it here */}
+      {tab === "teaching" && !owns && <section className="rounded-lg border border-line bg-card p-4 space-y-3 max-w-3xl">
+        <div>
+          <p className="text-sm font-medium">Teaching assignments</p>
+          <p className="text-xs text-ink-soft">
+            A teacher can only enter or view scores for the subjects and classes
+            assigned here — nobody can alter another teacher&apos;s marks. Admins
+            are not restricted and can correct any sheet.
+          </p>
+        </div>
+
+        {assignments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {assignments.map((a) => {
+              const shared = assignments.filter(
+                (x) => x.subject_id === a.subject_id && x.arm_id === a.arm_id).length > 1;
+              return (
+              <span key={a.id}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
+                      shared ? "border-brass bg-brass/15" : "border-line bg-paper"}`}>
+                <b>{a.teacher_name}</b> · {a.subject_name} · {a.class_label}
+                {shared && <span className="text-ink-soft">(co-taught)</span>}
+                <button
+                  onClick={async () => {
+                    if (await ask(`Remove ${a.teacher_name} from ${a.subject_name} (${a.class_label})?`, { yes: "Remove", danger: true }))
+                      removeAssignment(a.id, a.teacher_name);
+                  }}
+                  disabled={busy !== null}
+                  aria-label="Remove assignment"
+                  className="text-ink-soft hover:text-sanction disabled:opacity-40"
+                >
+                  ×
+                </button>
+              </span>
+              );
+            })}
+          </div>
+        )}
+
+        {asg.subject_id && asg.arm_id && (() => {
+          const owners = assignments.filter(
+            (a) => a.subject_id === asg.subject_id && a.arm_id === asg.arm_id);
+          if (owners.length === 0) return null;
+          return (
+            <p className="text-xs text-sanction bg-sanction/5 border border-sanction/30 rounded px-2 py-1.5">
+              Already assigned to {owners.map((o) => o.teacher_name).join(" and ")}.
+              Assigning another teacher will ask you to confirm co-teaching.
+            </p>
+          );
+        })()}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+          <select data-field="asg-teacher" value={asg.teacher_id}
+                  onChange={(e) => setAsg({ ...asg, teacher_id: e.target.value })}
+                  className="rounded border border-line px-2 py-1.5 text-sm bg-white">
+            <option value="">Teacher…</option>
+            {(all ?? []).filter((u) => u.role === "teacher" && u.is_active).map((u) => (
+              <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>
+            ))}
+          </select>
+          <select data-field="asg-subject" value={asg.subject_id}
+                  onChange={(e) => setAsg({ ...asg, subject_id: e.target.value })}
+                  className="rounded border border-line px-2 py-1.5 text-sm bg-white">
+            <option value="">Subject…</option>
+            {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <select data-field="asg-class" value={asg.arm_id}
+                  onChange={(e) => setAsg({ ...asg, arm_id: e.target.value })}
+                  className="rounded border border-line px-2 py-1.5 text-sm bg-white">
+            <option value="">Class…</option>
+            {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+          </select>
+          <button onClick={() => addAssignment(false)} disabled={busy !== null}
+                  className="btn-primary">
+            {busy === "assign" ? "Assigning…" : "Assign"}
+          </button>
+        </div>
+        {(all ?? []).filter((u) => u.role === "teacher").length === 0 && (
+          <p className="text-xs text-ink-soft">
+            Create a teacher account first, then assign their subjects here.
+          </p>
+        )}
+      </section>}
+
       {/* create form */}
-      <section className="rounded-lg border border-line bg-card p-4 space-y-3 max-w-3xl">
-        <p className="text-sm font-medium">New account</p>
+      {adding && (
+      <Panel wide title="New account" onClose={() => setAdding(false)}>
+      <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) createUser(); }}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="block">
             <span className="block text-xs text-ink-soft mb-1">Role</span>
@@ -507,172 +679,20 @@ export default function UsersPage() {
         )}
 
         <div className="flex items-center gap-3">
-          <button onClick={createUser} disabled={busy !== null}
+          <button type="submit" disabled={busy !== null}
                   className="btn-primary">
             {busy === "create" ? "Creating…" : "Create account"}
           </button>
         </div>
-      </section>
-
-      {/* teaching assignments: the admin's work, so the proprietor is not shown it here */}
-      {!owns && <section className="rounded-lg border border-line bg-card p-4 space-y-3 max-w-3xl">
-        <div>
-          <p className="text-sm font-medium">Teaching assignments</p>
-          <p className="text-xs text-ink-soft">
-            A teacher can only enter or view scores for the subjects and classes
-            assigned here — nobody can alter another teacher&apos;s marks. Admins
-            are not restricted and can correct any sheet.
-          </p>
-        </div>
-
-        {assignments.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {assignments.map((a) => {
-              const shared = assignments.filter(
-                (x) => x.subject_id === a.subject_id && x.arm_id === a.arm_id).length > 1;
-              return (
-              <span key={a.id}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
-                      shared ? "border-brass bg-brass/15" : "border-line bg-paper"}`}>
-                <b>{a.teacher_name}</b> · {a.subject_name} · {a.class_label}
-                {shared && <span className="text-ink-soft">(co-taught)</span>}
-                <button
-                  onClick={async () => {
-                    if (await ask(`Remove ${a.teacher_name} from ${a.subject_name} (${a.class_label})?`, { yes: "Remove", danger: true }))
-                      removeAssignment(a.id, a.teacher_name);
-                  }}
-                  disabled={busy !== null}
-                  aria-label="Remove assignment"
-                  className="text-ink-soft hover:text-sanction disabled:opacity-40"
-                >
-                  ×
-                </button>
-              </span>
-              );
-            })}
-          </div>
-        )}
-
-        {asg.subject_id && asg.arm_id && (() => {
-          const owners = assignments.filter(
-            (a) => a.subject_id === asg.subject_id && a.arm_id === asg.arm_id);
-          if (owners.length === 0) return null;
-          return (
-            <p className="text-xs text-sanction bg-sanction/5 border border-sanction/30 rounded px-2 py-1.5">
-              Already assigned to {owners.map((o) => o.teacher_name).join(" and ")}.
-              Assigning another teacher will ask you to confirm co-teaching.
-            </p>
-          );
-        })()}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
-          <select data-field="asg-teacher" value={asg.teacher_id}
-                  onChange={(e) => setAsg({ ...asg, teacher_id: e.target.value })}
-                  className="rounded border border-line px-2 py-1.5 text-sm bg-white">
-            <option value="">Teacher…</option>
-            {users.filter((u) => u.role === "teacher" && u.is_active).map((u) => (
-              <option key={u.id} value={u.id}>{u.first_name} {u.last_name}</option>
-            ))}
-          </select>
-          <select data-field="asg-subject" value={asg.subject_id}
-                  onChange={(e) => setAsg({ ...asg, subject_id: e.target.value })}
-                  className="rounded border border-line px-2 py-1.5 text-sm bg-white">
-            <option value="">Subject…</option>
-            {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          <select data-field="asg-class" value={asg.arm_id}
-                  onChange={(e) => setAsg({ ...asg, arm_id: e.target.value })}
-                  className="rounded border border-line px-2 py-1.5 text-sm bg-white">
-            <option value="">Class…</option>
-            {arms.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-          </select>
-          <button onClick={() => addAssignment(false)} disabled={busy !== null}
-                  className="btn-primary">
-            {busy === "assign" ? "Assigning…" : "Assign"}
-          </button>
-        </div>
-        {users.filter((u) => u.role === "teacher").length === 0 && (
-          <p className="text-xs text-ink-soft">
-            Create a teacher account above first, then assign their subjects here.
-          </p>
-        )}
-      </section>}
-
-      {/* list */}
-      <div className="flex flex-wrap gap-1.5">
-        <button onClick={() => setFilter("")}
-                className={`rounded-full border px-3 py-1 text-xs ${!filter ? "bg-ink text-white border-ink" : "border-line bg-white text-ink-soft"}`}>
-          All
-        </button>
-        {ROLES.map((r) => (
-          <button key={r.value} onClick={() => setFilter(r.value)}
-                  className={`rounded-full border px-3 py-1 text-xs ${filter === r.value ? "bg-ink text-white border-ink" : "border-line bg-white text-ink-soft"}`}>
-            {r.label}s
-          </button>
-        ))}
-      </div>
-
-      <input id="accounts" type="search" aria-label="Find an account" value={find} onChange={(e) => setFind(e.target.value)}
-             placeholder="Name, email or phone" className="w-full sm:w-72 scroll-mt-24 rounded-md border border-line bg-white px-3 py-2 text-sm" />
-      {foundUsers.length === 0 && users.length > 0 && <p className="rounded-lg border border-dashed border-line p-6 text-sm text-ink-soft">No account matches that search.</p>}
-
-      {/* ---- phones: one card per account ---- */}
-      <ul className="md:hidden space-y-2">
-        {people.shown.map((u) => (
-          <li key={u.id} className="rounded-xl border border-line bg-card p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="font-medium">{u.first_name} {u.last_name}{phoneBadge(u)}</p>
-                <p className="text-xs text-ink-soft break-all mt-0.5">{u.email}{emailBadge(u)}</p>
-                <p className="text-xs text-ink-soft mt-0.5">{ROLE_LABEL[u.role] ?? u.role}</p>
-              </div>
-              <span className="shrink-0">{statusBadge(u)}</span>
-            </div>
-            <div className="mt-2 pt-2 border-t border-line flex flex-wrap gap-x-4 gap-y-2 text-sm">
-              {rowActions(u)}
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      {/* ---- tablet / desktop: the full table ---- */}
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-line bg-card">
-        <table className="table-premium min-w-full text-sm">
-          <thead>
-            <tr className="bg-ink text-white text-left">
-              <th className="px-3 py-2 font-medium">Name</th>
-              <th className="px-3 py-2 font-medium">Email</th>
-              <th className="px-3 py-2 font-medium">Role</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {people.shown.map((u, i) => (
-              <tr key={u.id} className={i % 2 ? "bg-paper" : "bg-card"}>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  {u.first_name} {u.last_name}{phoneBadge(u)}
-                </td>
-                <td className="px-3 py-2">{u.email}{emailBadge(u)}</td>
-                <td className="px-3 py-2">{ROLE_LABEL[u.role] ?? u.role}</td>
-                <td className="px-3 py-2">{statusBadge(u)}</td>
-                <td className="px-3 py-2 text-right">
-                  <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
-                    {rowActions(u)}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <Pager {...people.pager} label="accounts" top="accounts" />
+      </form>
+      </Panel>
+      )}
 
       {/* correct a mistake in an account */}
       {editing && (
         <Panel title={`Edit ${editing.first_name} ${editing.last_name}`} sub={ROLE_LABEL[editing.role] ?? editing.role}
                onClose={() => setEditing(null)}>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) saveEdit(); }}>
+          <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) saveEdit(); }}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block">
                 <span className="block text-sm mb-1">First name</span>
@@ -715,7 +735,7 @@ export default function UsersPage() {
         <Panel title={`Children of ${wardsFor.first_name} ${wardsFor.last_name}`} sub={wardsFor.email}
                onClose={() => { setWardsFor(null); setWardList(null); }}>
           <div className="space-y-3">
-          {wardList === null && <p className="text-sm text-ink-soft">Loading…</p>}
+          {wardList === null && <LoadingLines />}
 
           {wardList && wardList.length === 0 && (
             <p className="text-sm text-sanction">

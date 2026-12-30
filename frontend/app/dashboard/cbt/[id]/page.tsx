@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import { LoadingPage } from "@/components/Loading";
 
 type Option = { id: string; text: string };
 type Question = {
@@ -277,8 +278,7 @@ export default function CBTBuilder() {
   }
 
   if (!exam) {
-    return <div className="grid place-items-center py-20 text-ink-soft text-sm">
-      <span className="spinner" /> Loading…</div>;
+    return <LoadingPage />;
   }
 
   const isDraft = exam.status === "draft";

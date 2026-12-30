@@ -5,6 +5,7 @@ import { api, ApiError, type User } from "@/lib/api";
 import { cachedGet } from "@/lib/offline/offlineApi";
 import { EmptyState, PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { LoadingRows } from "@/components/Loading";
 
 type Detail = { field: string; old: string | null; new: string | null };
 type Entry = {
@@ -182,7 +183,7 @@ export default function ActivityPage() {
       </div>
 
       {error && <p role="alert" className="text-sm text-sanction">{error}</p>}
-      {entries === null && !error && <p className="text-sm text-ink-soft">Loading…</p>}
+      {entries === null && !error && <LoadingRows />}
       {entries?.length === 0 && (
         <EmptyState title="Nothing here"
                     hint={filtered ? "No activity matches these choices. Press Clear to see everything." : "Payments, scores and changes will appear here as people work."} />

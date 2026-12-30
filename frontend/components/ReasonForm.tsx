@@ -10,7 +10,7 @@ export default function ReasonForm({ title, action, initial = "", hint = "e.g. t
 }) {
   const [reason, setReason] = useState(initial);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (!busy && !missing([[reason.trim().length < 5, "reason", "Say why, in a few words."]])) onSubmit(reason.trim()); }}
+    <form noValidate onSubmit={(e) => { e.preventDefault(); if (!busy && !missing([[reason.trim().length < 5, "reason", "Say why, in a few words."]])) onSubmit(reason.trim()); }}
           className="w-full rounded-md border border-sanction/40 bg-sanction/5 p-3 space-y-2">
       <label className="block">
         <span className="block text-sm font-medium text-ink mb-1">{title}</span>

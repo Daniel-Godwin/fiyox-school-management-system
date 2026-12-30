@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { cachedGet, putCache, queuedPost } from "@/lib/offline/offlineApi";
+import { LoadingRows } from "@/components/Loading";
 
 export type RatingKind = "affective" | "psychomotor";
 type Student = {
@@ -117,7 +118,7 @@ export default function RatingsGrid({ kind, armId, termId, label, onClose }: {
           )}
         </p>
       )}
-      {!grid && !problem && <p className="text-sm text-ink-soft">Loading…</p>}
+      {!grid && !problem && <LoadingRows />}
       {grid && traits.length === 0 && (
         <p className="text-sm">
           The school has no {kind === "affective" ? "character traits" : "skills"} to rate yet. The admin adds them under School setup.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { api, ApiError, me } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import { LoadingPage } from "@/components/Loading";
 
 type Option = { id: string; text: string };
 type Question = { id: string; type: string; text: string; marks: number; options: Option[] };
@@ -271,7 +272,7 @@ export default function TakeCBT() {
 
   // ---- review screen ----
   if (reviewId) {
-    if (!review) return <div className="grid place-items-center py-20 text-ink-soft text-sm"><span className="spinner" /> Loading…</div>;
+    if (!review) return <LoadingPage />;
     return (
       <div className="max-w-2xl space-y-5">
         <header>

@@ -133,9 +133,13 @@ button, a, select, input, textarea, .card, [role="button"] {
 button:not(:disabled):hover, [role="button"]:not([aria-disabled="true"]):hover {
   transform: translateY(-1px);
 }
-button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active {
-  transform: translateY(0);
+/* pressed: it answers the finger at once, before anything is sent */
+button:not(:disabled):active, a:active, [role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.98); opacity: 0.8; transition-duration: 0s;
 }
+button, a, label, select, input, [role="button"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tabs { scrollbar-width: none; background: none !important; }
+.tabs::-webkit-scrollbar { display: none; }
 button:disabled {
   cursor: not-allowed;
 }

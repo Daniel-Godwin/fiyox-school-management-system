@@ -1,6 +1,6 @@
-import FiyoxLoader from "@/components/FiyoxLoader";
+import { LoadingPage } from "@/components/Loading";
 
-// Shown automatically by Next.js while a dashboard route is loading.
+// Shown at once when a menu item is pressed, while the screen is fetched.
 export default function DashboardLoading() {
-  return <FiyoxLoader fullScreen label="Loading your workspace…" />;
+  return <LoadingPage />;
 }
