@@ -334,6 +334,31 @@ async def _facts(db: AsyncSession, a: Approval) -> tuple[str, list[str]]:
     return r.label, facts
 
 
+async def gather(db: AsyncSession, rows: list[Approval]) -> list:
+    """Load what `view` looks up, one trip per kind of record instead of several
+    per request. Keep the result while the views are made: the session forgets
+    records nobody holds."""
+    held: list = []
+
+    async def fetch(model, ids: set[str]) -> list:
+        got = list((await db.execute(select(model).where(
+            model.id.in_(ids)))).scalars()) if ids else []
+        held.extend(got)
+        return got
+
+    by_model: dict = {}
+    for a in rows:
+        by_model.setdefault(_MODEL[a.kind], set()).add(a.record_id)
+    payments = await fetch(Payment, by_model.pop(Payment, set()))
+    bills = await fetch(Invoice, by_model.pop(Invoice, set()) | {p.invoice_id for p in payments})
+    await fetch(Student, by_model.pop(Student, set()) | {i.student_id for i in bills})
+    for model, ids in by_model.items():
+        await fetch(model, ids)
+    await fetch(User, {x for a in rows for x in (a.requested_by, a.decided_by) if x}
+                | {p.received_by for p in payments if p.received_by})
+    return held
+
+
 async def view(db: AsyncSession, a: Approval, viewer: User | None, actor: str) -> dict:
     about, facts = await _facts(db, a)
     return {

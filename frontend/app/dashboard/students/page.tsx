@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import Pager, { matches, usePages } from "@/components/Pager";
 import LeaveForm from "@/components/LeaveForm";
 import { ngn, nice } from "@/lib/due";
 import { useToast } from "@/components/Toast";
@@ -175,10 +176,8 @@ export default function StudentsPage() {
   const gone = (students?.length ?? 0) - inSchool;
   const classOf = (id: string | null) => arms.find((a) => a.id === id)?.label ?? "";
   const shown = (students ?? []).filter((s) => s.is_active === (view === "in")).filter((s) =>
-    `${s.admission_number} ${s.first_name} ${s.last_name}`
-      .toLowerCase()
-      .includes(q.toLowerCase()),
-  );
+    matches(q, s.admission_number, s.first_name, s.last_name));
+  const list = usePages(shown, `${view}|${q}`);
 
   return (
     <div className="max-w-4xl">
@@ -355,7 +354,7 @@ export default function StudentsPage() {
 
       {students && (
         <>
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div id="register" className="mt-6 flex flex-wrap gap-2 scroll-mt-24">
           {([["in", `In school (${inSchool})`], ["left", `Left (${gone})`]] as const).map(([key, label]) => (
             <button key={key} onClick={() => { setView(key); setSelected([]); setLeaving(false); }} aria-pressed={view === key}
                     className={`rounded-full border px-4 py-1.5 text-sm font-medium ${view === key ? "border-ink bg-ink text-white" : "border-line bg-card hover:bg-paper"}`}>
@@ -396,7 +395,7 @@ export default function StudentsPage() {
 
         {view === "left" && (
           <ul className="mt-4 space-y-2">
-            {shown.map((s) => (
+            {list.shown.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-card p-3">
                 <div className="min-w-0 grow basis-56">
                   <p className="font-medium break-words">{s.first_name} {s.last_name}</p>
@@ -432,7 +431,7 @@ export default function StudentsPage() {
         {view === "in" && <>
         {/* ---- phones: one tappable card per student (no sideways scroll) ---- */}
         <ul className="md:hidden mt-4 space-y-2">
-          {shown.map((s) => {
+          {list.shown.map((s) => {
             const on = selected.includes(s.id);
             return (
               <li
@@ -481,7 +480,7 @@ export default function StudentsPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((s, i) => (
+              {list.shown.map((s, i) => (
                 <tr key={s.id} className={i % 2 ? "bg-paper/60" : ""}>
                   <td className="px-3 py-2.5">
                     <input type="checkbox" checked={selected.includes(s.id)}
@@ -514,6 +513,7 @@ export default function StudentsPage() {
           </table>
         </div>
         </>}
+        <div className="mt-3"><Pager {...list.pager} label="students" top="register" /></div>
         </>
       )}
     </div>

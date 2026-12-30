@@ -13,7 +13,7 @@ from app.models.fees import (
     FeeStructure, Invoice, Payment, InvoiceStatus,
 )
 from app.services.audit import record_audit
-from app.services.due import position
+from app.services.due import paid_by_bill, plans, position
 from app.services.scholarships import standing, words, worth
 from app.services.payments import (
     BACKDATE_DAYS, RESERVED_PREFIXES, MoneyRefused, check_not_future, move_credit,
@@ -38,80 +38,101 @@ def status_for(amount: float, discount: float, paid: float) -> InvoiceStatus:
     return InvoiceStatus.UNPAID if paid <= 0 else InvoiceStatus.PART_PAID
 
 
-async def invoice_breakdown(db: AsyncSession, inv: Invoice) -> list[dict]:
-    """What an invoice's total is made up of, shown by default.
+# more ids than this and it is quicker to ask for the whole school
+_FEW = 200
 
-    Order of trust:
 
-    1. **Stored lines** (`invoice_items`) — snapshotted when the invoice was
-       issued. Authoritative: exactly what the parent was billed.
-    2. **Derived from the class's fee categories** — for invoices issued before
-       Fiyox stored lines. The categories and amounts set up for the student's
-       class and term ARE the breakdown.
-
-    A parent should always see what the fees are for. So when the categories do
-    not add up to the exact invoice total — because of a discount, a rounding,
-    or a fee edited after billing — we do not throw the whole breakdown away.
-    We show the categories AND reconcile the gap as one honest line
-    ("Discount applied" when the bill is lower, "Other / adjustment" when it is
-    higher), so the lines always sum to the amount actually billed.
-    """
-    from app.models.fees import FeeCategory, FeeStructure, InvoiceItem
-
-    stored = (await db.execute(select(InvoiceItem).where(
-        InvoiceItem.invoice_id == inv.id,
-        InvoiceItem.deleted_at.is_(None)))).scalars().all()
-    if stored:
-        return [{"name": r.category_name, "amount": r.amount}
-                for r in sorted(stored, key=lambda x: (-x.amount, x.category_name))]
-
-    student = await db.get(Student, inv.student_id)
-    arm = (await db.get(ClassArm, student.current_arm_id)
-           if student and student.current_arm_id else None)
-    if not arm:
-        return []
-
-    structures = (await db.execute(select(FeeStructure).where(
-        FeeStructure.school_id == inv.school_id,
-        FeeStructure.class_id == arm.class_id,
-        FeeStructure.term_id == inv.term_id))).scalars().all()
-    if not structures:
-        return []
-
-    names = {c.id: c.name for c in (await db.execute(select(FeeCategory).where(
-        FeeCategory.school_id == inv.school_id))).scalars().all()}
-    lines = [{"name": names.get(s.category_id, "Fee"), "amount": float(s.amount)}
-             for s in structures if float(s.amount) != 0]
-    lines.sort(key=lambda x: (-x["amount"], x["name"]))
-
-    # reconcile the categories to the amount actually billed, so the breakdown
-    # always adds up — a discount or a later fee tweak becomes its own line
-    billed = round(float(inv.amount), 2)
-    cat_total = round(sum(l["amount"] for l in lines), 2)
-    diff = round(billed - cat_total, 2)
-    if diff < 0:
-        lines.append({"name": "Discount applied", "amount": diff})
-    elif diff > 0:
-        lines.append({"name": "Other / adjustment", "amount": diff})
-
+def _reconciled(lines: list[dict], billed: float) -> list[dict]:
+    """The class's fees, made to add up to what was billed: a discount or a later
+    change of fee becomes its own line."""
+    lines = sorted(lines, key=lambda x: (-x["amount"], x["name"]))
+    diff = round(round(billed, 2) - round(sum(ln["amount"] for ln in lines), 2), 2)
+    if diff:
+        lines.append({"name": "Discount applied" if diff < 0 else "Other / adjustment",
+                      "amount": diff})
     return lines
 
 
+async def breakdowns(db: AsyncSession, school_id: str,
+                     invoices: list[Invoice]) -> dict[str, list[dict]]:
+    """What each bill's total is made up of, in a few trips however many bills.
+
+    Order of trust:
+
+    1. **Stored lines** (`invoice_items`), kept when the bill was issued: exactly
+       what the parent was billed.
+    2. **The class's fees for the term**, for bills issued before Fiyox stored
+       lines. A parent should always see what the fees are for, so a gap is shown
+       as one honest line and the lines always sum to the amount billed.
+    """
+    from app.models.fees import FeeCategory, FeeStructure, InvoiceItem
+
+    out: dict[str, list[dict]] = {i.id: [] for i in invoices}
+    stmt = select(InvoiceItem.invoice_id, InvoiceItem.category_name, InvoiceItem.amount).where(
+        InvoiceItem.school_id == school_id, InvoiceItem.deleted_at.is_(None))
+    if len(out) <= _FEW:
+        stmt = stmt.where(InvoiceItem.invoice_id.in_(out))
+    for bill, name, amount in (await db.execute(stmt)).all():
+        if bill in out:
+            out[bill].append({"name": name, "amount": amount})
+    for lines in out.values():
+        lines.sort(key=lambda x: (-x["amount"], x["name"]))
+
+    bare = [i for i in invoices if not out[i.id]]
+    if not bare:
+        return out
+    who = select(Student.id, ClassArm.class_id).join(
+        ClassArm, ClassArm.id == Student.current_arm_id).where(Student.school_id == school_id)
+    if len(bare) <= _FEW:
+        who = who.where(Student.id.in_({i.student_id for i in bare}))
+    class_of = dict((await db.execute(who)).all())
+    names = dict((await db.execute(select(FeeCategory.id, FeeCategory.name).where(
+        FeeCategory.school_id == school_id))).all())
+    fees: dict[tuple[str, str], list] = {}
+    for f in (await db.execute(select(FeeStructure).where(
+            FeeStructure.school_id == school_id,
+            FeeStructure.term_id.in_({i.term_id for i in bare})))).scalars():
+        fees.setdefault((f.class_id, f.term_id), []).append(f)
+    for i in bare:
+        found = fees.get((class_of.get(i.student_id), i.term_id))
+        if found:
+            out[i.id] = _reconciled(
+                [{"name": names.get(f.category_id, "Fee"), "amount": float(f.amount)}
+                 for f in found if float(f.amount) != 0], float(i.amount))
+    return out
+
+
+async def invoice_breakdown(db: AsyncSession, inv: Invoice) -> list[dict]:
+    return (await breakdowns(db, inv.school_id, [inv]))[inv.id]
+
+
+async def invoice_views(db: AsyncSession, school_id: str, invoices: list[Invoice],
+                        items: bool = True) -> list[dict]:
+    """Bills as people see them. The number of trips to the database does not
+    grow with the number of bills."""
+    if not invoices:
+        return []
+    ids = [i.id for i in invoices] if len(invoices) <= _FEW else None
+    paid = await paid_by_bill(db, school_id, ids=ids)
+    lines = await breakdowns(db, school_id, invoices) if items else {}
+    dates = await plans(db, school_id)
+    out = []
+    for inv in invoices:
+        got = paid.get(inv.id, 0.0)
+        out.append({
+            "id": inv.id, "student_id": inv.student_id, "term_id": inv.term_id,
+            "invoice_number": inv.invoice_number, "amount": inv.amount,
+            "discount": inv.discount, "scholarship": bool(inv.scholarship_id), "paid": got,
+            "balance": round(inv.amount - inv.discount - got, 2),
+            "status": inv.status, "due_date": inv.due_date,
+            "items": lines.get(inv.id, []),
+            **position(inv, dates.get(inv.term_id), got),
+        })
+    return out
+
+
 async def invoice_view(db: AsyncSession, inv: Invoice) -> dict:
-    paid = await paid_total(db, inv.id)
-
-    # what the total is made up of — stored lines, or safely derived
-    lines = await invoice_breakdown(db, inv)
-
-    return {
-        "id": inv.id, "student_id": inv.student_id, "term_id": inv.term_id,
-        "invoice_number": inv.invoice_number, "amount": inv.amount,
-        "discount": inv.discount, "scholarship": bool(inv.scholarship_id), "paid": round(paid, 2),
-        "balance": round(inv.amount - inv.discount - paid, 2),
-        "status": inv.status, "due_date": inv.due_date,
-        "items": lines,
-        **position(inv, (await db.get(Term, inv.term_id)).fee_plan, paid),
-    }
+    return (await invoice_views(db, inv.school_id, [inv]))[0]
 
 
 async def replace_invoice_lines(db: AsyncSession, inv: Invoice,

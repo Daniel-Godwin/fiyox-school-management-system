@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { PageHeader } from "@/components/ui";
 import { useIsProprietor } from "@/lib/useCanEditMoney";
 import NavIcon from "@/components/NavIcons";
+import Pager, { matches, usePages } from "@/components/Pager";
 
 type Role = "proprietor" | "principal" | "school_admin" | "bursar" | "teacher" | "parent" | "student";
 type UserRow = {
@@ -13,6 +14,7 @@ type UserRow = {
   phone: string | null; phone_verified: boolean; email_verified: boolean;
   is_active: boolean;
 };
+
 type Student = { id: string; admission_number: string; first_name: string; last_name: string };
 type Arm = { id: string; label: string };
 type Subject = { id: string; name: string };
@@ -43,6 +45,8 @@ export default function UsersPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [filter, setFilter] = useState<Role | "">("");
+  const [find, setFind] = useState("");
+  const [wardFind, setWardFind] = useState("");
   const [form, setForm] = useState({
     email: "", role: "teacher" as Role, first_name: "", last_name: "",
     phone: "", password: "", student_id: "", ward_ids: [] as string[],
@@ -370,6 +374,14 @@ export default function UsersPage() {
     };
   }, [users]);
 
+  const foundUsers = useMemo(() => users.filter((u) => matches(find, u.first_name, u.last_name, u.email, u.phone)), [users, find]);
+  const people = usePages(foundUsers, `${filter}|${find}`);
+  // a big school has too many children to show at once: those chosen, then what the search finds
+  const wardChoices = [
+    ...students.filter((s) => form.ward_ids.includes(s.id)),
+    ...students.filter((s) => !form.ward_ids.includes(s.id) && matches(wardFind, s.first_name, s.last_name, s.admission_number)).slice(0, 30),
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader icon={<NavIcon name="users" className="h-5 w-5" />}
@@ -456,15 +468,19 @@ export default function UsersPage() {
         {form.role === "parent" && (
           <div>
             <span className="block text-xs text-ink-soft mb-1">Wards (tap to select)</span>
+            {students.length > 30 && (
+              <input type="search" aria-label="Find a child" value={wardFind} onChange={(e) => setWardFind(e.target.value)}
+                     placeholder="Type a child's name or admission number" className="mb-2 w-full max-w-sm rounded border border-line bg-white px-2 py-1.5 text-sm" />
+            )}
             <div className="flex flex-wrap gap-1.5">
-              {students.map((s) => {
+              {wardChoices.map((s) => {
                 const on = form.ward_ids.includes(s.id);
                 return (
                   <button key={s.id} type="button" onClick={() => toggleWard(s.id)}
                           className={`rounded-full border px-3 py-1 text-xs ${
                             on ? "bg-ink text-white border-ink"
                                : "border-line bg-white text-ink-soft hover:border-ink"}`}>
-                    {s.first_name} {s.last_name}
+                    {s.first_name} {s.last_name} <span className="opacity-70 tabular">{s.admission_number}</span>
                   </button>
                 );
               })}
@@ -697,9 +713,13 @@ export default function UsersPage() {
         ))}
       </div>
 
+      <input id="accounts" type="search" aria-label="Find an account" value={find} onChange={(e) => setFind(e.target.value)}
+             placeholder="Name, email or phone" className="w-full sm:w-72 scroll-mt-24 rounded-md border border-line bg-white px-3 py-2 text-sm" />
+      {foundUsers.length === 0 && users.length > 0 && <p className="rounded-lg border border-dashed border-line p-6 text-sm text-ink-soft">No account matches that search.</p>}
+
       {/* ---- phones: one card per account ---- */}
       <ul className="md:hidden space-y-2">
-        {users.map((u) => (
+        {people.shown.map((u) => (
           <li key={u.id} className="rounded-xl border border-line bg-card p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -729,7 +749,7 @@ export default function UsersPage() {
             </tr>
           </thead>
           <tbody>
-            {users.map((u, i) => (
+            {people.shown.map((u, i) => (
               <tr key={u.id} className={i % 2 ? "bg-paper" : "bg-card"}>
                 <td className="px-3 py-2 whitespace-nowrap">
                   {u.first_name} {u.last_name}{phoneBadge(u)}
@@ -747,6 +767,7 @@ export default function UsersPage() {
           </tbody>
         </table>
       </div>
+      <Pager {...people.pager} label="accounts" top="accounts" />
     </div>
   );
 }

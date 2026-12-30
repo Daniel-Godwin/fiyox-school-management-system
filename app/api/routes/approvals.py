@@ -42,6 +42,7 @@ async def list_approvals(db: DbDep, user: Annotated[User, View]):
         Approval.school_id == school_id,
         or_(Approval.decision.is_(None), Approval.decided_at >= since))
         .order_by(Approval.created_at.desc()).limit(200))).scalars().all()
+    held = await approvals.gather(db, list(rows))      # noqa: F841 (see gather)
     out = [await approvals.view(db, a, user, actor_id(user)) for a in rows]
     return {"waiting": [a for a in out if not a["decision"]][::-1],      # oldest first
             "decided": [a for a in out if a["decision"]]}

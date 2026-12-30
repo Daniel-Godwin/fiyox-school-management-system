@@ -1,4 +1,5 @@
 """Result-engine endpoints: configure components, enter scores, compute, view/print."""
+import uuid
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -201,6 +202,12 @@ async def enter_scores(
                 TermResult.term_id == payload.term_id))).scalars().all()
                 if tr.approval_status == "approved" or tr.is_published}
 
+    sheet = {(e.student_id, e.component_id): e for e in (await db.execute(
+        select(ScoreEntry).where(
+            ScoreEntry.school_id == school_id,
+            ScoreEntry.student_id.in_([r.student_id for r in payload.rows]),
+            ScoreEntry.subject_id == payload.subject_id,
+            ScoreEntry.term_id == payload.term_id))).scalars()}
     written = locked_skipped = stale_skipped = 0
     for row in payload.rows:
         if row.student_id in locked:
@@ -213,12 +220,7 @@ async def enter_scores(
             if component_id not in valid_components:
                 stale_skipped += 1
                 continue
-            existing = (await db.execute(select(ScoreEntry).where(
-                ScoreEntry.school_id == school_id,
-                ScoreEntry.student_id == row.student_id,
-                ScoreEntry.subject_id == payload.subject_id,
-                ScoreEntry.term_id == payload.term_id,
-                ScoreEntry.component_id == component_id))).scalars().first()
+            existing = sheet.get((row.student_id, component_id))
             if existing:
                 # the student may have changed arm since this row was written;
                 # keep the stamp current so reports and exports stay coherent
@@ -234,13 +236,12 @@ async def enter_scores(
                     existing.score = score
                     existing.updated_by = user.id
             else:
-                entry = ScoreEntry(
-                    school_id=school_id, student_id=row.student_id,
+                entry = sheet[row.student_id, component_id] = ScoreEntry(
+                    id=str(uuid.uuid4()), school_id=school_id, student_id=row.student_id,
                     subject_id=payload.subject_id, arm_id=payload.arm_id,
                     term_id=payload.term_id, component_id=component_id, score=score,
                     created_by=user.id)
                 db.add(entry)
-                await db.flush()
                 await record_audit(
                     db, school_id=school_id, user_id=user.id, action="create",
                     table_name="score_entries", record_id=entry.id,

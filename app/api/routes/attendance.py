@@ -80,14 +80,14 @@ async def mark_attendance(
 
     ip = request.client.host if request.client else None
     created = updated = unchanged = 0
+    already = {a.student_id: a for a in (await db.execute(select(Attendance).where(
+        Attendance.school_id == school_id, Attendance.date == payload.date,
+        Attendance.student_id.in_(student_ids)))).scalars()} if student_ids else {}
 
     for rec in payload.records:
         am, pm = _resolve_sessions(rec)
         legacy = _legacy_status(rec, am)
-        existing = (await db.execute(select(Attendance).where(
-            Attendance.school_id == school_id,
-            Attendance.student_id == rec.student_id,
-            Attendance.date == payload.date))).scalars().first()
+        existing = already.get(rec.student_id)
         if existing:
             changes = {}
             if existing.morning_status != am:
@@ -108,11 +108,12 @@ async def mark_attendance(
             else:
                 unchanged += 1
         else:
-            db.add(Attendance(
+            a = already[rec.student_id] = Attendance(
                 school_id=school_id, student_id=rec.student_id,
                 arm_id=payload.arm_id, date=payload.date,
                 status=legacy, morning_status=am, afternoon_status=pm,
-                remark=rec.remark, recorded_by=user.id, created_by=user.id))
+                remark=rec.remark, recorded_by=user.id, created_by=user.id)
+            db.add(a)
             created += 1
 
     await db.commit()
