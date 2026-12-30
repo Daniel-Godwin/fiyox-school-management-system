@@ -1,6 +1,6 @@
 "use client";
 
-import { FitNumber } from "@/components/Panels";
+import FinanceReport, { type Days } from "@/components/FinanceReport";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
@@ -11,12 +11,6 @@ import NavIcon from "@/components/NavIcons";
 import { askApproval, failure, SENT, type Kind } from "@/lib/approvals";
 import ReasonForm from "@/components/ReasonForm";
 
-type Overview = {
-  start: string; end: string;
-  fee_income: number; other_income: number; income_total: number;
-  expenses: number; payroll: number; outflow: number; net: number;
-  expenses_by_category: { category: string; amount: number }[];
-};
 type Cancelled = { on: string; reason: string | null } | null;
 type Category = { id: string; name: string };
 type Expense = { id: string; spent_on: string; category: string | null; description: string; amount: number; payee: string | null; method: string; cancelled: Cancelled; waiting: boolean };
@@ -29,21 +23,12 @@ const today = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
-function Stat({ label, value, tone = "ink" }: { label: string; value: string; tone?: "ink" | "ledger" | "sanction" }) {
-  const t = { ink: "text-ink", ledger: "text-ledger", sanction: "text-sanction" }[tone];
-  return (
-    <div className="bg-card border border-line rounded-xl p-4">
-      <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <div className="mt-1"><FitNumber max="1.25rem" className={t}>{value}</FitNumber></div>
-    </div>
-  );
-}
-
 export default function FinancePage() {
   const { ok, err } = useToast();
   const canEdit = useCanEditMoney();
   const owns = useIsProprietor();
-  const [ov, setOv] = useState<Overview | null>(null);
+  const [days, setDays] = useState<Days | null>(null);     // the period the report shows
+  const [version, setVersion] = useState(0);               // goes up when an entry is added
   const [tab, setTab] = useState<"expenses" | "income">("expenses");
   const [cats, setCats] = useState<Category[]>([]);
   const [expenses, setExpenses] = useState<{ total: number; expenses: Expense[] } | null>(null);
@@ -53,12 +38,16 @@ export default function FinancePage() {
   const [inc, setInc] = useState({ received_on: today(), source: "", description: "", amount: "", method: "cash" });
   const [newCat, setNewCat] = useState("");
 
-  const loadOv = useCallback(() => { api<Overview>("/api/finance/overview").then(setOv).catch(() => err("Could not load overview")); }, [err]);
-  const loadExp = useCallback(() => { api<{ total: number; expenses: Expense[] }>("/api/finance/expenses").then(setExpenses).catch(() => {}); }, []);
-  const loadInc = useCallback(() => { api<{ total: number; income: Income[] }>("/api/finance/income").then(setIncome).catch(() => {}); }, []);
+  const loadOv = useCallback(() => setVersion((v) => v + 1), []);
+  const span = days ? `?start=${days.start}&end=${days.end}` : null;
+  const loadExp = useCallback(() => { if (span) api<{ total: number; expenses: Expense[] }>(`/api/finance/expenses${span}`).then(setExpenses).catch(() => {}); }, [span]);
+  const loadInc = useCallback(() => { if (span) api<{ total: number; income: Income[] }>(`/api/finance/income${span}`).then(setIncome).catch(() => {}); }, [span]);
   const loadCats = useCallback(() => { api<Category[]>("/api/finance/expense-categories").then(setCats).catch(() => {}); }, []);
 
-  useEffect(() => { loadOv(); loadExp(); loadInc(); loadCats(); }, [loadOv, loadExp, loadInc, loadCats]);
+  useEffect(() => { loadExp(); loadInc(); }, [loadExp, loadInc]);
+  useEffect(() => { loadCats(); }, [loadCats]);
+
+  const outside = (d: string) => !!days && (d < days.start || d > days.end);
 
   async function addExpense() {
     if (!exp.description.trim() || !exp.amount) return err("Enter a description and amount");
@@ -66,7 +55,7 @@ export default function FinancePage() {
       await api("/api/finance/expenses", { method: "POST", body: JSON.stringify({
         spent_on: exp.spent_on, category_id: exp.category_id || null, description: exp.description.trim(),
         amount: Number(exp.amount), payee: exp.payee.trim() || null, method: exp.method }) });
-      ok("Expense recorded."); setExp({ ...exp, description: "", amount: "", payee: "" }); loadExp(); loadOv();
+      ok(outside(exp.spent_on) ? "Expense recorded. Its date is outside the period shown." : "Expense recorded."); setExp({ ...exp, description: "", amount: "", payee: "" }); loadExp(); loadOv();
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not save"); }
   }
   async function addIncome() {
@@ -75,7 +64,7 @@ export default function FinancePage() {
       await api("/api/finance/income", { method: "POST", body: JSON.stringify({
         received_on: inc.received_on, source: inc.source.trim(), description: inc.description.trim() || null,
         amount: Number(inc.amount), method: inc.method }) });
-      ok("Income recorded."); setInc({ ...inc, source: "", description: "", amount: "" }); loadInc(); loadOv();
+      ok(outside(inc.received_on) ? "Income recorded. Its date is outside the period shown." : "Income recorded."); setInc({ ...inc, source: "", description: "", amount: "" }); loadInc(); loadOv();
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not save"); }
   }
   async function addCat() {
@@ -96,40 +85,21 @@ export default function FinancePage() {
     finally { setSaving(false); }
   }
 
-  if (!ov) return <div className="grid place-items-center py-20 text-ink-soft text-sm"><span className="spinner" /> Loading…</div>;
-  const maxCat = Math.max(1, ...ov.expenses_by_category.map((c) => c.amount));
-
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader icon={<NavIcon name="finance" className="h-5 w-5" />}
         title="Finance"
-        subtitle={`This month (${ov.start} to ${ov.end}).`}
+        subtitle="What came in, what went out and what is left, for any period."
         actions={
           (canEdit || owns) && <Link href="/dashboard/finance/payroll" className="shrink-0 btn-secondary">Payroll</Link>
         } />
 
-      {/* overview */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Stat label="Fee income" value={naira(ov.fee_income)} tone="ledger" />
-        <Stat label="Other income" value={naira(ov.other_income)} tone="ledger" />
-        <Stat label="Expenses + payroll" value={naira(ov.outflow)} tone="sanction" />
-        <Stat label="Net position" value={naira(ov.net)} tone={ov.net >= 0 ? "ledger" : "sanction"} />
-      </div>
+      <FinanceReport version={version} onDays={setDays} />
 
-      {ov.expenses_by_category.length > 0 && (
-        <div className="bg-card border border-line rounded-xl p-4 space-y-2">
-          <p className="text-xs text-ink-soft mb-1">Expenses by category</p>
-          {ov.expenses_by_category.map((c) => (
-            <div key={c.category} className="flex items-center gap-3 text-sm">
-              <span className="w-24 sm:w-44 shrink-0 text-ink-soft leading-snug break-words">{c.category}</span>
-              <div className="flex-1 h-5 rounded bg-paper border border-line overflow-hidden">
-                <div className="h-full bg-sanction/70" style={{ width: `${Math.max(2, Math.round(c.amount / maxCat * 100))}%` }} />
-              </div>
-              <span className="w-24 shrink-0 text-right tabular font-medium">{naira(c.amount)}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <div>
+        <h2 className="text-lg font-semibold">Entries</h2>
+        {days && <p className="text-sm text-ink-soft">Every expense and other income in the period above.</p>}
+      </div>
 
       {/* tabs */}
       <div className="flex gap-2">
@@ -179,7 +149,7 @@ export default function FinancePage() {
                   </Fragment>))}</tbody>
               </table>
             </div>
-          ) : <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-5">No expenses recorded yet.</p>}
+          ) : <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-5">No expenses in this period.</p>}
         </div>
       ) : (
         <div className="space-y-4">
@@ -215,7 +185,7 @@ export default function FinancePage() {
                   </Fragment>))}</tbody>
               </table>
             </div>
-          ) : <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-5">No other income recorded yet.</p>}
+          ) : <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-5">No other income in this period.</p>}
         </div>
       )}
     </div>

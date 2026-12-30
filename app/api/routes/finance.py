@@ -8,11 +8,11 @@ import calendar
 from datetime import date, datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import select
 
 from app.core.deps import DbDep, require_roles, tenant_scope
-from app.models.school import User, Role
+from app.models.school import School, User, Role
 from app.models.academics import Term
 from app.models.finance import (
     ExpenseCategory, Expense, IncomeEntry,
@@ -22,6 +22,8 @@ from app.models.approvals import EXPENSE, INCOME, PAYROLL, Approval
 from app.schemas import (
     ExpenseCategoryIn, ExpenseIn, IncomeIn, SalaryIn, PayrollRunIn, PayslipAdjustIn,
 )
+from app.services import finance_files, finance_report
+from app.services.receipts import person
 from app.services.finance import build_overview, generate_payslips
 from app.core.acting import actor_id
 from app.services.approvals import waiting_for
@@ -492,8 +494,61 @@ async def overview(db: DbDep, user: Annotated[User, OverviewRoles],
         if t.start_date and t.end_date:
             start, end = t.start_date, t.end_date
     if not start or not end:
-        today = date.today()
+        today = school_today()
         start = start or today.replace(day=1)
         end = end or today.replace(day=calendar.monthrange(today.year, today.month)[1])
     data = await build_overview(db, school_id, start, end)
     return data
+
+
+# ==================================================================
+# Reports for any period
+# ==================================================================
+@router.get("/periods")
+async def periods(db: DbDep, user: Annotated[User, OverviewRoles]):
+    return await finance_report.choices(db, tenant_scope(user))
+
+
+async def _report(db, school_id: str, period: str, start: date | None, end: date | None) -> dict:
+    try:
+        return await finance_report.report(db, school_id, period, start, end)
+    except MoneyRefused as e:
+        raise HTTPException(e.status, e.message)
+
+
+@router.get("/report")
+async def report(db: DbDep, user: Annotated[User, OverviewRoles],
+                 period: str = Query("this_month", max_length=60),
+                 start: date | None = Query(None), end: date | None = Query(None)):
+    """Money in, out and left. period is a key from /periods, or "dates"."""
+    return await _report(db, tenant_scope(user), period, start, end)
+
+
+def _file(content: bytes, r: dict, kind: str) -> Response:
+    media = {"pdf": "application/pdf",
+             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[kind]
+    return Response(content, media_type=media, headers={"Content-Disposition":
+                    f'attachment; filename="finance-report-{r["start"]}-to-{r["end"]}.{kind}"'})
+
+
+@router.get("/report.pdf")
+async def report_pdf(db: DbDep, user: Annotated[User, OverviewRoles],
+                     period: str = Query("this_month", max_length=60),
+                     start: date | None = Query(None), end: date | None = Query(None)):
+    school_id = tenant_scope(user)
+    r = await _report(db, school_id, period, start, end)
+    s = await db.get(School, school_id)
+    return _file(finance_files.build_pdf(
+        r, {"name": s.name, "address": s.address, "state": s.state, "color": s.primary_color,
+            "logo_url": s.logo_url}, person(user) or "", finance_report.nice(school_today())), r, "pdf")
+
+
+@router.get("/report.xlsx")
+async def report_xlsx(db: DbDep, user: Annotated[User, OverviewRoles],
+                      period: str = Query("this_month", max_length=60),
+                      start: date | None = Query(None), end: date | None = Query(None)):
+    school_id = tenant_scope(user)
+    r = await _report(db, school_id, period, start, end)
+    s = await db.get(School, school_id)
+    return _file(finance_files.build_xlsx(r, s.name, await finance_report.entries(
+        db, school_id, date.fromisoformat(r["start"]), date.fromisoformat(r["end"]))), r, "xlsx")
