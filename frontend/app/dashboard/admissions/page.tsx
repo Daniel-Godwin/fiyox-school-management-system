@@ -7,6 +7,7 @@ import { useToast } from "@/components/Toast";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import Panel from "@/components/Panel";
 
 type Applicant = {
   id: string; application_number: string; name: string; gender: string;
@@ -164,6 +165,9 @@ export default function AdmissionsPage() {
   ].map((f) => ({ ...f, value: cc[f.key] ?? 0 }));
   const funnelTotal = funnel.reduce((s, f) => s + f.value, 0) || 1;
 
+  const a = data.applicants.find((x) => x.id === openId);
+  const decided = a?.status === "admitted" || a?.status === "rejected";
+
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader icon={<NavIcon name="admissions" className="h-5 w-5" />}
@@ -228,36 +232,11 @@ export default function AdmissionsPage() {
             <p className="font-semibold">Reconcile applications</p>
             <p className="text-xs text-ink-soft">Propose decisions in bulk, then the principal approves. Nothing reaches applicants until approval.</p>
           </div>
-          <button onClick={() => setAutoOpen((o) => !o)}
+          <button onClick={() => setAutoOpen(true)}
                   className="shrink-0 btn-primary">
-            {autoOpen ? "Close" : "Auto by score"}
+            Auto by score
           </button>
         </div>
-        {autoOpen && (
-          <div className="rounded-lg border border-line bg-paper/50 p-3 space-y-3">
-            <p className="text-sm text-ink-soft">
-              Applicants who sat the entrance test are ranked by score. Those at or above the pass mark are
-              proposed for admission (up to the seats per class, if set); any above the mark but beyond the
-              seats are proposed for shortlisting; the rest are proposed as not successful.
-            </p>
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label className="block text-xs text-ink-soft mb-1">Pass mark (%)</label>
-                <input type="number" min={0} max={100} value={passMark} onChange={e => setPassMark(e.target.value)}
-                       className="w-24 rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs text-ink-soft mb-1">Seats per class (optional)</label>
-                <input type="number" min={1} value={seats} onChange={e => setSeats(e.target.value)} placeholder="no limit"
-                       className="w-32 rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
-              </div>
-              <button onClick={autoReconcile} disabled={busy}
-                      className="btn-primary">
-                {busy ? "Working…" : "Propose from scores"}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* pending principal approval */}
@@ -323,13 +302,12 @@ export default function AdmissionsPage() {
       ) : (
         <div className="space-y-2">
           {data.applicants.map((a) => {
-            const decided = a.status === "admitted" || a.status === "rejected";
             return (
             <div key={a.id} className="rounded-xl border border-line bg-card overflow-hidden">
               <div className="flex items-center gap-2 px-3 py-3">
                 <input type="checkbox" aria-label={`Select ${a.name}`} checked={sel.has(a.id)}
                        onChange={() => toggle(a.id)} className="h-4 w-4 shrink-0" />
-                <button onClick={() => { setOpenId(openId === a.id ? null : a.id); setAdmNo(""); setAdmArm(""); }}
+                <button onClick={() => { setOpenId(a.id); setAdmNo(""); setAdmArm(""); }}
                         className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-x-3 gap-y-1.5 text-left">
                   <div className="min-w-0">
                     <p className="font-medium leading-snug break-words">{a.name} <span className="text-ink-soft text-xs">· {a.applying_class}</span></p>
@@ -344,81 +322,111 @@ export default function AdmissionsPage() {
                 </button>
               </div>
 
-              {openId === a.id && (
-                <div className="border-t border-line px-4 py-4 space-y-3 text-sm">
-                  <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-ink-soft">
-                    <p>Guardian: <span className="text-ink">{a.guardian_name}</span></p>
-                    <p>Phone: <span className="text-ink">{a.guardian_phone}</span></p>
-                    {a.guardian_email && <p>Email: <span className="text-ink">{a.guardian_email}</span></p>}
-                    {a.previous_school && <p>Previous school: <span className="text-ink">{a.previous_school}</span></p>}
-                    <p>Entrance test: <span className="text-ink">
-                      {a.entrance_max != null ? `${a.entrance_score}/${a.entrance_max} (${a.entrance_percent}%)` : a.entrance_taken ? "taken" : "not taken"}
-                    </span></p>
-                    <p>Current status: <span className="text-ink capitalize">{a.status}</span>{a.decided_at ? <span className="text-ink-soft"> · approved {a.decided_at}</span> : null}</p>
-                  </div>
-
-                  {/* a decision is pending approval */}
-                  {a.proposed_status && (
-                    <div className="rounded-lg border border-brass/40 bg-brass/5 p-3 flex flex-wrap items-center gap-2">
-                      <p className="text-sm">Proposed: <span className="font-semibold">{DECISION_LABEL[a.proposed_status]}</span>
-                        {a.proposal_source ? <span className="text-ink-soft"> ({a.proposal_source})</span> : null} — awaiting principal approval.</p>
-                      {canApprove && <button onClick={() => approve([a.id])} disabled={busy} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90 disabled:opacity-50">Approve</button>}
-                      <button onClick={() => clearProposals([a.id])} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return</button>
-                    </div>
-                  )}
-
-                  {/* enrolment — only once admission is approved */}
-                  {a.status === "admitted" && (
-                    a.admitted_student_id ? (
-                      <p className="text-ledger font-medium">✓ Enrolled as a student.</p>
-                    ) : canEnrol ? (
-                      <div className="rounded-lg border border-ledger/30 bg-ledger/5 p-3 space-y-3">
-                        <p className="text-sm font-medium">Enrol this admitted applicant</p>
-                        <div className="flex flex-wrap items-end gap-2">
-                          <div>
-                            <label className="block text-xs text-ink-soft mb-1">Class / arm</label>
-                            <select className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" value={admArm} onChange={e=>setAdmArm(e.target.value)}>
-                              <option value="">Unassigned</option>
-                              {arms.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select>
-                          </div>
-                          <button onClick={() => admit(a)} disabled={busy}
-                                  className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
-                            {busy ? "Enrolling…" : "Enrol → create student"}</button>
-                        </div>
-                        {manualNo ? (
-                          <div className="flex flex-wrap items-end gap-2">
-                            <div>
-                              <label className="block text-xs text-ink-soft mb-1">Custom admission number</label>
-                              <input className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" value={admNo} onChange={e=>setAdmNo(e.target.value)} placeholder={numberPreview || "e.g. FAD/26/001"} />
-                            </div>
-                            <button onClick={() => { setManualNo(false); setAdmNo(""); }} className="text-sm text-ink-soft underline underline-offset-2 pb-2">Use automatic instead</button>
-                          </div>
-                        ) : (
-                          <p className="text-xs text-ink-soft">
-                            Admission number assigned automatically{numberPreview ? <> — next is <span className="tabular font-medium text-ink">{numberPreview}</span></> : null}.{" "}
-                            <button onClick={() => setManualNo(true)} className="text-ink underline underline-offset-2">Set a custom number</button>
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-ink-soft">Admitted — the school admin will enrol this applicant.</p>
-                    )
-                  )}
-
-                  {/* administrative reset — available while no pending proposal */}
-                  {!a.proposed_status && a.status !== "admitted" && (
-                    <div className="flex flex-wrap gap-2">
-                      {a.status !== "applied" && <button onClick={() => setStatus(a, "applied")} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return to pool</button>}
-                    </div>
-                  )}
-                  {decided && !a.proposed_status && a.status === "rejected" && (
-                    <button onClick={() => setStatus(a, "applied")} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return to pool</button>
-                  )}
-                </div>
-              )}
             </div>
           );})}
         </div>
+      )}
+
+      {autoOpen && (
+        <Panel title="Propose decisions by score" onClose={() => setAutoOpen(false)}>
+          <div className="space-y-4">
+            <p className="text-sm text-ink-soft">
+              Applicants who sat the entrance test are ranked by score. Those at or above the pass mark are
+              proposed for admission (up to the seats per class, if set); any above the mark but beyond the
+              seats are proposed for shortlisting; the rest are proposed as not successful.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="block text-xs text-ink-soft mb-1">Pass mark (%)</label>
+                <input type="number" min={0} max={100} value={passMark} onChange={e => setPassMark(e.target.value)}
+                       className="w-24 rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs text-ink-soft mb-1">Seats per class (optional)</label>
+                <input type="number" min={1} value={seats} onChange={e => setSeats(e.target.value)} placeholder="no limit"
+                       className="w-32 rounded-lg border border-line bg-white px-3 py-2.5 text-sm" />
+              </div>
+              <button onClick={autoReconcile} disabled={busy}
+                      className="btn-primary">
+                {busy ? "Working…" : "Propose from scores"}
+              </button>
+            </div>
+          </div>
+        </Panel>
+      )}
+      {a && (
+        <Panel title={a.name} sub={`${a.application_number}, applying for ${a.applying_class}`} onClose={() => setOpenId(null)}>
+          <div className="space-y-4 text-sm">
+            <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-ink-soft">
+              <p>Guardian: <span className="text-ink">{a.guardian_name}</span></p>
+              <p>Phone: <span className="text-ink">{a.guardian_phone}</span></p>
+              {a.guardian_email && <p>Email: <span className="text-ink">{a.guardian_email}</span></p>}
+              {a.previous_school && <p>Previous school: <span className="text-ink">{a.previous_school}</span></p>}
+              <p>Entrance test: <span className="text-ink">
+                {a.entrance_max != null ? `${a.entrance_score}/${a.entrance_max} (${a.entrance_percent}%)` : a.entrance_taken ? "taken" : "not taken"}
+              </span></p>
+              <p>Current status: <span className="text-ink capitalize">{a.status}</span>{a.decided_at ? <span className="text-ink-soft"> · approved {a.decided_at}</span> : null}</p>
+            </div>
+
+            {/* a decision is pending approval */}
+            {a.proposed_status && (
+              <div className="rounded-lg border border-brass/40 bg-brass/5 p-3 flex flex-wrap items-center gap-2">
+                <p className="text-sm">Proposed: <span className="font-semibold">{DECISION_LABEL[a.proposed_status]}</span>
+                  {a.proposal_source ? <span className="text-ink-soft"> ({a.proposal_source})</span> : null} — awaiting principal approval.</p>
+                {canApprove && <button onClick={() => approve([a.id])} disabled={busy} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90 disabled:opacity-50">Approve</button>}
+                <button onClick={() => clearProposals([a.id])} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return</button>
+              </div>
+            )}
+
+            {/* enrolment — only once admission is approved */}
+            {a.status === "admitted" && (
+              a.admitted_student_id ? (
+                <p className="text-ledger font-medium">✓ Enrolled as a student.</p>
+              ) : canEnrol ? (
+                <div className="rounded-lg border border-ledger/30 bg-ledger/5 p-3 space-y-3">
+                  <p className="text-sm font-medium">Enrol this admitted applicant</p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div>
+                      <label className="block text-xs text-ink-soft mb-1">Class / arm</label>
+                      <select className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" value={admArm} onChange={e=>setAdmArm(e.target.value)}>
+                        <option value="">Unassigned</option>
+                        {arms.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select>
+                    </div>
+                    <button onClick={() => admit(a)} disabled={busy}
+                            className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
+                      {busy ? "Enrolling…" : "Enrol → create student"}</button>
+                  </div>
+                  {manualNo ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div>
+                        <label className="block text-xs text-ink-soft mb-1">Custom admission number</label>
+                        <input className="rounded-lg border border-line bg-white px-3 py-2.5 text-sm" value={admNo} onChange={e=>setAdmNo(e.target.value)} placeholder={numberPreview || "e.g. FAD/26/001"} />
+                      </div>
+                      <button onClick={() => { setManualNo(false); setAdmNo(""); }} className="text-sm text-ink-soft underline underline-offset-2 pb-2">Use automatic instead</button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-ink-soft">
+                      Admission number assigned automatically{numberPreview ? <> — next is <span className="tabular font-medium text-ink">{numberPreview}</span></> : null}.{" "}
+                      <button onClick={() => setManualNo(true)} className="text-ink underline underline-offset-2">Set a custom number</button>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-ink-soft">Admitted — the school admin will enrol this applicant.</p>
+              )
+            )}
+
+            {/* administrative reset — available while no pending proposal */}
+            {!a.proposed_status && a.status !== "admitted" && (
+              <div className="flex flex-wrap gap-2">
+                {a.status !== "applied" && <button onClick={() => setStatus(a, "applied")} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return to pool</button>}
+              </div>
+            )}
+            {decided && !a.proposed_status && a.status === "rejected" && (
+              <button onClick={() => setStatus(a, "applied")} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return to pool</button>
+            )}
+          </div>
+        </Panel>
       )}
     </div>
   );

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { useToast } from "@/components/Toast";
+import { useToast, missing } from "@/components/Toast";
+import Panel from "@/components/Panel";
 import CbtBulkImport from "@/components/CbtBulkImport";
 import { ask } from "@/components/Ask";
 
@@ -87,12 +88,11 @@ export default function QuestionBank() {
     setMulti(q.type === "multiple" && Array.isArray(q.correct) ? (q.correct as string[]) : []);
     setBoolAns(q.type === "boolean" ? q.correct === true : true);
     setShortAns(q.type === "short" && Array.isArray(q.correct) ? (q.correct as string[]).join(", ") : "");
-    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function submit() {
     if (!subjectId) return err("Choose a subject first");
-    if (!text.trim()) return err("Write the question");
+    if (missing([[!text.trim(), "question", "Write the question."]])) return;
     const body: Record<string, unknown> = {
       subject_id: subjectId, topic: topic.trim(), difficulty, type,
       text: text.trim(), marks: Number(marks), correct: correctFor(),
@@ -134,6 +134,93 @@ export default function QuestionBank() {
     </span>
   );
 
+  // the same boxes add a question in the page and correct one over it
+  const form = (
+    <>
+      <div className="grid sm:grid-cols-4 gap-3">
+        <div>
+          <label className={label}>Type</label>
+          <select className={field} value={type} onChange={(e) => setType(e.target.value)}>
+            {TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={label}>Difficulty</label>
+          <select className={field} value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+            {DIFFS.map((d) => <option key={d} value={d} className="capitalize">{d}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={label}>Topic</label>
+          <input className={field} value={topic} onChange={(e) => setTopic(e.target.value)}
+                 placeholder="e.g. Fractions" />
+        </div>
+        <div>
+          <label className={label}>Marks</label>
+          <input type="number" min={1} step={0.5} className={field} value={marks}
+                 onChange={(e) => setMarks(Number(e.target.value))} />
+        </div>
+      </div>
+
+      <div>
+        <label className={label}>Question</label>
+        <textarea data-field="question" className={`${field} min-h-[60px]`} value={text}
+                  onChange={(e) => setText(e.target.value)} />
+      </div>
+
+      {(type === "single" || type === "multiple") && (
+        <div className="space-y-2">
+          <label className={label}>Options {type === "single" ? "(pick the correct one)" : "(tick all correct)"}</label>
+          {options.map((o, i) => (
+            <div key={o.id} className="flex items-center gap-2">
+              <input type={type === "single" ? "radio" : "checkbox"} name="correct"
+                     checked={type === "single" ? single === o.id : multi.includes(o.id)}
+                     onChange={() => type === "single" ? setSingle(o.id)
+                       : setMulti(multi.includes(o.id) ? multi.filter((x) => x !== o.id) : [...multi, o.id])} />
+              <span className="text-xs text-ink-soft w-4 uppercase">{o.id}</span>
+              <input className={field} value={o.text}
+                     onChange={(e) => setOptions(options.map((x, j) => j === i ? { ...x, text: e.target.value } : x))}
+                     placeholder={`Option ${o.id.toUpperCase()}`} />
+              {options.length > 2 && (
+                <button type="button" onClick={() => setOptions(options.filter((_, j) => j !== i))}
+                        className="text-sanction text-xs">✕</button>
+              )}
+            </div>
+          ))}
+          {options.length < 6 && (
+            <button type="button"
+                    onClick={() => setOptions([...options, { id: String.fromCharCode(97 + options.length), text: "" }])}
+                    className="text-xs text-ink underline underline-offset-2">+ Add option</button>
+          )}
+        </div>
+      )}
+
+      {type === "boolean" && (
+        <div>
+          <label className={label}>Correct answer</label>
+          <select className={field} value={boolAns ? "true" : "false"}
+                  onChange={(e) => setBoolAns(e.target.value === "true")}>
+            <option value="true">True</option>
+            <option value="false">False</option>
+          </select>
+        </div>
+      )}
+
+      {type === "short" && (
+        <div>
+          <label className={label}>Accepted answers (comma-separated)</label>
+          <input className={field} value={shortAns} onChange={(e) => setShortAns(e.target.value)}
+                 placeholder="e.g. eight, 8" />
+        </div>
+      )}
+
+      <button onClick={submit} disabled={saving}
+              className="btn-primary">
+        {saving ? "Saving…" : editingId ? "Save changes" : "Add to bank"}
+      </button>
+    </>
+  );
+
   return (
     <div className="max-w-4xl space-y-5">
       <header>
@@ -173,99 +260,16 @@ export default function QuestionBank() {
                        onClose={() => setShowImport(false)} />
       )}
 
-      {subjectId && (
-        <div className={`bg-card border rounded-xl p-5 space-y-4 card ${editingId ? "border-ink" : "border-line"}`}>
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">{editingId ? "Edit question" : "Add a question"}</p>
-            {editingId && (
-              <button onClick={reset} className="text-xs text-ink-soft hover:text-ink underline underline-offset-2">
-                Cancel edit
-              </button>
-            )}
-          </div>
-          <div className="grid sm:grid-cols-4 gap-3">
-            <div>
-              <label className={label}>Type</label>
-              <select className={field} value={type} onChange={(e) => setType(e.target.value)}>
-                {TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={label}>Difficulty</label>
-              <select className={field} value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
-                {DIFFS.map((d) => <option key={d} value={d} className="capitalize">{d}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={label}>Topic</label>
-              <input className={field} value={topic} onChange={(e) => setTopic(e.target.value)}
-                     placeholder="e.g. Fractions" />
-            </div>
-            <div>
-              <label className={label}>Marks</label>
-              <input type="number" min={1} step={0.5} className={field} value={marks}
-                     onChange={(e) => setMarks(Number(e.target.value))} />
-            </div>
-          </div>
-
-          <div>
-            <label className={label}>Question</label>
-            <textarea className={`${field} min-h-[60px]`} value={text}
-                      onChange={(e) => setText(e.target.value)} />
-          </div>
-
-          {(type === "single" || type === "multiple") && (
-            <div className="space-y-2">
-              <label className={label}>Options {type === "single" ? "(pick the correct one)" : "(tick all correct)"}</label>
-              {options.map((o, i) => (
-                <div key={o.id} className="flex items-center gap-2">
-                  <input type={type === "single" ? "radio" : "checkbox"} name="correct"
-                         checked={type === "single" ? single === o.id : multi.includes(o.id)}
-                         onChange={() => type === "single" ? setSingle(o.id)
-                           : setMulti(multi.includes(o.id) ? multi.filter((x) => x !== o.id) : [...multi, o.id])} />
-                  <span className="text-xs text-ink-soft w-4 uppercase">{o.id}</span>
-                  <input className={field} value={o.text}
-                         onChange={(e) => setOptions(options.map((x, j) => j === i ? { ...x, text: e.target.value } : x))}
-                         placeholder={`Option ${o.id.toUpperCase()}`} />
-                  {options.length > 2 && (
-                    <button type="button" onClick={() => setOptions(options.filter((_, j) => j !== i))}
-                            className="text-sanction text-xs">✕</button>
-                  )}
-                </div>
-              ))}
-              {options.length < 6 && (
-                <button type="button"
-                        onClick={() => setOptions([...options, { id: String.fromCharCode(97 + options.length), text: "" }])}
-                        className="text-xs text-ink underline underline-offset-2">+ Add option</button>
-              )}
-            </div>
-          )}
-
-          {type === "boolean" && (
-            <div>
-              <label className={label}>Correct answer</label>
-              <select className={field} value={boolAns ? "true" : "false"}
-                      onChange={(e) => setBoolAns(e.target.value === "true")}>
-                <option value="true">True</option>
-                <option value="false">False</option>
-              </select>
-            </div>
-          )}
-
-          {type === "short" && (
-            <div>
-              <label className={label}>Accepted answers (comma-separated)</label>
-              <input className={field} value={shortAns} onChange={(e) => setShortAns(e.target.value)}
-                     placeholder="e.g. eight, 8" />
-            </div>
-          )}
-
-          <button onClick={submit} disabled={saving}
-                  className="btn-primary">
-            {saving ? "Saving…" : editingId ? "Save changes" : "Add to bank"}
-          </button>
+      {subjectId && (editingId ? (
+        <Panel wide title="Edit question" onClose={reset}>
+          <div className="space-y-4">{form}</div>
+        </Panel>
+      ) : (
+        <div className="bg-card border border-line rounded-xl p-5 space-y-4 card">
+          <p className="text-sm font-medium">Add a question</p>
+          {form}
         </div>
-      )}
+      ))}
 
       {subjectId && (
         <div className="space-y-2">

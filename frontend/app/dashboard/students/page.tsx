@@ -9,6 +9,7 @@ import LeaveForm from "@/components/LeaveForm";
 import { ngn, nice } from "@/lib/due";
 import { useToast, useNotice, missing } from "@/components/Toast";
 import StudentImport from "@/components/StudentImport";
+import Panel from "@/components/Panel";
 
 type Student = {
   id: string;
@@ -194,15 +195,15 @@ export default function StudentsPage() {
           />
         } />
 
-      {/* ---- Admit a student ---- */}
-      <section className="mt-5 rounded-lg border border-line bg-card">
-        <button onClick={() => setOpen(!open)}
-                className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium">
-          <span>Admit a student</span>
-          <span aria-hidden className="text-ink-soft">{open ? "▴" : "▾"}</span>
-        </button>
-        {open && (
-          <div className="border-t border-line px-4 py-4 space-y-3">
+      {/* ---- add students, or put their numbers in order ---- */}
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button onClick={() => setOpen(true)} className="btn-primary">Admit a student</button>
+        {role === "school_admin" && <StudentImport onImported={load} />}
+        {isAdmin && <button onClick={() => setROpen(true)} className="btn-secondary">Renumber a class</button>}
+      </div>
+      {open && (
+        <Panel title="Admit a student" onClose={() => setOpen(false)}>
+          <div className="space-y-4">
             {arms.length === 0 ? (
               <p className="text-sm text-sanction">
                 No classes exist yet — set up the school first (School setup in the sidebar).
@@ -256,22 +257,11 @@ export default function StudentsPage() {
               </>
             )}
           </div>
-        )}
-      </section>
-
-      {/* ---- Import a class list (admin only) ---- */}
-      {role === "school_admin" && <StudentImport onImported={load} />}
-
-      {/* ---- Renumber a class (admin only) ---- */}
-      {isAdmin && (
-        <section className="mt-3 rounded-lg border border-line bg-card">
-          <button onClick={() => setROpen(!rOpen)}
-                  className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium">
-            <span>Renumber a class</span>
-            <span aria-hidden className="text-ink-soft">{rOpen ? "▴" : "▾"}</span>
-          </button>
-          {rOpen && (
-            <div className="border-t border-line px-4 py-4 space-y-3">
+        </Panel>
+      )}
+      {rOpen && (
+        <Panel wide title="Renumber a class" onClose={() => setROpen(false)}>
+          <div className="space-y-4">
               <p className="text-xs text-ink-soft">
                 Re-sequence a whole class&apos;s admission numbers into your school&apos;s format. Set the year to the
                 students&apos; intake year (e.g. 25), preview the changes, then apply. Nothing changes until you apply.
@@ -333,9 +323,14 @@ export default function StudentsPage() {
                   </div>
                 );
               })()}
-            </div>
-          )}
-        </section>
+          </div>
+        </Panel>
+      )}
+      {leaving && selected.length > 0 && (
+        <Panel title="Mark as left" onClose={() => setLeaving(false)}>
+          <LeaveForm busy={saving} onClose={() => setLeaving(false)} onSubmit={markLeft}
+                     names={(students ?? []).filter((s) => selected.includes(s.id)).map((s) => `${s.first_name} ${s.last_name}`)} />
+        </Panel>
       )}
 
       {error && (
@@ -375,12 +370,8 @@ export default function StudentsPage() {
                     className="text-sm text-ink-soft underline underline-offset-2">
               Clear
             </button>
-            {role === "school_admin" && !leaving && (
+            {role === "school_admin" && (
               <button onClick={() => setLeaving(true)} disabled={saving} className="btn-secondary btn-sm">Mark as left</button>
-            )}
-            {leaving && (
-              <LeaveForm busy={saving} onClose={() => setLeaving(false)} onSubmit={markLeft}
-                         names={(students ?? []).filter((s) => selected.includes(s.id)).map((s) => `${s.first_name} ${s.last_name}`)} />
             )}
           </div>
         )}

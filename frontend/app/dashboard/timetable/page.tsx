@@ -6,6 +6,7 @@ import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { useToast, useNotice, missing } from "@/components/Toast";
+import Panel from "@/components/Panel";
 
 // a stable, readable colour per subject so the grid is easy to scan
 const SUBJECT_COLORS = [
@@ -361,11 +362,9 @@ export default function TimetablePage() {
 
       {/* place a lesson */}
       {isAdmin && slot && (
-        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-2xl">
-          <p className="text-sm font-medium">
-            Place a lesson — {DAY_LABEL[slot.day]},{" "}
-            {grid?.periods.find((p) => p.id === slot.period_id)?.name}
-          </p>
+        <Panel title="Place a lesson" onClose={() => setSlot(null)}
+               sub={`${DAY_LABEL[slot.day]}, ${grid?.periods.find((p) => p.id === slot.period_id)?.name ?? ""}`}>
+          <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <select data-field="lesson-subject" value={lessonForm.subject_id}
                     onChange={(e) => setLessonForm({ ...lessonForm, subject_id: e.target.value })}
@@ -395,7 +394,8 @@ export default function TimetablePage() {
               Cancel
             </button>
           </div>
-        </section>
+          </div>
+        </Panel>
       )}
     </div>
   );

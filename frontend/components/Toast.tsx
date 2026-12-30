@@ -63,11 +63,16 @@ function FieldMark() {
     if (!m) return;
     const { el } = m;
     const place = () => {
+      if ((el as HTMLInputElement).value !== was) { setM(null); return; }
+      if (told) return;
       const r = el.getBoundingClientRect();
       if (!r.width) { setM(null); return; }     // the form was closed
       setAt({ left: r.left, top: r.bottom + 6, width: r.width });
     };
     const gone = () => setM(null);
+    const was = (el as HTMLInputElement).value;
+    let told = false;       // the next tap takes the words away; the outline stays until it is right
+    const tap = () => { told = true; setAt(null); };
     el.setAttribute("aria-invalid", "true");
     el.scrollIntoView({ block: "center" });
     el.focus({ preventScroll: true });
@@ -77,6 +82,7 @@ function FieldMark() {
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
     window.visualViewport?.addEventListener("resize", place);
+    document.addEventListener("pointerdown", tap, true);
     const check = setInterval(place, 400);
     return () => {
       el.removeAttribute("aria-invalid");
@@ -85,6 +91,7 @@ function FieldMark() {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("resize", place);
+      document.removeEventListener("pointerdown", tap, true);
       clearInterval(check);
       setAt(null);
     };
@@ -93,7 +100,7 @@ function FieldMark() {
   const width = Math.min(Math.max(at.width, 220), window.innerWidth - 24);
   return (
     <p role="alert" style={{ left: Math.max(12, Math.min(at.left, window.innerWidth - width - 12)), top: at.top, maxWidth: width }}
-       className="toast-in fixed z-[75] rounded-md bg-sanction px-3 py-1.5 text-sm font-medium text-white shadow-lg">
+       className="toast-in pointer-events-none fixed z-[75] rounded-md bg-sanction px-3 py-1.5 text-sm font-medium text-white shadow-lg">
       {m.text}
     </p>
   );

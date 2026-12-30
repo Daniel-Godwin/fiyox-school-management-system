@@ -6,6 +6,7 @@ import { askApproval, failure, SENT } from "@/lib/approvals";
 import { isoIn, naira, ngn, nice, number } from "@/lib/due";
 import { useToast, missing } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
+import Panel from "@/components/Panel";
 
 type Award = {
   id: string; student_id: string; name: string; admission_number: string; worth: string; ends_on: string;
@@ -135,12 +136,14 @@ export default function Scholarships({ students, canAsk, decides, onChanged }: {
               : <>{list.current.length} student{list.current.length === 1 ? "" : "s"}, <b className="tabular text-ink">{ngn(list.this_term)}</b> off this term&apos;s bills.</>}
           </p>
         </div>
-        {canAsk && !giving && <button onClick={() => setGiving(true)} className="btn-secondary btn-sm">Give a scholarship</button>}
+        {canAsk && <button onClick={() => setGiving(true)} className="btn-secondary btn-sm">Give a scholarship</button>}
       </div>
 
       {giving && (
-        <GiveForm students={students.filter((s) => s.is_active !== false)} busy={busy} onClose={() => setGiving(false)}
-                  onSubmit={(id, reason, s) => run(() => askApproval("scholarship", id, reason, undefined, undefined, s), SENT)} />
+        <Panel title="Give a scholarship" onClose={() => setGiving(false)}>
+          <GiveForm students={students.filter((s) => s.is_active !== false)} busy={busy} onClose={() => setGiving(false)}
+                    onSubmit={(id, reason, s) => run(() => askApproval("scholarship", id, reason, undefined, undefined, s), SENT)} />
+        </Panel>
       )}
 
       {list.current.length > 0 && (

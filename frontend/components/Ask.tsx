@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { lockPage } from "@/lib/lockPage";
 
 type Options = {
   /** What the main button does, as a verb: "Remove", "Send reminders". */
@@ -60,11 +61,7 @@ export function AskHost() {
     if (!q) { opener.current?.focus?.({ preventScroll: true }); return; }
     // the safe answer has the focus, so a stray Enter never deletes anything
     box.current?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true });
-    // the page behind stays still, and does not shift where the scroll bar was
-    const page = document.documentElement;
-    page.style.paddingRight = `${window.innerWidth - page.clientWidth}px`;
-    page.classList.add("asking");
-    return () => { page.classList.remove("asking"); page.style.paddingRight = ""; };
+    return lockPage();
   }, [q]);
 
   if (!q) return null;
