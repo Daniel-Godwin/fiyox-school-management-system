@@ -3,6 +3,7 @@
  * Writes are idempotent on the server (score/attendance upserts keyed by their
  * natural keys), so replaying a queued op twice is harmless — which makes retry
  * safe. Each op also carries an X-Op-Id for future server-side de-duplication.
+ * A shared lock keeps the page and the worker from sending the same op together.
  *
  * Replay happens three ways, so nothing is lost: immediately when online, on the
  * browser "online" event, and — even with no tab open — via the service worker's
@@ -88,7 +89,17 @@ export function serverUnavailable(status: number): boolean {
  *  cannot hold up the rest. */
 const MAX_FAULTS = 5;
 
-let flushing = false;
+type Flushed = { sent: number; pending: number; blocked: "offline" | "auth" | "server" | null };
+let current: Promise<Flushed> | null = null;
+
+/** One sender at a time across every tab and the background worker. Without it
+ *  the page and the worker both send the same change when the internet returns,
+ *  and the later copy can land on top of newer work. The name is shared with
+ *  public/sw.js. Browsers without locks behave as before. */
+function alone<T>(work: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  return locks ? locks.request("fiyox-outbox", work) as Promise<T> : work();
+}
 
 /** Drain the outbox. Returns how many sent, how many remain, and why it stopped.
  *
@@ -96,9 +107,15 @@ let flushing = false;
  *  discards it. One the server refuses is kept with the reason, and is not sent
  *  again until the person asks (`retryRefused`): by then newer work for the same
  *  class may have been saved, and it must not be overwritten behind their back. */
-export async function flush(retryRefused = false): Promise<{ sent: number; pending: number; blocked: "offline" | "auth" | "server" | null }> {
-  if (flushing || !isOnline()) return { sent: 0, pending: await pendingCount(), blocked: isOnline() ? null : "offline" };
-  flushing = true;
+export async function flush(retryRefused = false): Promise<Flushed> {
+  if (!isOnline()) return { sent: 0, pending: await pendingCount(), blocked: "offline" };
+  if (current && !retryRefused) return current;
+  const mine = alone(() => drain(retryRefused)).finally(() => { if (current === mine) current = null; });
+  current = mine;
+  return mine;
+}
+
+async function drain(retryRefused: boolean): Promise<Flushed> {
   let sent = 0;
   let blocked: "offline" | "auth" | "server" | null = null;
   try {
@@ -121,7 +138,7 @@ export async function flush(retryRefused = false): Promise<{ sent: number; pendi
           if (!fault || op.tries >= MAX_FAULTS) {
             op.refused = fault ? "The server had a problem saving this." : e.message;
           }
-          // the background worker may have sent it meanwhile: do not bring it back
+          // discarded meanwhile by the person: do not bring it back
           if (await db.get("outbox", op.id)) await db.put("outbox", op);
           emit();
           if (!op.refused) { blocked = "server"; break; }   // keep the order; retry later
@@ -131,7 +148,6 @@ export async function flush(retryRefused = false): Promise<{ sent: number; pendi
       }
     }
   } finally {
-    flushing = false;
     emit();
   }
   return { sent, pending: await pendingCount(), blocked };
