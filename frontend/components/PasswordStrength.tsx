@@ -31,7 +31,7 @@ export default function PasswordStrength({ value }: { value: string }) {
         <div className="h-full rounded-full transition-all"
              style={{ width: `${pct}%`, background: COLORS[score] }} />
       </div>
-      <p className="text-[11px] mt-1" style={{ color: COLORS[score] }}>
+      <p className="text-[0.75rem] mt-1" style={{ color: COLORS[score] }}>
         {value.length < 8 ? "At least 8 characters" : LABELS[score]}
       </p>
     </div>

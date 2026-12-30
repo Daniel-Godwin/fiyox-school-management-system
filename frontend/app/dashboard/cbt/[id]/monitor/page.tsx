@@ -163,7 +163,7 @@ export default function ProctorMonitor() {
         </div>
         <div className="shrink-0 self-start flex items-center gap-2">
           <button onClick={exportLog} disabled={busy === "export"}
-                  className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-50">
+                  className="btn-secondary">
             {busy === "export" ? "Exporting…" : "Export log (CSV)"}
           </button>
           <Link href={`/dashboard/cbt/${id}/results`}

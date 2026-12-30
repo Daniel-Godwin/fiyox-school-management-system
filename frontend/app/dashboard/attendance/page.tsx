@@ -210,7 +210,7 @@ export default function AttendancePage() {
               Mark all present
             </button>
             <button onClick={() => markAll("holiday")}
-                    className="rounded-md border border-line text-ink-soft px-3 py-2 text-sm font-medium hover:border-ink hover:text-ink transition-colors">
+                    className="btn-secondary btn-sm">
               Mark holiday
             </button>
           </div>
@@ -345,10 +345,10 @@ function StudentRow({ student, mode, mark, onBoth, onSplit }: {
              ["Afternoon /", pm, (v: Session) => onSplit(am ?? v, v)]] as const).map(([lbl, cur, set]) => (
             <div key={lbl} className="rounded-md bg-paper px-2.5 py-1.5">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[11px] font-medium text-ink-soft">{lbl}</span>
+                <span className="text-[0.75rem] font-medium text-ink-soft">{lbl}</span>
                 {mode === "full_day" && lbl.startsWith("Afternoon") && (
                   <button onClick={() => { setOverride(false); onBoth(am ?? "present"); }}
-                          className="text-[11px] text-ink-soft underline decoration-dotted hover:text-ink">
+                          className="text-[0.75rem] text-ink-soft underline decoration-dotted hover:text-ink">
                     use full day
                   </button>
                 )}

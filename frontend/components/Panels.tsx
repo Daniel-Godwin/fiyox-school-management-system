@@ -37,8 +37,7 @@ export function Kpi({
     </>
   );
   const cls = "group relative bg-card border border-line rounded-xl p-3 sm:p-4 overflow-hidden card " +
-    (href ? "card-interactive " : "") +
-    "transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg";
+    (href ? "card-interactive " : "");
   return href
     ? <a href={href} className={`${cls} block`}>{inner}</a>
     : <div className={cls}>{inner}</div>;
@@ -48,7 +47,7 @@ export function Card({
   title, children, className = "", right,
 }: { title?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) {
   return (
-    <div className={`bg-card border border-line rounded-xl p-5 card ${className}`}>
+    <div className={`bg-card border border-line rounded-xl p-4 sm:p-5 card ${className}`}>
       {(title || right) && (
         <div className="flex items-center justify-between gap-3 mb-3 w-full">
           {title && <p className="text-xs text-ink-soft uppercase tracking-wide">{title}</p>}

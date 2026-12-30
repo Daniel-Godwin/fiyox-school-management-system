@@ -212,7 +212,7 @@ export default function AssignmentsPage() {
               </label>
             </div>
             <button onClick={() => addSubject(false)} disabled={busy === "subj"}
-              className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+              className="btn-primary btn-sm">
               {busy === "subj" ? "Assigning…" : "Assign subject"}
             </button>
           </div>
@@ -251,7 +251,7 @@ export default function AssignmentsPage() {
               an open-ended assignment.
             </p>
             <button onClick={addFormMaster} disabled={busy === "fm"}
-              className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+              className="btn-primary btn-sm">
               {busy === "fm" ? "Assigning…" : "Assign form master"}
             </button>
           </div>

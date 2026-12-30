@@ -82,7 +82,7 @@ function QuestionEditor({ testId, onSaved, onCancel }: { testId: string; onSaved
       {type === "short" && <div><label className="block text-xs text-ink-soft mb-1">Accepted answers (comma-separated)</label><input className={field} value={short} onChange={e => setShort(e.target.value)} placeholder="e.g. 8, eight" /></div>}
       <div className="flex gap-2">
         <button onClick={save} disabled={saving} className="btn-primary btn-sm">{saving ? "Saving…" : "Add question"}</button>
-        <button onClick={onCancel} className="rounded-md border border-line px-4 py-1.5 text-sm font-medium hover:border-ink">Cancel</button>
+        <button onClick={onCancel} className="btn-secondary">Cancel</button>
       </div>
     </div>
   );

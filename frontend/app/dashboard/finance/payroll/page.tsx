@@ -109,7 +109,7 @@ export default function PayrollPage() {
                     <div className="flex flex-wrap gap-2">
                       {canEdit && openRun.status === "draft" && !openRun.waiting && <button onClick={() => askToPay(r)} className="btn-primary btn-sm">Ask for approval</button>}
                       {openRun.waiting && <Link href="/dashboard/approvals" className="btn-secondary btn-sm">Open Approvals</Link>}
-                      {canEdit && openRun.status === "approved" && <button onClick={() => payAll(r.id)} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90">Mark all paid</button>}
+                      {canEdit && openRun.status === "approved" && <button onClick={() => payAll(r.id)} className="btn-ledger btn-sm">Mark all paid</button>}
                       {canEdit && openRun.status !== "paid" && !openRun.waiting && openRun.paid_count === 0 && <button onClick={() => delRun(r.id)} className="btn-danger-outline btn-sm">Delete run</button>}
                     </div>
                   </div>

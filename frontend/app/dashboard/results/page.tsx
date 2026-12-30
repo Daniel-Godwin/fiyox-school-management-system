@@ -382,7 +382,7 @@ export default function ResultsPage() {
               <>
                 <button onClick={() => workflow("approve", "approve")}
                         disabled={busy !== null}
-                        className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
+                        className="btn-ledger">
                   {busy === "approve" ? "Approving…" : "Approve"}
                 </button>
                 <button onClick={returnToTeacher} disabled={busy !== null}

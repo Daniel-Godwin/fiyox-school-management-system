@@ -203,7 +203,7 @@ function QuestionEditor({ examId, initial, onSaved, onCancel }: {
           {saving ? "Saving…" : initial ? "Save changes" : "Add question"}
         </button>
         <button onClick={onCancel}
-                className="rounded-md border border-line px-4 py-1.5 text-sm font-medium hover:border-ink">
+                className="btn-secondary">
           Cancel
         </button>
       </div>
@@ -357,7 +357,7 @@ export default function CBTBuilder() {
                     title={!canPublish
                       ? (isPool ? "Add enough questions to the bank first" : "Add at least one question first")
                       : undefined}
-                    className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-40">
+                    className="btn-ledger">
               Publish
             </button>
           ) : exam.status === "published" ? (

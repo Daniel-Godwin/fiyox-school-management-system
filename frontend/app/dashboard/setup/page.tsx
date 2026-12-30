@@ -1060,7 +1060,7 @@ export default function SetupPage() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button onClick={addBand} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">+ Add band</button>
+            <button onClick={addBand} className="btn-secondary btn-sm">+ Add band</button>
             <button onClick={saveGrading} disabled={busy === "grading"}
                     className="btn-primary btn-sm">
               {busy === "grading" ? "Saving…" : "Save grading system"}
@@ -1132,7 +1132,7 @@ export default function SetupPage() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button onClick={addPBand} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">+ Add band</button>
+            <button onClick={addPBand} className="btn-secondary btn-sm">+ Add band</button>
             <button onClick={savePrimaryGrading} disabled={busy === "pgrading"}
                     className="btn-primary btn-sm">
               {busy === "pgrading" ? "Saving…" : "Save primary scale"}

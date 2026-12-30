@@ -25,8 +25,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* the text size chosen under Account, before anything is drawn */}
+        <script dangerouslySetInnerHTML={{ __html: 'try{if(localStorage.getItem("fiyox-text")==="large")document.documentElement.dataset.text="large"}catch(e){}' }} />
         {/* Fonts load at runtime with system fallbacks — the app never blocks on them. */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />

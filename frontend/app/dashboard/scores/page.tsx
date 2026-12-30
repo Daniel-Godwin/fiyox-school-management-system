@@ -453,7 +453,7 @@ export default function ScoreEntryPage() {
                       {preview.components.map((c) => (
                         <th key={c.id} className="px-3 py-2 font-medium text-center whitespace-nowrap">
                           {c.name} <span className="opacity-60 font-normal">/{c.max_score}</span>
-                          {c.cbt_backed && <span className="block text-[10px] text-brass">CBT</span>}
+                          {c.cbt_backed && <span className="block text-[0.7rem] text-brass">CBT</span>}
                         </th>
                       ))}
                       <th className="px-3 py-2 font-medium text-right">Total</th>

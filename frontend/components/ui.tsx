@@ -12,16 +12,16 @@ export function PageHeader({
   title, subtitle, actions, icon,
 }: { title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode; icon?: React.ReactNode }) {
   return (
-    <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex items-start gap-3 min-w-0">
         {icon && (
-          <span className="mt-0.5 hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-ink/[0.08] to-ink/[0.03] ring-1 ring-ink/5 text-ink">
+          <span className="mt-0.5 hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-ink/[0.08] to-ink/[0.03] ring-1 ring-ink/5 text-ink">
             {icon}
           </span>
         )}
         <div className="min-w-0">
-          <h1 className="display text-2xl font-bold text-ink leading-tight break-words">{title}</h1>
-          {subtitle && <p className="mt-1 text-sm text-ink-soft">{subtitle}</p>}
+          <h1 className="display text-xl sm:text-2xl font-bold text-ink leading-tight break-words">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-sm text-ink-soft">{subtitle}</p>}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
@@ -75,10 +75,10 @@ export function StatTile({
       {hint && <p className="relative mt-1.5 text-sm text-ink-soft">{hint}</p>}
     </>
   );
-  const cls = "relative overflow-hidden block bg-card border border-line rounded-xl p-5 card";
+  const cls = "relative overflow-hidden block bg-card border border-line rounded-xl p-4 card";
   return href
     ? <Link href={href} className={`${cls} card-interactive`}>{inner}</Link>
-    : <div className={`${cls} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg`}>{inner}</div>;
+    : <div className={cls}>{inner}</div>;
 }
 
 /* ---------- EmptyState ---------- */
