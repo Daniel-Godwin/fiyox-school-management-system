@@ -9,6 +9,8 @@ import NavIcon from "@/components/NavIcons";
 import Pager, { matches, usePages } from "@/components/Pager";
 import { useNotice, missing, pointAt } from "@/components/Toast";
 import { ask } from "@/components/Ask";
+import Panel from "@/components/Panel";
+import OneTimePassword from "@/components/OneTimePassword";
 
 type Role = "proprietor" | "principal" | "school_admin" | "bursar" | "teacher" | "parent" | "student";
 type UserRow = {
@@ -236,6 +238,11 @@ export default function UsersPage() {
 
   async function saveEdit() {
     if (!editing) return;
+    if (missing([
+      [!editForm.first_name.trim(), "edit-first_name", "Enter the first name."],
+      [!editForm.last_name.trim(), "edit-last_name", "Enter the last name."],
+      [!/^\S+@\S+\.\S+$/.test(editForm.email.trim()), "edit-email", "Enter an email address, like name@example.com."],
+    ])) return;
     setBusy("edit"); setNotice(null);
     try {
       const r = await api<{ updated: boolean; changed?: string[] }>(`/api/users/${editing.id}`, {
@@ -251,6 +258,7 @@ export default function UsersPage() {
       await load();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not save the changes." });
+      if (e instanceof ApiError && /email/i.test(e.message)) pointAt("edit-email", "Check this email address.");
     } finally { setBusy(null); }
   }
 
@@ -504,16 +512,6 @@ export default function UsersPage() {
             {busy === "create" ? "Creating…" : "Create account"}
           </button>
         </div>
-
-        {reveal && (
-          <div className="rounded-md border border-brass bg-brass/10 p-3 text-sm">
-            Temporary password for <b>{reveal.email}</b>:{" "}
-            <code className="tabular font-semibold">{reveal.temp}</code>
-            <span className="block text-xs text-ink-soft mt-1">
-              Copy it now and share it securely — it will not be shown again.
-            </span>
-          </div>
-        )}
       </section>
 
       {/* teaching assignments: the admin's work, so the proprietor is not shown it here */}
@@ -600,109 +598,6 @@ export default function UsersPage() {
         )}
       </section>}
 
-      {/* correct a mistake in an account */}
-      {editing && (
-        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-3xl">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-sm font-medium">
-              Edit {editing.first_name} {editing.last_name}
-              <span className="ml-2 font-normal text-xs text-ink-soft">{ROLE_LABEL[editing.role] ?? editing.role}</span>
-            </p>
-            <button onClick={() => setEditing(null)}
-                    className="text-xs text-ink-soft underline underline-offset-2">Close</button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input value={editForm.first_name} placeholder="First name"
-                   onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={editForm.last_name} placeholder="Last name"
-                   onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={editForm.email} placeholder="Email" type="email"
-                   onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input value={editForm.phone} placeholder="Phone (e.g. 0803…)" inputMode="tel"
-                   onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-          </div>
-          <p className="text-xs text-ink-soft">
-            The role cannot be changed here — a wrong-role account should be offboarded
-            and recreated correctly. Changing the email or phone clears its verified tick
-            until it is verified again.
-          </p>
-          <button onClick={saveEdit} disabled={busy !== null}
-                  className="btn-primary">
-            {busy === "edit" ? "Saving…" : "Save changes"}
-          </button>
-        </section>
-      )}
-
-      {/* ward management: reconcile an existing parent with their children */}
-      {wardsFor && (
-        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-3xl">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-sm font-medium">
-              Children linked to {wardsFor.first_name} {wardsFor.last_name}
-              <span className="ml-2 font-normal text-xs text-ink-soft">{wardsFor.email}</span>
-            </p>
-            <button onClick={() => { setWardsFor(null); setWardList(null); }}
-                    className="text-xs text-ink-soft underline underline-offset-2">
-              Close
-            </button>
-          </div>
-
-          {wardList === null && <p className="text-sm text-ink-soft">Loading…</p>}
-
-          {wardList && wardList.length === 0 && (
-            <p className="text-sm text-sanction">
-              No children linked yet — this parent currently sees nothing.
-            </p>
-          )}
-
-          {wardList && wardList.length > 0 && (
-            <ul className="space-y-1">
-              {wardList.map((w) => (
-                <li key={w.student_id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-white px-3 py-1.5 text-sm">
-                  <span>
-                    <span className="tabular text-ink-soft mr-2">{w.admission_number}</span>
-                    {w.name}
-                    <span className="ml-2 text-xs text-ink-soft">{w.class_label}</span>
-                  </span>
-                  <button onClick={() => unlinkWard(w)} disabled={busy !== null}
-                          className="text-xs text-ink-soft underline underline-offset-2 hover:text-sanction disabled:opacity-40">
-                    {busy === `u-${w.student_id}` ? "Removing…" : "Unlink"}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="flex flex-wrap items-end gap-2 pt-1">
-            <label className="block">
-              <span className="block text-xs text-ink-soft mb-1">
-                Link another child (e.g. a sibling admitted later)
-              </span>
-              <select value={addWardId} onChange={(e) => setAddWardId(e.target.value)}
-                      className="rounded border border-line px-2 py-1.5 text-sm bg-white min-w-64">
-                <option value="">Select student…</option>
-                {students
-                  .filter((s) => !(wardList ?? []).some((w) => w.student_id === s.id))
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.admission_number} — {s.first_name} {s.last_name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <button onClick={linkWard} disabled={busy !== null || !addWardId}
-                    className="btn-primary">
-              {busy === "link" ? "Linking…" : "Link child"}
-            </button>
-          </div>
-        </section>
-      )}
-
       {/* list */}
       <div className="flex flex-wrap gap-1.5">
         <button onClick={() => setFilter("")}
@@ -772,6 +667,111 @@ export default function UsersPage() {
         </table>
       </div>
       <Pager {...people.pager} label="accounts" top="accounts" />
+
+      {/* correct a mistake in an account */}
+      {editing && (
+        <Panel title={`Edit ${editing.first_name} ${editing.last_name}`} sub={ROLE_LABEL[editing.role] ?? editing.role}
+               onClose={() => setEditing(null)}>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) saveEdit(); }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block">
+                <span className="block text-sm mb-1">First name</span>
+                <input data-field="edit-first_name" value={editForm.first_name}
+                       onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block">
+                <span className="block text-sm mb-1">Last name</span>
+                <input data-field="edit-last_name" value={editForm.last_name}
+                       onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block">
+                <span className="block text-sm mb-1">Email</span>
+                <input data-field="edit-email" value={editForm.email} type="email"
+                       onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block">
+                <span className="block text-sm mb-1">Phone</span>
+                <input data-field="edit-phone" value={editForm.phone} placeholder="e.g. 0803…" inputMode="tel"
+                       onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              </label>
+            </div>
+            <p className="text-sm text-ink-soft">
+              A changed email or phone must be verified again. The role cannot be changed: for a
+              wrong role, offboard the account and create it again.
+            </p>
+            <button type="submit" disabled={busy !== null} className="btn-primary w-full sm:w-auto">
+              {busy === "edit" ? "Saving…" : "Save changes"}
+            </button>
+          </form>
+        </Panel>
+      )}
+
+      {/* ward management: reconcile an existing parent with their children */}
+      {wardsFor && (
+        <Panel title={`Children of ${wardsFor.first_name} ${wardsFor.last_name}`} sub={wardsFor.email}
+               onClose={() => { setWardsFor(null); setWardList(null); }}>
+          <div className="space-y-3">
+          {wardList === null && <p className="text-sm text-ink-soft">Loading…</p>}
+
+          {wardList && wardList.length === 0 && (
+            <p className="text-sm text-sanction">
+              No children linked yet — this parent currently sees nothing.
+            </p>
+          )}
+
+          {wardList && wardList.length > 0 && (
+            <ul className="space-y-1">
+              {wardList.map((w) => (
+                <li key={w.student_id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-white px-3 py-1.5 text-sm">
+                  <span>
+                    <span className="tabular text-ink-soft mr-2">{w.admission_number}</span>
+                    {w.name}
+                    <span className="ml-2 text-xs text-ink-soft">{w.class_label}</span>
+                  </span>
+                  <button onClick={() => unlinkWard(w)} disabled={busy !== null}
+                          className="text-xs text-ink-soft underline underline-offset-2 hover:text-sanction disabled:opacity-40">
+                    {busy === `u-${w.student_id}` ? "Removing…" : "Unlink"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex flex-wrap items-end gap-2 pt-1">
+            <label className="block grow basis-56 min-w-0">
+              <span className="block text-xs text-ink-soft mb-1">
+                Link another child (e.g. a sibling admitted later)
+              </span>
+              <select value={addWardId} onChange={(e) => setAddWardId(e.target.value)}
+                      className="rounded border border-line px-2 py-1.5 text-sm bg-white w-full">
+                <option value="">Select student…</option>
+                {students
+                  .filter((s) => !(wardList ?? []).some((w) => w.student_id === s.id))
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.admission_number} — {s.first_name} {s.last_name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button onClick={linkWard} disabled={busy !== null || !addWardId}
+                    className="btn-primary">
+              {busy === "link" ? "Linking…" : "Link child"}
+            </button>
+          </div>
+          </div>
+        </Panel>
+      )}
+
+      {reveal && (
+        <OneTimePassword title="Temporary password" email={reveal.email} password={reveal.temp}
+                         onClose={() => setReveal(null)} />
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { api, ApiError, downloadFile } from "@/lib/api";
 import { useNotice } from "@/components/Toast";
+import Panel from "@/components/Panel";
 
 type Row = { row: number; admission_number: string; status: "created" | "skipped" | "error"; reason?: string };
 type Report = {
@@ -47,11 +48,11 @@ export default function StudentImport({ onImported }: { onImported: () => void }
     try {
       const r = await send(file, false, createClasses);
       setNotice({ kind: "ok", text: `${count(r.created, "student")} added.` });
-      reset();
+      reset(); setOpen(false);
       onImported();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message
-        : "The connection dropped. Check the list below before you try again: students already added will be skipped." });
+        : "The connection dropped. Check the list before you try again: students already added will be skipped." });
       onImported();
     } finally { setBusy(null); }
   }
@@ -71,14 +72,11 @@ export default function StudentImport({ onImported }: { onImported: () => void }
   const attention = report?.results.filter((r) => r.status !== "created" || r.reason) ?? [];
 
   return (
-    <section className="mt-3 rounded-lg border border-line bg-card">
-      <button onClick={() => setOpen(!open)} aria-expanded={open}
-              className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium">
-        <span>Import a class list</span>
-        <span aria-hidden className="text-ink-soft">{open ? "▴" : "▾"}</span>
-      </button>
+    <>
+      <button onClick={() => setOpen(true)} className="btn-secondary">Import a class list</button>
       {open && (
-        <div className="border-t border-line px-4 py-4 space-y-4">
+        <Panel wide title="Import a class list" onClose={() => { if (busy !== "import") { setOpen(false); reset(); } }}>
+        <div className="space-y-4">
           <p className="text-sm text-ink-soft">
             Add many students at once from an Excel file. Download the template, fill in one student
             per row, then choose the file. Fiyox checks it first and saves nothing until you confirm.
@@ -143,7 +141,8 @@ export default function StudentImport({ onImported }: { onImported: () => void }
           )}
 
         </div>
+        </Panel>
       )}
-    </section>
+    </>
   );
 }

@@ -10,6 +10,7 @@ import NavIcon from "@/components/NavIcons";
 import RatingsGrid, { type RatingKind } from "@/components/RatingsGrid";
 import { useNotice } from "@/components/Toast";
 import { ask, askText } from "@/components/Ask";
+import Panel from "@/components/Panel";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -291,6 +292,10 @@ export default function ResultsPage() {
     { label: "<40", value: inBand(0, 40), color: C.sanction },
   ];
 
+  // the sheet opens under the buttons: bring it up to the person
+  useEffect(() => { if (rating) document.getElementById("ratings")?.scrollIntoView({ block: "start" }); }, [rating]);
+  const editRow = (rows ?? []).find((x) => x.computed && x.term_result_id === editing);
+
   return (
     <div className="space-y-5">
       <PageHeader icon={<NavIcon name="results" className="h-5 w-5" />}
@@ -411,9 +416,11 @@ export default function ResultsPage() {
           </div>
 
           {rating && (
+            <div id="ratings" className="scroll-mt-20">
             <RatingsGrid key={`${rating}-${armId}-${termId}`} kind={rating} armId={armId} termId={termId}
                          label={arms.find((a) => a.id === armId)?.label ?? "class"}
                          onClose={() => { setRating(null); load(); }} />
+            </div>
           )}
 
           {returnNote && (
@@ -526,7 +533,7 @@ export default function ResultsPage() {
                       <td className="px-3 py-2 text-right">
                         <button onClick={() => openComments(r)} disabled={busy !== null}
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
-                          {editing === r.term_result_id ? "Editing…" : "Edit"}
+                          Edit
                         </button>
                       </td>
                       <td className="px-3 py-2 text-right">
@@ -536,63 +543,6 @@ export default function ResultsPage() {
                         </button>
                       </td>
                     </tr>
-                    {editing === r.term_result_id && (
-                      <tr className={i % 2 ? "bg-paper" : "bg-card"}>
-                        <td colSpan={8} className="px-3 pb-3">
-                          <div className="rounded-md border border-line bg-white p-3 space-y-2">
-                            <p className="text-xs text-ink-soft">
-                              Fiyox drafted these from {r.name.split(" ")[0]}&apos;s performance
-                              against the class. Edit freely — your words are kept even if the
-                              term is recomputed.
-                            </p>
-                            <label className="block">
-                              <span className="block text-xs text-ink-soft mb-1">Form teacher&apos;s comment</span>
-                              <textarea value={draft.teacher} rows={2} maxLength={500}
-                                        onChange={(e) => setDraft({ ...draft, teacher: e.target.value })}
-                                        className="w-full rounded border border-line px-2 py-1.5 text-sm" />
-                              {suggestions.teacher.length > 0 && (
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {suggestions.teacher.map((s, k) => (
-                                    <button key={k} type="button"
-                                            onClick={() => setDraft((d) => ({ ...d, teacher: s }))}
-                                            className="rounded-full border border-line bg-paper px-2 py-0.5 text-xs text-ink-soft hover:border-ink hover:text-ink">
-                                      {s}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </label>
-                            <label className="block">
-                              <span className="block text-xs text-ink-soft mb-1">Principal&apos;s comment</span>
-                              <textarea value={draft.principal} rows={2} maxLength={500}
-                                        onChange={(e) => setDraft({ ...draft, principal: e.target.value })}
-                                        className="w-full rounded border border-line px-2 py-1.5 text-sm" />
-                              {suggestions.principal.length > 0 && (
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {suggestions.principal.map((s, k) => (
-                                    <button key={k} type="button"
-                                            onClick={() => setDraft((d) => ({ ...d, principal: s }))}
-                                            className="rounded-full border border-line bg-paper px-2 py-0.5 text-xs text-ink-soft hover:border-ink hover:text-ink">
-                                      {s}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </label>
-                            <div className="flex items-center gap-3">
-                              <button onClick={() => saveComments(r)} disabled={busy !== null}
-                                      className="btn-primary">
-                                {busy === `c-${r.term_result_id}` ? "Saving…" : "Save comments"}
-                              </button>
-                              <button onClick={() => setEditing(null)} disabled={busy !== null}
-                                      className="text-sm text-ink-soft underline underline-offset-2">
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                     </>
                     )}
                   </Fragment>
@@ -602,6 +552,61 @@ export default function ResultsPage() {
             </div>
           )}
         </>
+      )}
+      {editRow && (
+        <Panel title={`Comments for ${editRow.name}`} sub={`Average ${editRow.average}%`} onClose={() => setEditing(null)}>
+          <div className="space-y-4">
+            <p className="text-xs text-ink-soft">
+              Fiyox drafted these from {editRow.name.split(" ")[0]}&apos;s performance
+              against the class. Edit freely — your words are kept even if the
+              term is recomputed.
+            </p>
+            <label className="block">
+              <span className="block text-xs text-ink-soft mb-1">Form teacher&apos;s comment</span>
+              <textarea value={draft.teacher} rows={4} maxLength={500}
+                        onChange={(e) => setDraft({ ...draft, teacher: e.target.value })}
+                        className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              {suggestions.teacher.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {suggestions.teacher.map((s, k) => (
+                    <button key={k} type="button"
+                            onClick={() => setDraft((d) => ({ ...d, teacher: s }))}
+                            className="rounded-full border border-line bg-paper px-2 py-0.5 text-xs text-ink-soft hover:border-ink hover:text-ink">
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </label>
+            <label className="block">
+              <span className="block text-xs text-ink-soft mb-1">Principal&apos;s comment</span>
+              <textarea value={draft.principal} rows={4} maxLength={500}
+                        onChange={(e) => setDraft({ ...draft, principal: e.target.value })}
+                        className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              {suggestions.principal.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {suggestions.principal.map((s, k) => (
+                    <button key={k} type="button"
+                            onClick={() => setDraft((d) => ({ ...d, principal: s }))}
+                            className="rounded-full border border-line bg-paper px-2 py-0.5 text-xs text-ink-soft hover:border-ink hover:text-ink">
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </label>
+            <div className="flex items-center gap-3">
+              <button onClick={() => saveComments(editRow)} disabled={busy !== null}
+                      className="btn-primary">
+                {busy === `c-${editRow.term_result_id}` ? "Saving…" : "Save comments"}
+              </button>
+              <button onClick={() => setEditing(null)} disabled={busy !== null}
+                      className="text-sm text-ink-soft underline underline-offset-2">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Panel>
       )}
     </div>
   );

@@ -7,6 +7,8 @@ import SchoolPayouts from "@/components/SchoolPayouts";
 import { openSchoolAsAdmin } from "@/lib/session";
 import { useNotice, missing } from "@/components/Toast";
 import { ask, askText } from "@/components/Ask";
+import Panel from "@/components/Panel";
+import OneTimePassword from "@/components/OneTimePassword";
 
 type SchoolRow = {
   id: string; name: string; slug: string; state: string | null;
@@ -251,66 +253,6 @@ export default function SchoolsConsole() {
       </header>
 
 
-      {/* credentials handover — shown once */}
-      {handover && (
-        <section className="rounded-lg border border-ledger/40 bg-ledger/10 p-4 space-y-2">
-          <p className="text-sm font-semibold">{handover.school} is ready.</p>
-          <p className="text-sm">
-            Send these sign-in details to the person. They are shown only this once:
-          </p>
-          <div className="rounded-md bg-white border border-line p-3 font-mono text-sm space-y-1">
-            <div>Site: &nbsp;{typeof window !== "undefined" ? window.location.origin : ""}/login</div>
-            <div>Email: {handover.email}</div>
-            <div>Password: {handover.password}</div>
-          </div>
-          <p className="text-xs text-ink-soft">
-            They choose their own password at the first sign-in. If the email is wrong,
-            correct it under Manage accounts.
-          </p>
-          <button onClick={() => setHandover(null)}
-                  className="text-xs text-ink-soft underline underline-offset-2">
-            I have copied these — dismiss
-          </button>
-        </section>
-      )}
-
-      {/* add an account (principal / admin / bursar) to a school */}
-      {accountFor && (
-        <section className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-2xl">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-sm font-medium">Add an account to {accountFor.name}</p>
-            <button onClick={() => setAccountFor(null)}
-                    className="text-xs text-ink-soft underline underline-offset-2">Close</button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <select value={acctForm.role}
-                    onChange={(e) => setAcctForm({ ...acctForm, role: e.target.value })}
-                    className="rounded border border-line px-2 py-1.5 text-sm">
-              <option value="proprietor">Proprietor (final word on money)</option>
-              <option value="principal">Principal</option>
-              <option value="school_admin">Admin</option>
-              <option value="bursar">Bursar</option>
-            </select>
-            <input data-field="acct-email" value={acctForm.email} type="email" placeholder="Email"
-                   onChange={(e) => setAcctForm({ ...acctForm, email: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input data-field="acct-first" value={acctForm.first_name} placeholder="First name"
-                   onChange={(e) => setAcctForm({ ...acctForm, first_name: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input data-field="acct-last" value={acctForm.last_name} placeholder="Last name"
-                   onChange={(e) => setAcctForm({ ...acctForm, last_name: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-          </div>
-          <p className="text-xs text-ink-soft">
-            A one-time password is generated and shown once, for you to hand over.
-          </p>
-          <button onClick={createAccount} disabled={busy}
-                  className="btn-primary">
-            {busy ? "Creating…" : "Create account"}
-          </button>
-        </section>
-      )}
-
       {/* create a school */}
       <section className="rounded-lg border border-line bg-card p-4 space-y-3">
         <p className="text-sm font-medium">Onboard a new school</p>
@@ -525,6 +467,46 @@ export default function SchoolsConsole() {
           </div>
         )}
       </section>
+
+      {/* add an account (principal / admin / bursar) to a school */}
+      {accountFor && (
+        <Panel title={`Add an account to ${accountFor.name}`} onClose={() => setAccountFor(null)}>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) createAccount(); }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select value={acctForm.role}
+                    onChange={(e) => setAcctForm({ ...acctForm, role: e.target.value })}
+                    className="rounded border border-line px-2 py-1.5 text-sm">
+              <option value="proprietor">Proprietor (final word on money)</option>
+              <option value="principal">Principal</option>
+              <option value="school_admin">Admin</option>
+              <option value="bursar">Bursar</option>
+            </select>
+            <input data-field="acct-email" value={acctForm.email} type="email" placeholder="Email"
+                   onChange={(e) => setAcctForm({ ...acctForm, email: e.target.value })}
+                   className="rounded border border-line px-2 py-1.5 text-sm" />
+            <input data-field="acct-first" value={acctForm.first_name} placeholder="First name"
+                   onChange={(e) => setAcctForm({ ...acctForm, first_name: e.target.value })}
+                   className="rounded border border-line px-2 py-1.5 text-sm" />
+            <input data-field="acct-last" value={acctForm.last_name} placeholder="Last name"
+                   onChange={(e) => setAcctForm({ ...acctForm, last_name: e.target.value })}
+                   className="rounded border border-line px-2 py-1.5 text-sm" />
+          </div>
+          <p className="text-xs text-ink-soft">
+            A one-time password is generated and shown once, for you to hand over.
+          </p>
+          <button type="submit" disabled={busy}
+                  className="btn-primary">
+            {busy ? "Creating…" : "Create account"}
+          </button>
+          </form>
+        </Panel>
+      )}
+
+      {handover && (
+        <OneTimePassword title={`${handover.school} is ready`} email={handover.email} password={handover.password}
+                         site={`${window.location.origin}/login`} note="If the email is wrong, correct it under Manage accounts."
+                         onClose={() => setHandover(null)} />
+      )}
     </div>
   );
 }

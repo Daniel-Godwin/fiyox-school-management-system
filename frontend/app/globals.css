@@ -393,6 +393,9 @@ select:focus, textarea:focus {
 @keyframes fiyox-fade { from { opacity: 0; } }
 .ask-back { animation: fiyox-fade 0.15s ease-out; }
 .ask-box { animation: fiyox-rise 0.2s ease-out; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+.ask-box[role="dialog"] { padding-bottom: env(safe-area-inset-bottom); }
+/* the panel is the frame: a form inside it needs none of its own */
+.panel-body > form { border: 0; background: none; padding: 0; }
 @media (min-width: 640px) { .ask-box { animation: fiyox-pop 0.14s ease-out; } }
 html.asking { overflow: hidden; }
 

@@ -21,6 +21,7 @@ import Link from "next/link";
 import CashClosing from "@/components/CashClosing";
 import NavIcon from "@/components/NavIcons";
 import { ask } from "@/components/Ask";
+import Panel from "@/components/Panel";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -491,7 +492,6 @@ export default function FeesPage() {
     try {
       const rows = await api<PaymentRow[]>(`/api/fees/invoices/${inv.id}/payments`);
       setReceiptList(rows);
-      setTimeout(() => document.getElementById("payments-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not load the receipts." });
       setReceiptsFor(null);
@@ -513,6 +513,7 @@ export default function FeesPage() {
   const found = useMemo(() => invoices.filter((i) =>
     (show === "all" || (show === "paid" ? i.balance <= 0 : show === "owing" ? i.balance > 0 : (i.overdue ?? 0) > 0)) &&
     matches(find, nameOf(i.student_id), admOf(i.student_id), i.invoice_number)), [invoices, find, show, nameOf, admOf]);
+  const forBill = invoices.find((i) => i.id === (payOpen ?? discounting ?? extending));
   const bills = usePages(found, `${termId}|${find}|${show}`);
   const debts = usePages(debtors?.debtors ?? [], debtors);
   const dayRows = usePages(recon?.payments ?? [], recon);
@@ -881,14 +882,14 @@ export default function FeesPage() {
                         </button>
                       )}
                       {canEdit && (
-                        <button onClick={() => { setPayOpen(null); setExtending(null); setDiscounting(discounting === inv.id ? null : inv.id); }}
+                        <button onClick={() => { setPayOpen(null); setExtending(null); setDiscounting(inv.id); }}
                                 disabled={busy !== null}
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
                           Discount
                         </button>
                       )}
                       {canEdit && inv.balance > 0 && (
-                        <button onClick={() => { setPayOpen(null); setDiscounting(null); setExtending(extending === inv.id ? null : inv.id); }}
+                        <button onClick={() => { setPayOpen(null); setDiscounting(null); setExtending(inv.id); }}
                                 disabled={busy !== null}
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
                           Extra time
@@ -904,81 +905,6 @@ export default function FeesPage() {
                       </div>
                     </td>
                   </tr>
-                  {discounting === inv.id && (
-                    <tr className={i % 2 ? "bg-paper" : "bg-card"}>
-                      <td colSpan={7} className="px-3 pb-3">
-                        <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
-                        <DiscountForm billed={inv.amount} current={inv.discount} busy={busy !== null}
-                                      onClose={() => setDiscounting(null)}
-                                      onSubmit={(amount, reason) => askApproval("discount", inv.id, reason, amount)} />
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  {extending === inv.id && (
-                    <tr className={i % 2 ? "bg-paper" : "bg-card"}>
-                      <td colSpan={7} className="px-3 pb-3">
-                        <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
-                        <ExtraTimeForm balance={inv.balance} hasExtra={inv.dates_from === "agreement"} busy={busy !== null}
-                                       onClose={() => setExtending(null)}
-                                       onSubmit={(dates, reason) => askApproval("extra_time", inv.id, reason, undefined, dates)} />
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  {payOpen === inv.id && (
-                    <tr className={i % 2 ? "bg-paper" : "bg-card"}>
-                      <td colSpan={7} className="px-3 pb-3">
-                        <div className="sticky left-3 max-w-[calc(100vw-4rem)]">
-                        <div className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-white p-3">
-                          <label className="block">
-                            <span className="block text-xs text-ink-soft mb-1">Amount (NGN)</span>
-                            <input data-field="pay-amount" inputMode="decimal" value={pay.amount}
-                                   onChange={(e) => setPay({ ...pay, amount: e.target.value })}
-                                   className="w-32 rounded border border-line px-2 py-1.5 text-sm tabular" />
-                          </label>
-                          <label className="block">
-                            <span className="block text-xs text-ink-soft mb-1">Method</span>
-                            <select value={pay.method}
-                                    onChange={(e) => setPay({ ...pay, method: e.target.value })}
-                                    className="rounded border border-line px-2 py-1.5 text-sm bg-white">
-                              {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-                            </select>
-                          </label>
-                          <label className="block grow max-w-xs">
-                            <span className="block text-xs text-ink-soft mb-1">Reference (teller / transfer no.)</span>
-                            <input data-field="pay-reference" value={pay.reference}
-                                   onChange={(e) => setPay({ ...pay, reference: e.target.value })}
-                                   className="w-full rounded border border-line px-2 py-1.5 text-sm" />
-                          </label>
-                          <label className="block">
-                            <span className="block text-xs text-ink-soft mb-1">Date received</span>
-                            <input data-field="pay-date" type="date" value={pay.paidAt} max={localToday()}
-                                   onChange={(e) => setPay({ ...pay, paidAt: e.target.value })}
-                                   className="rounded border border-line px-2 py-1.5 text-sm bg-white" />
-                          </label>
-                          {pay.paidAt && isLate(pay.paidAt) && (
-                            <label className="block grow max-w-sm">
-                              <span className="block text-xs text-ink-soft mb-1">Why is it entered late?</span>
-                              <input data-field="pay-note" value={pay.note} maxLength={300}
-                                     onChange={(e) => setPay({ ...pay, note: e.target.value })}
-                                     placeholder="e.g. teller found in the file"
-                                     className="w-full rounded border border-line px-2 py-1.5 text-sm" />
-                            </label>
-                          )}
-                          <button onClick={() => recordPayment(inv)} disabled={busy !== null}
-                                  className="btn-primary">
-                            {busy === inv.id ? "Saving…" : "Save payment"}
-                          </button>
-                          <button onClick={() => setPayOpen(null)} disabled={busy !== null}
-                                  className="text-sm text-ink-soft underline underline-offset-2">
-                            Cancel
-                          </button>
-                        </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
                 </FragmentRow>
               ))}
             </tbody>
@@ -987,84 +913,6 @@ export default function FeesPage() {
         <Pager {...bills.pager} label="bills" top="bills" />
         </div>
       )}
-      {/* every payment on one bill: receipts, and putting mistakes right */}
-      {receiptsFor && (
-        <section id="payments-panel" className="rounded-lg border border-brass bg-brass/10 p-4 space-y-3 max-w-3xl">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-sm font-medium">
-              Payments for {nameOf(receiptsFor.student_id)}
-              <span className="ml-2 font-normal text-xs text-ink-soft">{receiptsFor.invoice_number}</span>
-            </p>
-            <button onClick={() => { setReceiptsFor(null); setReceiptList(null); setCancelling(null); }}
-                    className="text-xs text-ink-soft underline underline-offset-2">Close</button>
-          </div>
-
-          {receiptList === null && <p className="text-sm text-ink-soft">Loading…</p>}
-          {receiptList && receiptList.length === 0 && (
-            <p className="text-sm text-ink-soft">No payments recorded on this invoice yet.</p>
-          )}
-          {receiptList && receiptList.length > 0 && (
-            <>
-              {receiptList.filter((p) => p.kind === "payment" && !p.cancelled).length > 1 && (
-                <button onClick={() => downloadInvoiceReceipts(receiptsFor)} disabled={busy !== null}
-                        className="rounded-md border border-line bg-white px-3 py-1.5 text-xs font-medium hover:border-ink disabled:opacity-40">
-                  {busy === `zip-${receiptsFor.id}` ? "Preparing…" : "Download all receipts (.zip)"}
-                </button>
-              )}
-              <ul className="space-y-1">
-                {receiptList.map((p) => {
-                  const label = entryLabel(p);
-                  const standing = p.kind === "payment" && !p.cancelled;
-                  return (
-                    <li key={p.payment_id} className="rounded border border-line bg-white px-3 py-2 text-sm space-y-2">
-                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                        <div className="min-w-0">
-                          <p>
-                            <b className={`tabular ${p.cancelled ? "line-through text-ink-soft" : ""}`}>{ngn(p.amount)}</b>
-                            {label
-                              ? <span className="ml-2 text-xs text-ink-soft">{label}</span>
-                              : <><span className="ml-2 text-xs font-medium whitespace-nowrap">{p.receipt_number}</span>
-                                  <span className="ml-2 text-xs text-ink-soft uppercase">{p.method}</span>
-                                  <span className="ml-2 text-xs text-ink-soft font-mono break-all">{p.reference}</span></>}
-                            {p.cancelled && <span className="ml-2 rounded-full bg-sanction/10 px-2 py-0.5 text-xs font-medium text-sanction">Cancelled</span>}
-                          </p>
-                          <p className="text-xs text-ink-soft">
-                            {p.paid_at}{p.entered_on !== p.paid_at && ` (entered ${p.entered_on})`}, by {p.recorded_by}
-                          </p>
-                          {p.cancelled && <p className="text-xs text-sanction">{p.cancelled.by}, {p.cancelled.on}: {p.cancel_reason}</p>}
-                          {!p.cancelled && p.note && <p className="text-xs text-ink-soft">{p.note}</p>}
-                          {p.cancel_request && <p className="text-xs text-brass-ink">Waiting for approval: {p.cancel_request.by} asked to cancel it. {p.cancel_request.reason}</p>}
-                        </div>
-                        <div className="flex flex-wrap gap-x-3 gap-y-1">
-                          {p.kind === "payment" && <>
-                            <button onClick={() => openPdf(`/api/fees/payments/${p.payment_id}/receipt`)}
-                                    className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">View receipt</button>
-                            <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
-                                    className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">Download</button>
-                          </>}
-                          {canEdit && standing && !p.cancel_request && p.recorded_by !== "system (online payment)" && cancelling !== p.payment_id && (
-                            <button onClick={() => setCancelling(p.payment_id)} disabled={busy !== null}
-                                    className="text-xs text-sanction underline underline-offset-2">
-                              Ask to cancel
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {cancelling === p.payment_id && (
-                        <ReasonForm title={`Cancel this payment of ${ngn(p.amount)}?`}
-                                    action="Ask for approval"
-                                    busy={busy !== null} onClose={() => setCancelling(null)}
-                                    onSubmit={(reason) => askApproval("payment_cancel", p.payment_id, reason)} />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
       {/* debtors: who owes, how much, how long */}
       <section className="rounded-lg border border-line bg-card p-4 space-y-3">
         <div>
@@ -1311,6 +1159,139 @@ export default function FeesPage() {
                      refresh={invoices}
                      onPickDay={(d) => { setReconDate(d); void loadRecon(d); }} />
       </section>
+      {/* one bill at a time: a payment, a discount or more time, over the page */}
+      {forBill && payOpen && (
+        <Panel title="Record payment" sub={<>{nameOf(forBill.student_id)}, <span className="tabular">{ngn(forBill.balance)}</span> to pay</>}
+               onClose={() => setPayOpen(null)}>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) recordPayment(forBill); }}>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="block text-sm mb-1">Amount (NGN)</span>
+                <input data-field="pay-amount" inputMode="decimal" value={pay.amount}
+                       onChange={(e) => setPay({ ...pay, amount: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm tabular" />
+              </label>
+              <label className="block">
+                <span className="block text-sm mb-1">Method</span>
+                <select value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}
+                        className="w-full rounded border border-line px-2 py-1.5 text-sm bg-white">
+                  {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+              <label className="block col-span-2 sm:col-span-1">
+                <span className="block text-sm mb-1">Reference (teller / transfer no.)</span>
+                <input data-field="pay-reference" value={pay.reference}
+                       onChange={(e) => setPay({ ...pay, reference: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block col-span-2 sm:col-span-1">
+                <span className="block text-sm mb-1">Date received</span>
+                <input data-field="pay-date" type="date" value={pay.paidAt} max={localToday()}
+                       onChange={(e) => setPay({ ...pay, paidAt: e.target.value })}
+                       className="w-full rounded border border-line px-2 py-1.5 text-sm bg-white" />
+              </label>
+              {pay.paidAt && isLate(pay.paidAt) && (
+                <label className="block col-span-2">
+                  <span className="block text-sm mb-1">Why is it entered late?</span>
+                  <input data-field="pay-note" value={pay.note} maxLength={300}
+                         onChange={(e) => setPay({ ...pay, note: e.target.value })}
+                         placeholder="e.g. teller found in the file"
+                         className="w-full rounded border border-line px-2 py-1.5 text-sm" />
+                </label>
+              )}
+            </div>
+            <button type="submit" disabled={busy !== null} className="btn-primary w-full sm:w-auto">
+              {busy === forBill.id ? "Saving…" : "Save payment"}
+            </button>
+          </form>
+        </Panel>
+      )}
+      {forBill && discounting && (
+        <Panel title="Discount" sub={`${nameOf(forBill.student_id)}, ${forBill.invoice_number}`} onClose={() => setDiscounting(null)}>
+          <DiscountForm billed={forBill.amount} current={forBill.discount} busy={busy !== null}
+                        onClose={() => setDiscounting(null)}
+                        onSubmit={(amount, reason) => askApproval("discount", forBill.id, reason, amount)} />
+        </Panel>
+      )}
+      {forBill && extending && (
+        <Panel title="Extra time" sub={`${nameOf(forBill.student_id)}, ${forBill.invoice_number}`} onClose={() => setExtending(null)}>
+          <ExtraTimeForm balance={forBill.balance} hasExtra={forBill.dates_from === "agreement"} busy={busy !== null}
+                         onClose={() => setExtending(null)}
+                         onSubmit={(dates, reason) => askApproval("extra_time", forBill.id, reason, undefined, dates)} />
+        </Panel>
+      )}
+      {/* every payment on one bill: receipts, and putting mistakes right */}
+      {receiptsFor && (
+        <Panel wide title={`Payments for ${nameOf(receiptsFor.student_id)}`} sub={receiptsFor.invoice_number}
+               onClose={() => { setReceiptsFor(null); setReceiptList(null); setCancelling(null); }}>
+          <div className="space-y-3">
+          {receiptList === null && <p className="text-sm text-ink-soft">Loading…</p>}
+          {receiptList && receiptList.length === 0 && (
+            <p className="text-sm text-ink-soft">No payments recorded on this invoice yet.</p>
+          )}
+          {receiptList && receiptList.length > 0 && (
+            <>
+              {receiptList.filter((p) => p.kind === "payment" && !p.cancelled).length > 1 && (
+                <button onClick={() => downloadInvoiceReceipts(receiptsFor)} disabled={busy !== null}
+                        className="rounded-md border border-line bg-white px-3 py-1.5 text-xs font-medium hover:border-ink disabled:opacity-40">
+                  {busy === `zip-${receiptsFor.id}` ? "Preparing…" : "Download all receipts (.zip)"}
+                </button>
+              )}
+              <ul className="space-y-1">
+                {receiptList.map((p) => {
+                  const label = entryLabel(p);
+                  const standing = p.kind === "payment" && !p.cancelled;
+                  return (
+                    <li key={p.payment_id} className="rounded border border-line bg-white px-3 py-2 text-sm space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                        <div className="min-w-0">
+                          <p>
+                            <b className={`tabular ${p.cancelled ? "line-through text-ink-soft" : ""}`}>{ngn(p.amount)}</b>
+                            {label
+                              ? <span className="ml-2 text-xs text-ink-soft">{label}</span>
+                              : <><span className="ml-2 text-xs font-medium whitespace-nowrap">{p.receipt_number}</span>
+                                  <span className="ml-2 text-xs text-ink-soft uppercase">{p.method}</span>
+                                  <span className="ml-2 text-xs text-ink-soft font-mono break-all">{p.reference}</span></>}
+                            {p.cancelled && <span className="ml-2 rounded-full bg-sanction/10 px-2 py-0.5 text-xs font-medium text-sanction">Cancelled</span>}
+                          </p>
+                          <p className="text-xs text-ink-soft">
+                            {p.paid_at}{p.entered_on !== p.paid_at && ` (entered ${p.entered_on})`}, by {p.recorded_by}
+                          </p>
+                          {p.cancelled && <p className="text-xs text-sanction">{p.cancelled.by}, {p.cancelled.on}: {p.cancel_reason}</p>}
+                          {!p.cancelled && p.note && <p className="text-xs text-ink-soft">{p.note}</p>}
+                          {p.cancel_request && <p className="text-xs text-brass-ink">Waiting for approval: {p.cancel_request.by} asked to cancel it. {p.cancel_request.reason}</p>}
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {p.kind === "payment" && <>
+                            <button onClick={() => openPdf(`/api/fees/payments/${p.payment_id}/receipt`)}
+                                    className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">View receipt</button>
+                            <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
+                                    className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">Download</button>
+                          </>}
+                          {canEdit && standing && !p.cancel_request && p.recorded_by !== "system (online payment)" && cancelling !== p.payment_id && (
+                            <button onClick={() => setCancelling(p.payment_id)} disabled={busy !== null}
+                                    className="text-xs text-sanction underline underline-offset-2">
+                              Ask to cancel
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {cancelling === p.payment_id && (
+                        <ReasonForm title={`Cancel this payment of ${ngn(p.amount)}?`}
+                                    action="Ask for approval"
+                                    busy={busy !== null} onClose={() => setCancelling(null)}
+                                    onSubmit={(reason) => askApproval("payment_cancel", p.payment_id, reason)} />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          </div>
+        </Panel>
+      )}
+
     </div>
   );
 }
