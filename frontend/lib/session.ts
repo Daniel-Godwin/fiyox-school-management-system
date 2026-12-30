@@ -65,12 +65,12 @@ export async function endSession(): Promise<void> {
 
 /** Sign out at the person's request. Sends waiting work first if it can, and
  *  asks before leaving any behind. Returns false if they chose to stay. */
-export async function signOut(): Promise<boolean> {
+export async function signOut(askFirst: (text: string) => Promise<boolean>): Promise<boolean> {
   try {
     if (isOnline() && (await pendingCount()) > 0) await flush();
     const left = await pendingCount();
-    if (left > 0 && !confirm(
-      `${left} change${left === 1 ? " has" : "s have"} not been sent yet.\n\nIf you sign out now, ${left === 1 ? "it stays" : "they stay"} on this device and will be sent the next time you sign in here. Sign out anyway?`
+    if (left > 0 && !await askFirst(
+      `Sign out and leave ${left} change${left === 1 ? "" : "s"} unsent?\n\n${left === 1 ? "It stays" : "They stay"} on this device and will be sent the next time you sign in here.`
     )) return false;
   } catch { /* storage unavailable, so nothing is waiting */ }
   await endSession();

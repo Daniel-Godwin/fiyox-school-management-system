@@ -7,7 +7,7 @@ import { APPROVALS_CHANGED } from "@/lib/approvals";
 import { api, me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
 import { checkSession, endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
-import { AskHost } from "@/components/Ask";
+import { ask, AskHost } from "@/components/Ask";
 import SyncStatus from "@/components/SyncStatus";
 import FiyoxLoader from "@/components/FiyoxLoader";
 import ForcePasswordChange from "@/components/ForcePasswordChange";
@@ -161,7 +161,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [decides]);
 
   async function signOut() {
-    if (await signOutDevice()) router.replace("/login");
+    if (await signOutDevice((text) => ask(text, { yes: "Sign out" }))) router.replace("/login");
   }
 
   // signing out in one tab signs out the others, so no tab is left showing pupils
