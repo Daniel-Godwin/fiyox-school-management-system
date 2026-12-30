@@ -26,7 +26,7 @@ from app.services.audit import record_audit
 from app.services import due as due_dates
 from app.services.scholarships import standing, worth
 from app.services.fees import (
-    generate_invoices, record_payment, invoice_view, paid_total,
+    generate_invoices, record_payment, invoice_view, invoice_views,
     replace_invoice_lines,
 )
 from app.services.payments import (
@@ -196,6 +196,7 @@ async def list_invoices(
     term_id: str | None = Query(None),
     student_id: str | None = Query(None),
     status_filter: InvoiceStatus | None = Query(None, alias="status"),
+    items: bool = Query(True, description="false leaves out what each bill is made of"),
 ):
     school_id = tenant_scope(user)
     stmt = select(Invoice).where(Invoice.school_id == school_id,
@@ -207,7 +208,7 @@ async def list_invoices(
     if status_filter:
         stmt = stmt.where(Invoice.status == status_filter)
     invoices = (await db.execute(stmt)).scalars().all()
-    return [await invoice_view(db, inv) for inv in invoices]
+    return await invoice_views(db, school_id, invoices, items)
 
 
 # ---------- Payments ----------
@@ -303,12 +304,13 @@ async def fees_summary(
         Invoice.school_id == school_id, Invoice.term_id == term_id,
         Invoice.deleted_at.is_(None)))).scalars().all()
 
+    paid_on = await due_dates.paid_by_bill(db, school_id, term_id=term_id)
     expected = collected = 0.0
     counts = {s.value: 0 for s in InvoiceStatus}
     debtors = []
     for inv in invoices:
         due = inv.amount - inv.discount
-        paid = await paid_total(db, inv.id)
+        paid = paid_on.get(inv.id, 0.0)
         expected += due
         collected += min(paid, due) if due > 0 else paid
         counts[str(inv.status)] = counts.get(str(inv.status), 0) + 1
@@ -343,7 +345,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, Field
 from app.models.academics import ClassArm
 from app.models.fees import FeeCategory, FeeStructure, Invoice, InvoiceStatus
-from app.services.fees import paid_total, status_for
+from app.services.fees import status_for
 from app.services.audit import record_audit
 
 
@@ -510,8 +512,9 @@ async def reissue_invoices(
 
     awards = {s.id: s for s in (await standing(db, school_id)).values()}
     updated = skipped_paid = clamped = unchanged = 0
+    paid_on = await due_dates.paid_by_bill(db, school_id, term_id=payload.term_id)
     for inv in invoices:
-        paid = await paid_total(db, inv.id)
+        paid = paid_on.get(inv.id, 0.0)
         if inv.status == InvoiceStatus.PAID and paid >= inv.amount - inv.discount:
             skipped_paid += 1
             continue
@@ -583,17 +586,22 @@ async def reconciliation(
         Payment.deleted_at.is_(None)))).scalars().all()
     other_dates = []
 
-    students = {}
+    # the bills, students and staff these payments name, fetched together
+    bills = {i.id: i for i in (await db.execute(select(Invoice).where(
+        Invoice.school_id == school_id,
+        Invoice.id.in_({p.invoice_id for p in pays})))).scalars()} if pays else {}
+    students = {s.id: s for s in (await db.execute(select(Student).where(
+        Student.id.in_({i.student_id for i in bills.values()})))).scalars()} if bills else {}
+    staff_ids = {p.received_by for p in pays if p.received_by}
+    staff = {u.id: u for u in (await db.execute(select(User).where(
+        User.id.in_(staff_ids)))).scalars()} if staff_ids else {}
     rows = []
     by_method: dict[str, dict] = {}
     by_recorder: dict[str, dict] = {}
     for p in pays:
-        inv = await db.get(Invoice, p.invoice_id)
+        inv = bills.get(p.invoice_id)
         st = students.get(inv.student_id) if inv else None
-        if inv and not st:
-            st = await db.get(Student, inv.student_id)
-            students[inv.student_id] = st
-        rec = await db.get(User, p.received_by) if p.received_by else None
+        rec = staff.get(p.received_by)
         method = str(getattr(p.method, "value", p.method))
         rec_name = _name_of(rec, "system (webhook)")
 

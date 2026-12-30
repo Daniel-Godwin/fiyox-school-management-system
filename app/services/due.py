@@ -93,16 +93,23 @@ async def plans(db: AsyncSession, school_id: str) -> dict[str, list]:
         Term.id, Term.fee_plan).where(Term.school_id == school_id))).all() if plan}
 
 
-async def paid_by_bill(db: AsyncSession, school_id: str) -> dict[str, float]:
+async def paid_by_bill(db: AsyncSession, school_id: str, *, term_id: str | None = None,
+                       ids: list[str] | None = None) -> dict[str, float]:
+    """bill id -> paid so far, for the school, one term or some bills. One trip."""
+    stmt = select(Payment.invoice_id, func.sum(Payment.amount)).where(
+        Payment.school_id == school_id, Payment.deleted_at.is_(None))
+    if term_id:
+        stmt = stmt.join(Invoice, Invoice.id == Payment.invoice_id).where(
+            Invoice.term_id == term_id)
+    if ids is not None:
+        stmt = stmt.where(Payment.invoice_id.in_(ids))
     return {i: round(float(t or 0), 2) for i, t in (await db.execute(
-        select(Payment.invoice_id, func.sum(Payment.amount)).where(
-            Payment.school_id == school_id, Payment.deleted_at.is_(None))
-        .group_by(Payment.invoice_id))).all()}
+        stmt.group_by(Payment.invoice_id))).all()}
 
 
 async def overdue_in_term(db: AsyncSession, school_id: str, term_id: str) -> float:
     plan = (await plans(db, school_id)).get(term_id)
-    paid = await paid_by_bill(db, school_id)
+    paid = await paid_by_bill(db, school_id, term_id=term_id)
     bills = (await db.execute(select(Invoice).where(
         Invoice.school_id == school_id, Invoice.term_id == term_id,
         Invoice.deleted_at.is_(None)))).scalars().all()

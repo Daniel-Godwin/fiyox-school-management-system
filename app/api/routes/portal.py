@@ -13,7 +13,7 @@ from app.models.school import User, Role
 from app.models.student import Student, Guardian
 from app.models.academics import AcademicSession, ClassArm, SchoolClass, Term
 from app.models.fees import Invoice, Payment
-from app.services.fees import invoice_view
+from app.services.fees import invoice_views
 from app.services.online import available
 from app.services.payments import entered_day, payment_kind
 from app.services.receipts import receipt_number
@@ -32,12 +32,10 @@ async def _my_students(db, user: User, school_id: str) -> list[Student]:
     links = (await db.execute(select(Guardian).where(
         Guardian.school_id == school_id,
         Guardian.parent_user_id == user.id))).scalars().all()
-    students = []
-    for link in links:
-        st = await db.get(Student, link.student_id)
-        if st and st.deleted_at is None:
-            students.append(st)
-    return students
+    found = {s.id: s for s in (await db.execute(select(Student).where(
+        Student.id.in_([k.student_id for k in links]),
+        Student.deleted_at.is_(None)))).scalars()}
+    return [found[k.student_id] for k in links if k.student_id in found]
 
 
 @router.get("/wards")
@@ -80,18 +78,13 @@ async def my_fees(db: DbDep, user: Annotated[User, PortalRoles],
     _sch = await db.get(_School, school_id)
     can_pay_online = available(_sch)
 
-    out = []
-    for st in students:
-        inv = (await db.execute(select(Invoice).where(
-            Invoice.school_id == school_id,
-            Invoice.student_id == st.id,
-            Invoice.term_id == term_id,
-            Invoice.deleted_at.is_(None)))).scalars().first()
-        if inv:
-            view = await invoice_view(db, inv)
-            view["student_id"] = st.id
-            view["can_pay_online"] = can_pay_online
-            out.append(view)
+    bills = {i.student_id: i for i in (await db.execute(select(Invoice).where(
+        Invoice.school_id == school_id, Invoice.term_id == term_id,
+        Invoice.student_id.in_([s.id for s in students]),
+        Invoice.deleted_at.is_(None)))).scalars()}
+    out = await invoice_views(db, school_id, [bills[s.id] for s in students if s.id in bills])
+    for view in out:
+        view["can_pay_online"] = can_pay_online
     return out
 
 
@@ -104,18 +97,24 @@ async def my_payments(db: DbDep, user: Annotated[User, PortalRoles]):
     terms = {t.id: t for t in (await db.execute(select(Term).where(
         Term.school_id == school_id))).scalars().all()}
 
+    students = await _my_students(db, user, school_id)
+    invoices = list((await db.execute(select(Invoice).where(
+        Invoice.school_id == school_id, Invoice.student_id.in_([s.id for s in students]),
+        Invoice.deleted_at.is_(None)).order_by(Invoice.created_at.desc()))).scalars())
+    views = {v["id"]: v for v in await invoice_views(db, school_id, invoices, items=False)}
+    paid_on: dict[str, list[Payment]] = {}
+    for p in (await db.execute(select(Payment).where(
+            Payment.invoice_id.in_(list(views)), Payment.deleted_at.is_(None))
+            .order_by(Payment.paid_at.desc(), Payment.created_at.desc()))).scalars():
+        paid_on.setdefault(p.invoice_id, []).append(p)
+
     out = []
-    for st in await _my_students(db, user, school_id):
+    for st in students:
         bills = []
-        for inv in (await db.execute(select(Invoice).where(
-                Invoice.school_id == school_id, Invoice.student_id == st.id,
-                Invoice.deleted_at.is_(None))
-                .order_by(Invoice.created_at.desc()))).scalars().all():
-            view = await invoice_view(db, inv)
+        for inv in (i for i in invoices if i.student_id == st.id):
+            view = views[inv.id]
             t = terms.get(inv.term_id)
-            pays = (await db.execute(select(Payment).where(
-                Payment.invoice_id == inv.id, Payment.deleted_at.is_(None))
-                .order_by(Payment.paid_at.desc(), Payment.created_at.desc()))).scalars().all()
+            pays = paid_on.get(inv.id, [])
             bills.append({
                 "term": f"{str(getattr(t.name, 'value', t.name)).title()} term, "
                         f"{sessions.get(t.session_id, '')}" if t else "",

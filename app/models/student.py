@@ -21,7 +21,7 @@ class Student(Base, UUIDMixin, TimestampMixin, TenantMixin):
     date_of_birth: Mapped["Date | None"] = mapped_column(Date)
     date_admitted: Mapped["Date | None"] = mapped_column(Date)
     # current placement (denormalised for fast lookups; history lives in Enrollment)
-    current_arm_id: Mapped[str | None] = mapped_column(ForeignKey("class_arms.id"))
+    current_arm_id: Mapped[str | None] = mapped_column(ForeignKey("class_arms.id"), index=True)
     # optional login account for the student
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     # false once they leave: off every class list and new bill, while their
@@ -44,8 +44,8 @@ class Guardian(Base, UUIDMixin, TimestampMixin, TenantMixin):
     """Links a parent User to a student (a parent can have several wards)."""
     __tablename__ = "guardians"
 
-    parent_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
-    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"))
+    parent_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), index=True)
     relationship: Mapped[str | None] = mapped_column(String(40))  # Father, Mother...
 
 

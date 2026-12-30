@@ -61,7 +61,7 @@ class Invoice(Base, UUIDMixin, TimestampMixin, TenantMixin):
     )
 
     student_id: Mapped[str] = mapped_column(ForeignKey("students.id"))
-    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"))
+    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"), index=True)
     invoice_number: Mapped[str] = mapped_column(String(40))
     amount: Mapped[float] = mapped_column(Money, default=0.0)
     discount: Mapped[float] = mapped_column(Money, default=0.0)
@@ -99,6 +99,7 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
         Index("uq_payment_live_reference", "school_id", "invoice_id", "reference",
               unique=True, postgresql_where=text("reversed_at IS NULL"),
               sqlite_where=text("reversed_at IS NULL")),
+        Index("ix_payments_school_day", "school_id", "paid_at"),
         Index("uq_payment_reversal_of", "reversal_of", unique=True,
               postgresql_where=text("reversal_of IS NOT NULL"),
               sqlite_where=text("reversal_of IS NOT NULL")),
@@ -110,7 +111,7 @@ class Payment(Base, UUIDMixin, TimestampMixin, TenantMixin):
               sqlite_where=text("receipt_code IS NOT NULL")),
     )
 
-    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"))
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("invoices.id"), index=True)
     method: Mapped[PaymentMethod] = mapped_column(String(15))
     reference: Mapped[str] = mapped_column(String(80))
     amount: Mapped[float] = mapped_column(Money)

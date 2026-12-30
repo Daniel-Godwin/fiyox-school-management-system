@@ -11,6 +11,7 @@ import { useToast } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
 import OnlinePayments from "@/components/OnlinePayments";
 import Scholarships from "@/components/Scholarships";
+import Pager, { matches, usePages } from "@/components/Pager";
 import FeeDates from "@/components/FeeDates";
 import ExtraTimeForm, { type AskedDate } from "@/components/ExtraTimeForm";
 import { ngn as short, nice, type DuePosition } from "@/lib/due";
@@ -165,7 +166,7 @@ export default function FeesPage() {
     try {
       const [sum, invs, cats, structs] = await Promise.all([
         cachedGet<Summary>(`/api/fees/summary?term_id=${termId}`),
-        cachedGet<Invoice[]>(`/api/fees/invoices?term_id=${termId}`),
+        cachedGet<Invoice[]>(`/api/fees/invoices?term_id=${termId}&items=false`),
         cachedGet<Category[]>("/api/fees/categories"),
         cachedGet<Structure[]>(`/api/fees/structures?term_id=${termId}`),
       ]);
@@ -383,7 +384,7 @@ export default function FeesPage() {
         setInvoices((prev) => prev.map((x) => (x.id === inv.id ? next : x))
                                    .sort((a, b) => b.balance - a.balance));
         void putCache(
-          `/api/fees/invoices?term_id=${termId}`,
+          `/api/fees/invoices?term_id=${termId}&items=false`,
           invoices.map((x) => (x.id === inv.id ? next : x)),
         );
         setNotice({ kind: "ok", text: "Payment saved on this device — it will sync automatically when you're back online. Print the receipt once it has synced." });
@@ -515,6 +516,16 @@ export default function FeesPage() {
     catch { setNotice({ kind: "err", text: "Could not open the receipt." }); }
     finally { setBusy(null); }
   }
+
+  // long lists, 50 at a time
+  const [find, setFind] = useState("");
+  const [show, setShow] = useState<"all" | "owing" | "overdue" | "paid">("all");
+  const found = useMemo(() => invoices.filter((i) =>
+    (show === "all" || (show === "paid" ? i.balance <= 0 : show === "owing" ? i.balance > 0 : (i.overdue ?? 0) > 0)) &&
+    matches(find, nameOf(i.student_id), admOf(i.student_id), i.invoice_number)), [invoices, find, show, nameOf, admOf]);
+  const bills = usePages(found, `${termId}|${find}|${show}`);
+  const debts = usePages(debtors?.debtors ?? [], debtors);
+  const dayRows = usePages(recon?.payments ?? [], recon);
 
   const dayReceipts = recon?.payments.filter((p) => p.kind === "payment" && !p.cancelled).length ?? 0;
 
@@ -827,7 +838,17 @@ export default function FeesPage() {
       )}
 
       {invoices.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-line bg-card">
+        <div id="bills" className="space-y-2 scroll-mt-24">
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="search" aria-label="Find a bill" value={find} onChange={(e) => setFind(e.target.value)}
+                 placeholder="Name, admission or bill number" className="w-full sm:w-72 rounded-md border border-line bg-white px-3 py-2 text-sm" />
+          {([["all", "All"], ["owing", "Owing"], ["overdue", "Overdue"], ["paid", "Paid"]] as const).map(([k, label]) => (
+            <button key={k} onClick={() => setShow(k)} aria-pressed={show === k}
+                    className={`rounded-full border px-3 py-1 text-sm ${show === k ? "border-ink bg-ink text-white" : "border-line bg-card hover:bg-paper"}`}>{label}</button>
+          ))}
+        </div>
+        {found.length === 0 && <p className="rounded-lg border border-dashed border-line p-6 text-sm text-ink-soft">No bill matches. Change the search or choose All.</p>}
+        {found.length > 0 && <div className="overflow-x-auto rounded-lg border border-line bg-card">
           <table className="table-premium w-full min-w-full text-sm">
             <thead>
               <tr className="bg-ink text-white text-left">
@@ -841,7 +862,7 @@ export default function FeesPage() {
               </tr>
             </thead>
             <tbody>
-              {invoices.map((inv, i) => (
+              {bills.shown.map((inv, i) => (
                 <FragmentRow key={inv.id} zebra={i % 2 === 1}>
                   <tr className={i % 2 ? "bg-paper" : "bg-card"}>
                     <td className="px-3 py-2 min-w-[9rem] leading-snug">
@@ -978,6 +999,8 @@ export default function FeesPage() {
               ))}
             </tbody>
           </table>
+        </div>}
+        <Pager {...bills.pager} label="bills" top="bills" />
         </div>
       )}
       {/* every payment on one bill: receipts, and putting mistakes right */}
@@ -1130,6 +1153,7 @@ export default function FeesPage() {
           </dl>
         )}
 
+        {debtors && <Pager {...debts.pager} label="debtors" />}
         {debtors && debtors.count > 0 && (
           <div className="overflow-x-auto rounded-lg border border-line">
             <table className="table-premium min-w-[720px] w-full text-sm">
@@ -1144,7 +1168,7 @@ export default function FeesPage() {
                 </tr>
               </thead>
               <tbody>
-                {debtors.debtors.map((d, i) => (
+                {debts.shown.map((d, i) => (
                   <tr key={d.student_id} className={i % 2 ? "bg-paper/50" : ""}>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {d.name}<span className="block text-xs tabular text-ink-soft">{d.admission_number}</span>
@@ -1241,6 +1265,7 @@ export default function FeesPage() {
               ))}
             </div>
 
+            <Pager {...dayRows.pager} label="entries" />
             <div className="overflow-x-auto rounded-md border border-line">
               <table className="table-premium min-w-[640px] w-full text-sm">
                 <thead>
@@ -1255,7 +1280,7 @@ export default function FeesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {recon.payments.map((p, i) => (
+                  {dayRows.shown.map((p, i) => (
                     <tr key={p.payment_id} className={i % 2 ? "bg-paper/50" : ""}>
                       <td className="px-3 py-2 font-mono text-xs">
                         {p.kind === "payment" ? p.reference : <span className="font-sans text-ink-soft">{entryLabel(p)}</span>}

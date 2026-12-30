@@ -19,8 +19,7 @@ from app.models.fees import Invoice
 from app.models.notifications import MessageLog, MessagePurpose, MessageStatus
 from app.schemas import FeeReminderIn, MessageLogOut
 from app.models.academics import Term
-from app.services.due import position, position_words
-from app.services.fees import paid_total
+from app.services.due import paid_by_bill, position, position_words
 from app.services.notify import (
     send_sms_and_log, recipients_for_target, guardians_of, student_name,
     get_provider, normalize_msisdn,
@@ -71,10 +70,11 @@ async def send_fee_reminders(
 
     term = await db.get(Term, payload.term_id)
     plan = term.fee_plan if term and term.school_id == school_id else None
+    paid_on = await paid_by_bill(db, school_id, term_id=payload.term_id)
     reminded_students = 0
     messages = 0
     for inv in invoices:
-        paid = await paid_total(db, inv.id)
+        paid = paid_on.get(inv.id, 0.0)
         balance = round(inv.amount - inv.discount - paid, 2)
         if balance <= 0:
             continue
