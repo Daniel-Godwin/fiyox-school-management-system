@@ -545,6 +545,7 @@ export default function SetupPage() {
         body: JSON.stringify({ name: newClass.name.trim(), category: newClass.category }),
       });
       setNewClass({ name: "", category: newClass.category });
+      setNotice({ kind: "ok", text: `${newClass.name.trim()} added.` });
       await load();
     } catch { setNotice({ kind: "err", text: "Could not add the class." }); }
     finally { setBusy(null); }
@@ -562,6 +563,7 @@ export default function SetupPage() {
         body: JSON.stringify({ class_id: newArm.class_id, name: newArm.name.trim() }),
       });
       setNewArm({ class_id: "", name: "" });
+      setNotice({ kind: "ok", text: `${classes.find((c) => c.id === newArm.class_id)?.name ?? "Class"} ${newArm.name.trim()} added.` });
       await load();
     } catch { setNotice({ kind: "err", text: "Could not add the arm." }); }
     finally { setBusy(null); }
@@ -593,6 +595,7 @@ export default function SetupPage() {
                                code: newSubject.code.trim() || null }),
       });
       setNewSubject({ name: "", code: "" });
+      setNotice({ kind: "ok", text: `${newSubject.name.trim()} added.` });
       await load();
     } catch { setNotice({ kind: "err", text: "Could not add the subject." }); }
     finally { setBusy(null); }
