@@ -14,6 +14,7 @@ from app.models.fees import (
 )
 from app.services.audit import record_audit
 from app.services.due import position
+from app.services.scholarships import standing, words, worth
 from app.services.payments import (
     BACKDATE_DAYS, RESERVED_PREFIXES, MoneyRefused, check_not_future, move_credit,
     naira, school_today,
@@ -32,12 +33,9 @@ async def paid_total(db: AsyncSession, invoice_id: str) -> float:
 
 
 def status_for(amount: float, discount: float, paid: float) -> InvoiceStatus:
-    due = round(amount - discount, 2)
-    if paid <= 0:
-        return InvoiceStatus.UNPAID
-    if paid >= due:
+    if paid >= round(amount - discount, 2):     # also a bill fully covered by a discount
         return InvoiceStatus.PAID
-    return InvoiceStatus.PART_PAID
+    return InvoiceStatus.UNPAID if paid <= 0 else InvoiceStatus.PART_PAID
 
 
 async def invoice_breakdown(db: AsyncSession, inv: Invoice) -> list[dict]:
@@ -108,7 +106,7 @@ async def invoice_view(db: AsyncSession, inv: Invoice) -> dict:
     return {
         "id": inv.id, "student_id": inv.student_id, "term_id": inv.term_id,
         "invoice_number": inv.invoice_number, "amount": inv.amount,
-        "discount": inv.discount, "paid": round(paid, 2),
+        "discount": inv.discount, "scholarship": bool(inv.scholarship_id), "paid": round(paid, 2),
         "balance": round(inv.amount - inv.discount - paid, 2),
         "status": inv.status, "due_date": inv.due_date,
         "items": lines,
@@ -179,7 +177,8 @@ async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
     seq = (await db.execute(select(func.count(Invoice.id)).where(
         Invoice.school_id == school_id))).scalar() or 0
 
-    created = skipped = 0
+    awards = await standing(db, school_id)
+    created = skipped = on_scholarship = 0
     for st in students:
         if st.id in existing:
             skipped += 1
@@ -188,6 +187,11 @@ async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
         inv = Invoice(school_id=school_id, student_id=st.id, term_id=term_id,
                       invoice_number=f"INV-{seq:05d}", amount=float(total),
                       due_date=due_date, created_by=user_id)
+        award = awards.get(st.id)
+        if award:
+            inv.discount, inv.scholarship_id = worth(award, inv.amount), award.id
+            inv.status = status_for(inv.amount, inv.discount, 0)
+            on_scholarship += 1
         db.add(inv)
         await db.flush()
 
@@ -200,7 +204,11 @@ async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
         await record_audit(db, school_id=school_id, user_id=user_id, action="create",
                            table_name="invoices", record_id=inv.id,
                            changes={"amount": {"old": None, "new": float(total)},
-                                    "student_id": {"old": None, "new": st.id}},
+                                    "student_id": {"old": None, "new": st.id},
+                                    **({"discount": {"old": None, "new": inv.discount},
+                                        "scholarship": {"old": None, "new": (
+                                            f"{words(award.percent, award.amount)}: "
+                                            f"{award.reason}")}} if award else {})},
                            ip_address=ip)
         created += 1
 
@@ -223,7 +231,8 @@ async def generate_invoices(db: AsyncSession, school_id: str, user_id: str,
 
     await db.commit()
     return {"created": created, "skipped_already_invoiced": skipped,
-            "amount_per_student": float(total), "credit_used": round(credit_used, 2)}
+            "amount_per_student": float(total), "credit_used": round(credit_used, 2),
+            "on_scholarship": on_scholarship}
 
 
 async def record_payment(db: AsyncSession, school_id: str, user_id: str | None,

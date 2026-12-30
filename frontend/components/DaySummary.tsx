@@ -4,15 +4,16 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { APPROVALS_CHANGED, failure, type Kind } from "@/lib/approvals";
+import { naira } from "@/lib/due";
 import { useToast } from "@/components/Toast";
 
-type Decided = { kind: Kind; about: string; amount: number; reason: string; asked_by: string; decided_by: string };
+type Decided = { kind: Kind; about: string; amount: number; label: string | null; reason: string; asked_by: string; decided_by: string };
 type Day = {
   day: string; today: string; school: string; email_on: boolean; collected: number;
   by_method: { method: string; total: number }[]; late: { total: number; count: number };
   refunded: number; undone: number; other_income: number; spent: number; salaries: number;
   cash: { expected: number; entries: number; counted: number | null; difference: number | null; note: string | null; signed_by: string | null };
-  cancelled: Decided[]; discounts: Decided[]; extra_time: Decided[]; waiting: number;
+  cancelled: Decided[]; discounts: Decided[]; extra_time: Decided[]; scholarships: Decided[]; waiting: number;
   term: { billed: number; paid: number; left: number; overdue: number } | null;
 };
 
@@ -46,7 +47,7 @@ function Changes({ title, rows }: { title: string; rows: Decided[] }) {
           <li key={i} className="py-2 text-sm">
             <div className="flex justify-between gap-4">
               <span className="min-w-0 break-words">{r.about}</span>
-              <b className="shrink-0 tabular">{r.kind === "discount" && r.amount === 0 ? "Removed" : ngn(r.amount)}</b>
+              <b className="shrink-0 tabular">{r.kind === "discount" && r.amount === 0 ? "Removed" : r.label ? naira(r.label) : ngn(r.amount)}</b>
             </div>
             <p className="text-xs text-ink-soft break-words">{r.reason}. Asked by {r.asked_by}, approved by {r.decided_by}.</p>
           </li>
@@ -171,6 +172,7 @@ export default function DaySummary({ canSwitchEmail }: { canSwitchEmail: boolean
         <Changes title="Cancelled" rows={f.cancelled} />
         <Changes title="Discounts changed" rows={f.discounts} />
         <Changes title="Payment dates changed" rows={f.extra_time} />
+        <Changes title="Scholarships given" rows={f.scholarships} />
       </div>
 
       {canSwitchEmail && (

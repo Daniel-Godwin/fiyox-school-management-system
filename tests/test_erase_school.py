@@ -46,6 +46,8 @@ async def _fill_every_table(ids):
                             else __import__("datetime").datetime(2026, 1, 5) if
                             kind.__name__ == "datetime" else
                             next(iter(kind)) if hasattr(kind, "__members__") else kind(0))
+                if table.name == "scholarships":
+                    row["percent"] = 50         # a share or an amount, never neither
                 await conn.execute(table.insert().values(**row))
                 existing = (await conn.execute(select(table.c.id).where(
                     table.c.school_id == ids["school_id"]).limit(1))).scalar()

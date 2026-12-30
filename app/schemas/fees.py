@@ -56,6 +56,7 @@ class InvoiceOut(BaseModel):
     invoice_number: str
     amount: float
     discount: float
+    scholarship: bool = False           # where the discount came from
     paid: float
     balance: float
     status: InvoiceStatus

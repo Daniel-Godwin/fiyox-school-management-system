@@ -22,7 +22,8 @@ from app.models.student import Student
 AREAS: dict[str, tuple[str, ...]] = {
     "money": ("payments", "invoices", "invoice_items", "fee_categories",
               "fee_structures", "expenses", "expense_categories", "income_entries",
-              "cash_closings", "online_payments", "fee_dates"),
+              "cash_closings", "online_payments", "fee_dates",
+              "scholarships"),
     "payroll": ("salary_structures", "payroll_runs", "payslips"),
     "results": ("score_entries", "term_results", "cbt_exams", "cbt_questions"),
     "people": ("students", "users", "guardians", "teaching_assignments", "applicants"),
@@ -38,6 +39,7 @@ _THING = {
     "expenses": "expense", "expense_categories": "expense category",
     "income_entries": "other income", "cash_closings": "daily cash count",
     "online_payments": "online payment", "fee_dates": "payment dates for the term",
+    "scholarships": "scholarship",
     "salary_structures": "salary", "payroll_runs": "payroll", "payslips": "payslip",
     "score_entries": "score", "term_results": "result", "cbt_exams": "CBT test",
     "cbt_questions": "CBT question", "students": "student", "users": "account",
@@ -58,7 +60,7 @@ _DID = {
     "discount_decline": "declined a discount on",
     "time_request": "asked for extra time on", "time_decline": "declined extra time on",
     "extra_time": "changed the payment dates of",
-    "leave": "marked as left", "return": "brought back",
+    "stop": "stopped", "leave": "marked as left", "return": "brought back",
     "approve_request": "asked for approval of", "approve": "approved",
     "decline": "declined", "withdraw": "took back a request about", "refund": "refunded", "handle": "dealt with",
     "connect": "changed where online money goes in",
@@ -100,7 +102,7 @@ async def _subjects(db: AsyncSession, rows: list[AuditLog]) -> dict[tuple[str, s
                             | {i for i in get("payments") if i not in pays})
     scores = await _by_id(db, ScoreEntry, get("score_entries"))
     results = await _by_id(db, TermResult, get("term_results"))
-    students = await _by_id(db, Student, get("students")
+    students = await _by_id(db, Student, get("students") | get("scholarships")
                             | {i.student_id for i in invoices.values()}
                             | {s.student_id for s in scores.values()}
                             | {t.student_id for t in results.values()})
@@ -138,6 +140,8 @@ async def _subjects(db: AsyncSession, rows: list[AuditLog]) -> dict[tuple[str, s
         put("term_results", i, student(t.student_id))
     for i in get("students"):
         put("students", i, student(i))
+    for i in get("scholarships"):       # logged against the student
+        put("scholarships", i, student(i))
     for i, u in users.items():
         put("users", i, _full(u))
     for table, rows_ in (("payslips", slips), ("salary_structures", salaries)):

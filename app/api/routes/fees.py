@@ -24,6 +24,7 @@ from app.schemas import (
 )
 from app.services.audit import record_audit
 from app.services import due as due_dates
+from app.services.scholarships import standing, worth
 from app.services.fees import (
     generate_invoices, record_payment, invoice_view, paid_total,
     replace_invoice_lines,
@@ -507,6 +508,7 @@ async def reissue_invoices(
         Invoice.student_id.in_(student_ids),
         Invoice.deleted_at.is_(None)))).scalars().all()
 
+    awards = {s.id: s for s in (await standing(db, school_id)).values()}
     updated = skipped_paid = clamped = unchanged = 0
     for inv in invoices:
         paid = await paid_total(db, inv.id)
@@ -515,8 +517,11 @@ async def reissue_invoices(
             continue
 
         target = new_total
+        # a scholarship follows the bill, unless it has been stopped since
+        award = awards.get(inv.scholarship_id)
+        discount = worth(award, new_total) if award else inv.discount
         # never bill a parent for less than they have already handed over
-        floor = round(paid + inv.discount, 2)
+        floor = round(paid + discount, 2)
         if target < floor:
             target = floor
             clamped += 1
@@ -525,7 +530,8 @@ async def reissue_invoices(
             unchanged += 1
             continue
 
-        old_amount = inv.amount
+        old_amount, old_discount = inv.amount, inv.discount
+        inv.discount = discount
         inv.amount = round(target, 2)
         inv.updated_by = user.id
         inv.status = status_for(inv.amount, inv.discount, paid)
@@ -534,7 +540,9 @@ async def reissue_invoices(
         await record_audit(db, school_id=school_id, user_id=user.id,
                            action="update", table_name="invoices",
                            record_id=inv.id,
-                           changes={"amount": {"old": old_amount, "new": inv.amount}},
+                           changes={"amount": {"old": old_amount, "new": inv.amount},
+                                    **({"discount": {"old": old_discount, "new": discount}}
+                                       if discount != old_discount else {})},
                            ip_address=ip)
         updated += 1
 

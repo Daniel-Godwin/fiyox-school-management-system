@@ -7,6 +7,8 @@ export type DuePosition = {
 export const ngn = (n: number) => new Intl.NumberFormat("en-NG", {
   style: "currency", currency: "NGN", maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
 }).format(n);
+/** The server writes NGN in sentences; on screen it is ₦. */
+export const naira = (said: string) => said.replace(/NGN /g, "₦").replace(/\.00\b/g, "");
 export const nice = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB",
   { day: "numeric", month: "short", year: "numeric" });
 export const isoIn = (days: number) => {

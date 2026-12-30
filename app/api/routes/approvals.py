@@ -63,20 +63,29 @@ class PartIn(BaseModel):
     amount: float | None = Field(default=None, ge=0, le=999_999_999)     # empty: the rest
 
 
+class ScholarshipIn(BaseModel):
+    percent: int | None = Field(default=None, ge=1, le=100)
+    amount: float | None = Field(default=None, gt=0, le=999_999_999)
+    ends_on: date
+    this_term: bool = False         # also take it off this term's bill
+
+
 class AskIn(BaseModel):
     kind: Literal["payment_cancel", "expense_cancel", "income_cancel", "discount", "payroll",
-                  "extra_time"]
+                  "extra_time", "scholarship"]
     record_id: str = Field(max_length=36)
     reason: str = Field(min_length=5, max_length=300)
     # a discount only: the bill's whole discount from now on; 0 removes it
     amount: float | None = Field(default=None, ge=0, le=999_999_999)
     # extra time only; none goes back to the school's dates
     dates: list[PartIn] = Field(default=[], max_length=12)
+    scholarship: ScholarshipIn | None = None
 
 
 _ASKS = {"payment_cancel": "cancel a payment of", "expense_cancel": "cancel an expense of",
          "income_cancel": "cancel other income of", "discount": "give a discount of",
          "payroll": "release a payroll of", "extra_time": "change the payment dates for"}
+
 
 
 async def _tell(emails: list[str], subject: str, body: str) -> None:
@@ -93,7 +102,8 @@ async def ask(payload: AskIn, request: Request, db: DbDep, later: BackgroundTask
             db, school_id=school_id, actor=actor, kind=payload.kind,
             record_id=payload.record_id, reason=payload.reason.strip(),
             amount=payload.amount, ip=_ip(request),
-            dates=[(p.due, p.amount) for p in payload.dates])
+            dates=[(p.due, p.amount) for p in payload.dates],
+            scholarship=payload.scholarship and payload.scholarship.model_dump())
     except MoneyRefused as e:
         raise _refused(e)
     await db.commit()
@@ -102,7 +112,9 @@ async def ask(payload: AskIn, request: Request, db: DbDep, later: BackgroundTask
     later.add_task(
         _tell, [u.email for u in await approvals.deciders(db, school_id, actor) if u.email],
         f"{school.name}: approval needed",
-        f"{person(await db.get(User, actor))} asks to {_ASKS[a.kind]} {naira(a.amount)} "
+        f"{person(await db.get(User, actor))} asks to "
+        + (f"give a scholarship of {out['label']} " if out["label"] else
+           f"{_ASKS[a.kind]} {naira(a.amount)} ") +
         f"({out['about']}).\n\nReason: {a.reason}\n\nNothing changes until you decide: "
         f"{site_address()}/dashboard/approvals")
     return out

@@ -6,6 +6,7 @@ Nothing changes until then. The database refuses an approval by whoever asked.
   payment_cancel, expense_cancel, income_cancel   take a recorded entry back
   discount                                         reduce what a bill asks for
   extra_time                                       let one family pay later
+  scholarship                                      reduce every bill of one student
   payroll                                          release a month's salaries
 """
 from datetime import date, datetime, timezone
@@ -15,7 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.approvals import (
-    APPROVED, DECLINED, DISCOUNT, EXPENSE, EXTRA_TIME, INCOME, PAYMENT, PAYROLL, WITHDRAWN, Approval,
+    APPROVED, DECLINED, DISCOUNT, EXPENSE, EXTRA_TIME, INCOME, PAYMENT, PAYROLL, SCHOLARSHIP,
+    WITHDRAWN, Approval,
 )
 from app.models.finance import (
     RUN_APPROVED, RUN_DRAFT, Expense, IncomeEntry, PayrollRun, Payslip,
@@ -24,7 +26,7 @@ from app.models.fees import Invoice, Payment
 from app.models.school import Role, User
 from app.models.student import Student
 from app.models.academics import Term
-from app.services import due
+from app.services import due, scholarships
 from app.services.audit import record_audit
 from app.services.fees import paid_total
 from app.services.payments import (
@@ -35,13 +37,14 @@ from app.services.receipts import person
 # the final word on money in a school. The admin runs its daily work and may ask
 DECIDERS = (Role.PROPRIETOR, Role.PRINCIPAL)
 _MODEL = {PAYMENT: Payment, EXPENSE: Expense, INCOME: IncomeEntry,
-          DISCOUNT: Invoice, EXTRA_TIME: Invoice, PAYROLL: PayrollRun}
+          DISCOUNT: Invoice, EXTRA_TIME: Invoice, SCHOLARSHIP: Student, PAYROLL: PayrollRun}
 # (asked, declined): how the activity log names each step
 _LOG = {PAYMENT: ("cancel_request", "cancel_decline"),
         EXPENSE: ("cancel_request", "cancel_decline"),
         INCOME: ("cancel_request", "cancel_decline"),
         DISCOUNT: ("discount_request", "discount_decline"),
         EXTRA_TIME: ("time_request", "time_decline"),
+        SCHOLARSHIP: ("approve_request", "decline"),
         PAYROLL: ("approve_request", "decline")}
 
 
@@ -74,6 +77,8 @@ async def _target(db: AsyncSession, school_id: str, kind: str, record_id: str):
         if r.received_by is None:
             raise MoneyRefused(409, "This money was paid online. It must be refunded through "
                                     "Paystack, not cancelled here.")
+    if kind == SCHOLARSHIP and (r.deleted_at or not r.is_active):
+        raise MoneyRefused(409, "This student has left the school.")
     if r.deleted_at:
         raise MoneyRefused(409, "This entry was already cancelled.", "cancelled")
     if kind == PAYROLL and r.status != RUN_DRAFT:
@@ -83,11 +88,18 @@ async def _target(db: AsyncSession, school_id: str, kind: str, record_id: str):
 
 async def ask(db: AsyncSession, *, school_id: str, actor: str, kind: str, record_id: str,
               reason: str, amount: float | None, ip: str | None,
-              dates: list[tuple[date, float | None]] | None = None) -> Approval:
+              dates: list[tuple[date, float | None]] | None = None,
+              scholarship: dict | None = None) -> Approval:
     """File a request. The caller commits."""
     r = await _target(db, school_id, kind, record_id)
     plan = None
-    if kind == EXTRA_TIME:
+    if kind == SCHOLARSHIP:
+        wanted = scholarship or {}
+        plan = scholarships.check(wanted.get("percent"), wanted.get("amount"),
+                                  wanted.get("ends_on"))
+        plan["this_term"] = bool(wanted.get("this_term"))
+        amount = plan["amount"] or 0
+    elif kind == EXTRA_TIME:
         paid = await paid_total(db, r.id)
         if dates:
             plan = due.check_agreement(r, paid, dates)
@@ -130,13 +142,24 @@ async def _log(db: AsyncSession, a: Approval, actor: str, action: str, ip: str |
     field = {DISCOUNT: "discount", PAYROLL: "total_net"}.get(a.kind, "amount")
     if a.kind == EXTRA_TIME:
         more["dates"] = due.agreement_words(a.plan)
+    if a.kind == SCHOLARSHIP:
+        more["scholarship"] = label(a)
+        more["ends_on"] = a.plan["ends_on"]
     await record_audit(
         db, school_id=a.school_id, user_id=actor, action=action,
-        table_name=_MODEL[a.kind].__tablename__, record_id=a.record_id,
-        changes={field: {"old": None, "new": a.amount},
+        table_name=("scholarships" if a.kind == SCHOLARSHIP
+                    else _MODEL[a.kind].__tablename__), record_id=a.record_id,
+        changes={**({} if a.kind == SCHOLARSHIP else {field: {"old": None, "new": a.amount}}),
                  "reason": {"old": None, "new": a.reason},
                  **{k: {"old": None, "new": v} for k, v in more.items()}},
         ip_address=ip)
+
+
+def label(a: Approval) -> str | None:
+    """What is asked for, when an amount alone does not say it."""
+    if a.kind != SCHOLARSHIP:
+        return None
+    return scholarships.words(a.plan["percent"], a.plan["amount"])
 
 
 async def _open(db: AsyncSession, school_id: str, approval_id: str) -> Approval:
@@ -176,7 +199,8 @@ async def approve(db: AsyncSession, *, school_id: str, approval_id: str, actor: 
         if a.amount > r.amount:
             raise MoneyRefused(409, f"The bill has changed and is now only {naira(r.amount)}. "
                                     "Decline this request and ask again.")
-        old, r.discount = r.discount, a.amount
+        # agreed for this bill by itself, so a scholarship no longer sets it
+        old, r.discount, r.scholarship_id = r.discount, a.amount, None
         await _refresh_status(db, r, actor)
         await record_audit(
             db, school_id=school_id, user_id=actor, action="discount",
@@ -184,6 +208,19 @@ async def approve(db: AsyncSession, *, school_id: str, approval_id: str, actor: 
             changes={"discount": {"old": old, "new": a.amount},
                      "reason": {"old": None, "new": a.reason},
                      "requested_by": {"old": None, "new": a.requested_by}}, ip_address=ip)
+    elif a.kind == SCHOLARSHIP:
+        s, bill, old = await scholarships.give(
+            db, school_id=school_id, student_id=r.id, plan=a.plan, reason=a.reason,
+            asked_by=a.requested_by, actor=actor)
+        await _log(db, a, actor, "approve", ip, **asked)
+        if bill:
+            await _refresh_status(db, bill, actor)
+            await record_audit(
+                db, school_id=school_id, user_id=actor, action="discount",
+                table_name="invoices", record_id=bill.id,
+                changes={"discount": {"old": old, "new": bill.discount},
+                         "reason": {"old": None, "new": f"Scholarship: {a.reason}"}},
+                ip_address=ip)
     elif a.kind == EXTRA_TIME:
         if a.plan and r.amount - r.discount - await paid_total(db, r.id) < 0.01:
             raise MoneyRefused(409, "This bill has been paid since. Decline the request.")
@@ -219,6 +256,28 @@ async def refuse(db: AsyncSession, *, school_id: str, approval_id: str, actor: s
 async def _facts(db: AsyncSession, a: Approval) -> tuple[str, list[str]]:
     """What the request is about, and what is worth knowing before saying yes."""
     r = await db.get(_MODEL[a.kind], a.record_id)
+    if a.kind == SCHOLARSHIP:
+        facts = [f"For every new bill until {due.nice(a.plan['ends_on'])}"]
+        if a.decision is None:
+            now = await scholarships.for_student(db, r.id)
+            if now and now.ends_on >= scholarships.school_today():
+                facts.append(f"It replaces {scholarships.words(now.percent, now.amount)}, "
+                             f"which ends on {due.nice(now.ends_on)}")
+            bill = await scholarships.this_terms_bill(db, a.school_id, r.id)
+            if bill and a.plan["this_term"]:
+                s = scholarships.Scholarship(percent=a.plan["percent"], amount=a.plan["amount"])
+                off = max(scholarships.worth(s, bill.amount), bill.discount)
+                left = round(bill.amount - off - await paid_total(db, bill.id), 2)
+                facts.append(f"This term's bill of {naira(bill.amount)} is included: "
+                             f"{naira(off)} comes off, " + (
+                                 f"{naira(left)} is left to pay" if left > 0 else
+                                 "nothing is left to pay" if left == 0 else
+                                 f"and {naira(-left)} already paid is kept as credit"))
+            elif bill:
+                facts.append("This term's bill does not change")
+            elif a.plan["this_term"]:
+                facts.append("There is no bill for this term yet")
+        return f"{r.first_name} {r.last_name} ({r.admission_number})", facts
     if a.kind in (PAYMENT, DISCOUNT, EXTRA_TIME):
         inv = r if a.kind != PAYMENT else await db.get(Invoice, r.invoice_id)
         st = await db.get(Student, inv.student_id)
@@ -279,7 +338,8 @@ async def view(db: AsyncSession, a: Approval, viewer: User | None, actor: str) -
     about, facts = await _facts(db, a)
     return {
         "id": a.id, "kind": a.kind, "record_id": a.record_id, "about": about,
-        "facts": facts, "amount": a.amount, "reason": a.reason,
+        "facts": facts, "amount": a.amount, "label": label(a),
+        "reason": a.reason,
         "asked_by": person(await db.get(User, a.requested_by)),
         "asked_on": str(entered_day(a.created_at)),
         "decision": a.decision, "note": a.decision_note,
