@@ -22,6 +22,7 @@ from reportlab.platypus import (
 )
 
 from app.services.branding import data_uri_to_bytes
+from app.services.due import nice
 
 
 def _brand(hexstr: str | None) -> colors.Color:
@@ -123,7 +124,7 @@ def build_receipt_pdf(data: dict) -> bytes:
     method = str(data["method"]).split(".")[-1].upper()
     meta = [
         [Paragraph(f"<b>Receipt No:</b> {_t(data['receipt_number'])}", small),
-         Paragraph(f"<b>Date:</b> {data['paid_at'] or ''}", small)],
+         Paragraph(f"<b>Date:</b> {nice(data['paid_at']) if data['paid_at'] else ''}", small)],
         [Paragraph(f"<b>Student:</b> {_t(data['student_name'])}", small),
          Paragraph(f"<b>Admission No:</b> {_t(data['admission_number'])}", small)],
         [Paragraph(f"<b>Invoice:</b> {_t(data['invoice_number'])}", small),

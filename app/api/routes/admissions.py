@@ -39,6 +39,7 @@ from app.services.admissions import (
     next_admission_number,
 )
 from app.services.audit import record_audit
+from app.services.payments import nigeria_time
 
 router = APIRouter(prefix="/api/admissions", tags=["admissions"])
 
@@ -280,14 +281,14 @@ async def _applicant_row(db, ap: Applicant, class_names: dict) -> dict:
         "status_note": ap.status_note,
         "proposed_status": ap.proposed_status,
         "proposal_source": ap.proposal_source,
-        "decided_at": str(ap.decided_at)[:16] if ap.decided_at else None,
+        "decided_at": nigeria_time(ap.decided_at),
         "entrance_score": ap.entrance_score,
         "entrance_max": ap.entrance_max,
         "entrance_percent": (round(ap.entrance_score / ap.entrance_max * 100)
                              if ap.entrance_max else None),
         "entrance_taken": ap.entrance_taken_at is not None,
         "admitted_student_id": ap.admitted_student_id,
-        "created_at": str(ap.created_at)[:16],
+        "created_at": nigeria_time(ap.created_at),
     }
 
 

@@ -75,3 +75,15 @@ async def test_individual_creates_and_rbac(ctx):
             json={"name": "X", "category": "junior"})).status_code == 403
     assert (await client.post("/api/academics/quick-setup", headers=th,
             json={})).status_code == 403
+
+
+async def test_a_new_schools_first_admin_must_choose_a_password(ctx):
+    """The platform owner sees the first password, so it may not stay in use."""
+    client, ids = ctx
+    sh = await headers(client, "owner@fiyox.ng", "owner123")
+    r = await client.post("/api/schools", headers=sh, json={
+        "name": "New School", "slug": "new-school", "admin_email": "first@new.ng",
+        "admin_password": "Temp-pass-1", "admin_first_name": "Ada", "admin_last_name": "Obi"})
+    assert r.status_code == 201, r.text
+    h = await headers(client, "first@new.ng", "Temp-pass-1")
+    assert (await client.get("/api/auth/me", headers=h)).json()["must_change_password"] is True

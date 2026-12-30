@@ -48,6 +48,16 @@ def entered_day(moment: datetime) -> date:
     return (moment.astimezone(timezone.utc) + timedelta(hours=1)).date()
 
 
+def nigeria_time(moment: datetime | None) -> str | None:
+    """A stored moment as people at the school read it: 30 Dec 2026, 14:05."""
+    if moment is None:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    m = moment.astimezone(timezone.utc) + timedelta(hours=1)
+    return f"{m.day} {m:%b %Y, %H:%M}"
+
+
 def check_not_future(day: date) -> None:
     # +14h is "today" for a device anywhere on earth
     if day > (datetime.now(timezone.utc) + timedelta(hours=14)).date():

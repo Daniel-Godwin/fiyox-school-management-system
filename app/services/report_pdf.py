@@ -132,6 +132,8 @@ def build_report_pdf(data: dict) -> bytes:
     st = data["student"]
     summ = data["summary"]
     term_name = str(data["term"]["name"]).split(".")[-1].title()
+    if data["term"].get("session"):
+        term_name += f", {data['term']['session']}"
     meta = [
         [Paragraph(f"<b>Name:</b> {st['name']}", small),
          Paragraph(f"<b>Admission No:</b> {st['admission_number']}", small),
@@ -368,12 +370,12 @@ def build_report_pdf(data: dict) -> bytes:
     # signature + stamp
     sig = _image_flowable(school.get("signature_url"), 45 * mm, 16 * mm)
     stamp = _image_flowable(school.get("stamp_url"), 26 * mm, 26 * mm)
-    principal = school.get("principal_name") or "Principal"
+    principal = school.get("principal_name")
 
     sig_top = sig if sig else Spacer(1, 14 * mm)
     sig_block = Table([[sig_top],
                        [Paragraph("_" * 34, small)],
-                       [Paragraph(f"<b>{principal}</b><br/>Principal", small)]],
+                       [Paragraph(f"<b>{principal}</b><br/>Principal" if principal else "Principal", small)]],
                       colWidths=[70 * mm])
     sig_block.setStyle(TableStyle([
         ("ALIGN", (0, 0), (-1, -1), "LEFT"),

@@ -74,6 +74,21 @@ const NAV: NavItem[] = [
     roles: ["proprietor", "super_admin", "school_admin", "principal", "bursar", "teacher", "student", "parent"] },
 ];
 
+/** Pages reached by a link or an email, for roles whose menu does not list them. */
+const ALSO: Pick<NavItem, "href" | "roles">[] = [
+  { href: "/dashboard/finance/payroll", roles: ["proprietor", "school_admin", "bursar"] },
+  { href: "/dashboard/daily", roles: ["principal", "proprietor"] },
+  { href: "/dashboard/pending", roles: ["super_admin", "school_admin", "teacher", "bursar", "principal", "proprietor"] },
+];
+
+/** An address typed or shared by someone else: say so, instead of an empty page.
+ *  The server refuses the data in any case. */
+function mayOpen(path: string, role: User["role"]): boolean {
+  const on = (n: { href: string }) => path === n.href || path.startsWith(`${n.href}/`);
+  const rule = ALSO.find(on) ?? NAV.find((n) => n.href !== "/dashboard" && on(n));
+  return !rule || rule.roles.includes(role);
+}
+
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -360,7 +375,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </header>
 
         <main className="dash-canvas flex-1 lg:min-h-0 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden lg:overflow-y-auto">
-          {user.must_change_password ? (
+          {user.must_change_password && !acting ? (
             <ForcePasswordChange onDone={refreshUser} />
           ) : (
             <>
@@ -372,7 +387,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   Your email isn&apos;t verified yet — tap to verify {user.email}.
                 </Link>
               )}
-              <ToastProvider>{children}</ToastProvider>
+              {mayOpen(pathname, user.role) ? <ToastProvider>{children}</ToastProvider> : (
+                <div className="max-w-md space-y-3">
+                  <h1 className="text-2xl font-bold">This page is not part of your account</h1>
+                  <p className="text-sm text-ink-soft">
+                    You are signed in as {user.first_name} {user.last_name} ({ROLE_LABEL[user.role]}). If you need this page, ask your school.
+                  </p>
+                  <Link href="/dashboard" className="btn-secondary inline-block">Go to your overview</Link>
+                </div>
+              )}
             </>
           )}
         </main>

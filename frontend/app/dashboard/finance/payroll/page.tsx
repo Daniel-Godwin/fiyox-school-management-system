@@ -123,7 +123,7 @@ export default function PayrollPage() {
                           <td className="px-3 py-2 text-right tabular text-ink-soft">{naira(p.deduction)}</td>
                           <td className="px-3 py-2 text-right tabular font-medium">{naira(p.net)}</td>
                           <td className="px-3 py-2 text-right">
-                            {p.paid ? <span className="text-ledger text-xs font-medium">Paid {p.paid_on}</span>
+                            {p.paid ? <span className="text-ledger text-xs font-medium">Paid {p.paid_on && new Date(`${p.paid_on}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                               : !canEdit || openRun.status === "draft" ? <span className="text-xs text-ink-soft">Not paid</span>
                               : <button onClick={() => paySlip(r.id, p.id)} className="rounded-md border border-ledger text-ledger px-2.5 py-1 text-xs font-medium hover:bg-ledger hover:text-white">Mark paid</button>}
                           </td>

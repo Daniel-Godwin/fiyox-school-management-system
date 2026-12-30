@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
 type ToastKind = "ok" | "err" | "info";
 type Toast = { id: number; kind: ToastKind; text: string };
@@ -39,12 +39,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ttl);
   }, []);
 
-  const value: ToastCtx = {
+  // the same object every time: pages load their data in effects that depend on
+  // it, and a new one with each message would load again without end
+  const value = useMemo<ToastCtx>(() => ({
     toast,
     ok: (t) => toast("ok", t),
     err: (t) => toast("err", t),
     info: (t) => toast("info", t),
-  };
+  }), [toast]);
 
   return (
     <Ctx.Provider value={value}>

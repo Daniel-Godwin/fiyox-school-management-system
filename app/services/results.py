@@ -37,6 +37,49 @@ def rank(pairs: list[tuple[str, float]]) -> dict[str, int]:
     return positions
 
 
+async def locked_results(db: AsyncSession, school_id: str, term_id: str,
+                         student_ids) -> dict[str, str]:
+    """Students whose marks may not change: {student id: 'submitted' or 'approved'}.
+
+    Only where the school wants results approved. Marks are locked from the
+    moment they are sent, so what the principal reads is what gets approved.
+    """
+    school = await db.get(School, school_id)
+    if not (school and school.result_approval_required):
+        return {}
+    rows = (await db.execute(select(TermResult).where(
+        TermResult.school_id == school_id, TermResult.term_id == term_id,
+        TermResult.student_id.in_(list(student_ids))))).scalars()
+    return {r.student_id: "submitted" if r.approval_status == "submitted" and not r.is_published
+            else "approved" for r in rows
+            if r.is_published or r.approval_status in ("submitted", "approved")}
+
+
+async def marks_changed(db: AsyncSession, school_id: str, arm_id: str, term_id: str) -> int:
+    """How many students' marks differ from the ones their result was computed from."""
+    ids = set((await db.execute(select(TermResult.student_id).join(
+        Student, Student.id == TermResult.student_id).where(
+            TermResult.school_id == school_id, TermResult.arm_id == arm_id,
+            TermResult.term_id == term_id, TermResult.is_published.is_(False),
+            Student.current_arm_id == arm_id, Student.is_active.is_(True),
+            Student.deleted_at.is_(None)))).scalars())
+    if not ids:
+        return 0
+    now: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for e in (await db.execute(select(ScoreEntry).where(
+            ScoreEntry.school_id == school_id, ScoreEntry.term_id == term_id,
+            ScoreEntry.student_id.in_(ids)))).scalars():
+        now[e.student_id][e.subject_id].append(round(float(e.score), 2))
+    then: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for r in (await db.execute(select(SubjectResult).where(
+            SubjectResult.school_id == school_id, SubjectResult.arm_id == arm_id,
+            SubjectResult.term_id == term_id, SubjectResult.student_id.in_(ids)))).scalars():
+        then[r.student_id][r.subject_id] = [round(float(v), 2) for v in (r.breakdown or {}).values()]
+    def key(d):
+        return {k: sorted(v) for k, v in d.items()}
+    return sum(key(now[i]) != key(then[i]) for i in ids)
+
+
 async def compute_term(db: AsyncSession, school_id: str, arm_id: str, term_id: str) -> dict:
     school = await db.get(School, school_id)
     # grade on the scale that fits the class level (primary vs secondary)
@@ -81,6 +124,12 @@ async def compute_term(db: AsyncSession, school_id: str, arm_id: str, term_id: s
         totals[e.student_id][e.subject_id] += e.score
         breakdown[e.student_id][e.subject_id][comp_name.get(e.component_id, "?")] = e.score
         subjects.add(e.subject_id)
+
+    # Someone with no marks at all has no result: not 0%, and not part of the
+    # class size or average. A plain dict, so that asking for a student who is
+    # not there cannot quietly add them.
+    totals = dict(totals)
+    student_ids = [sid for sid in student_ids if sid in totals]
 
     # subject position + class average per subject
     subj_positions: dict[str, dict[str, int]] = {}

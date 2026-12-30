@@ -134,7 +134,7 @@ export default function Overview() {
               : (staff || isPrincipal || isProprietor)
                 ? "This is where your school's day-to-day work happens."
                 : "Follow your ward's results, fees and attendance here."}
-            {term?.next_term_begins && <span className="ml-1 text-white/70">Next term begins {term.next_term_begins}.</span>}
+            {term?.next_term_begins && <span className="ml-1 text-white/70">Next term begins {new Date(`${term.next_term_begins}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.</span>}
           </p>
           {term && (
             <div className="mt-4 flex flex-wrap gap-2">

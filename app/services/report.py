@@ -182,6 +182,7 @@ async def build_report_data(db: AsyncSession, school_id: str,
     # nursery/primary report cards can omit competitive positions when the
     # school prefers not to rank young pupils
     show_positions = not (is_lower and not school.rank_nursery_primary)
+    session = await db.get(AcademicSession, term.session_id) if term else None
     title_label = {"nursery": "NURSERY REPORT CARD",
                    "primary": "PRIMARY REPORT CARD"}.get(cat, "STUDENT REPORT CARD")
 
@@ -198,7 +199,8 @@ async def build_report_data(db: AsyncSession, school_id: str,
                     "admission_number": student.admission_number,
                     "class": (klass.name if klass else "") + (f" {arm.name}" if arm else "")},
         "term": {"name": term.name if term else "",
-                 "next_term_begins": str(term.next_term_begins) if term and term.next_term_begins else None},
+                 "session": session.name if session else "",
+                 "next_term_begins": f"{term.next_term_begins.day} {term.next_term_begins:%B %Y}" if term and term.next_term_begins else None},
         "components": [{"name": c.name, "max": c.max_score} for c in components],
         "grading_key": _grading_key(bands_for_category(
             school.grading_config, klass.category if klass else None)),

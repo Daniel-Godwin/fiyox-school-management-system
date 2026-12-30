@@ -333,7 +333,8 @@ async def record_payment(db: AsyncSession, school_id: str, user_id: str | None,
             # checked under the lock just taken, so a day cannot close meanwhile
             await refuse_if_closed(
                 db, school_id, method, pay.paid_at,
-                "Enter it under today's date, or ask the admin to reopen that day.")
+                ("Enter it tomorrow under tomorrow's date, or ask" if pay.paid_at == school_today()
+                 else "Enter it under today's date, or ask") + " the principal or proprietor to reopen that day.")
             pay.receipt_code = new_code()
             db.add(pay)
     except IntegrityError:

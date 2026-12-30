@@ -56,6 +56,7 @@ async def create_school(
         role=Role.SCHOOL_ADMIN,
         first_name=payload.admin_first_name,
         last_name=payload.admin_last_name,
+        must_change_password=True,   # the platform owner has seen this password
     )
     db.add(admin)
     await db.commit()

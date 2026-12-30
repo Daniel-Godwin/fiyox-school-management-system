@@ -22,7 +22,8 @@ async def export_school_data(request: Request, db: DbDep,
                              admin: Annotated[User, AdminOnly]):
     """Everything the school would need to walk away, in one Excel workbook."""
     school_id = tenant_scope(admin)
-    data = await build_school_export(db, school_id)
+    data = await build_school_export(
+        db, school_id, salaries=admin.role != Role.PRINCIPAL)
 
     # exports are sensitive (every child, every payment) — leave a trace
     await record_audit(db, school_id=school_id, user_id=admin.id, action="export",

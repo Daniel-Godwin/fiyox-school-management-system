@@ -912,6 +912,12 @@ async def _record_to_scoresheet(db, ex: CBTExam, st: Student,
     if comp is None or comp.school_id != ex.school_id or comp.deleted_at is not None:
         return False
 
+    # the result is already with the principal, approved or published: the marks
+    # behind it stay as they are. "Sync scores" picks this one up once it is returned.
+    from app.services.results import locked_results
+    if await locked_results(db, ex.school_id, ex.term_id, [st.id]):
+        return False
+
     fraction = (score / max_score) if max_score else 0.0
     scaled = round(fraction * comp.max_score, 2)
 
