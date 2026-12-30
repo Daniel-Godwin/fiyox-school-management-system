@@ -444,7 +444,7 @@ export default function TakeCBT() {
         <div aria-hidden className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
           <div className="flex flex-wrap gap-x-10 gap-y-14 p-6 -rotate-12 scale-125 opacity-[0.08]">
             {Array.from({ length: 80 }).map((_, i) => (
-              <span key={i} className="text-[11px] font-semibold text-ink whitespace-nowrap">
+              <span key={i} className="text-[0.75rem] font-semibold text-ink whitespace-nowrap">
                 {who.name} · {who.email} · {stamp}
               </span>
             ))}

@@ -338,7 +338,7 @@ export default function UsersPage() {
       )}
       <button onClick={() => resetPassword(u)} disabled={busy !== null}
               className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
-        {busy === `r-${u.id}` ? "Resetting…" : "Reset password"}
+        Reset password
       </button>
       <button onClick={() => setStatus(u)} disabled={busy !== null}
               className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">
@@ -355,7 +355,7 @@ export default function UsersPage() {
     u.role === "parent" && u.phone ? (
       <span
         title={u.phone_verified ? "Phone number verified — SMS reaches this parent" : "Phone number not yet verified"}
-        className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+        className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[0.7rem] font-semibold ${
           u.phone_verified ? "bg-ledger/10 text-ledger" : "bg-paper text-ink-soft border border-line"}`}>
         {u.phone_verified ? "✓ phone" : "unverified"}
       </span>
@@ -368,7 +368,7 @@ export default function UsersPage() {
     STAFF.includes(u.role) && u.email ? (
       <span
         title={u.email_verified ? "Email verified" : "Email not verified — may be a placeholder; correct it and ask the staff member to verify"}
-        className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+        className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[0.7rem] font-semibold ${
           u.email_verified ? "bg-ledger/10 text-ledger" : "bg-brass/15 text-brass-ink"}`}>
         {u.email_verified ? "✓ email" : "email unverified"}
       </span>

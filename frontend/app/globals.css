@@ -148,7 +148,7 @@ button:disabled {
 
 /* soft resting elevation for every card — premium depth without heaviness */
 .card {
-  box-shadow: 0 1px 2px rgba(11, 31, 58, 0.05), 0 4px 14px -6px rgba(11, 31, 58, 0.11);
+  box-shadow: 0 1px 2px rgba(11, 31, 58, 0.05);
 }
 
 /* ---- dashboard premium surfaces ---- */
@@ -194,7 +194,7 @@ button:disabled {
    The app-wide hover-lift / active-press rules above already apply. */
 @layer components {
   /* base — shared by every variant, so `btn-primary` works on its own */
-  .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-brass, .btn-on-dark {
+  .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-brass, .btn-ledger, .btn-on-dark {
     display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
     border-radius: 0.625rem;                 /* 10px — softer than the old md */
     padding: 0.5rem 1rem;
@@ -203,7 +203,7 @@ button:disabled {
     -webkit-user-select: none; user-select: none;
   }
   .btn:disabled, .btn-primary:disabled, .btn-secondary:disabled, .btn-ghost:disabled,
-  .btn-danger:disabled, .btn-brass:disabled, .btn[aria-disabled="true"] {
+  .btn-danger:disabled, .btn-brass:disabled, .btn-ledger:disabled, .btn[aria-disabled="true"] {
     opacity: 0.5; cursor: not-allowed;
   }
   /* size modifiers — defined after the base so their padding wins */
@@ -215,11 +215,11 @@ button:disabled {
   .btn-primary {
     background-image: linear-gradient(180deg, #16325a 0%, var(--color-ink) 100%);
     color: #fff;
-    box-shadow: 0 1px 2px rgba(11,31,58,0.18), 0 6px 16px -8px rgba(11,31,58,0.5);
+    box-shadow: 0 1px 2px rgba(11,31,58,0.18);
   }
   .btn-primary:not(:disabled):hover {
     background-image: linear-gradient(180deg, #1c3b67 0%, var(--color-ink-deep) 100%);
-    box-shadow: 0 2px 4px rgba(11,31,58,0.22), 0 12px 24px -8px rgba(11,31,58,0.55);
+    box-shadow: 0 2px 6px rgba(11,31,58,0.22);
   }
 
   /* secondary — outlined, with a refined tint on hover (no heavy full invert) */
@@ -238,7 +238,7 @@ button:disabled {
   /* danger — destructive, solid */
   .btn-danger {
     background: var(--color-sanction); color: #fff;
-    box-shadow: 0 1px 2px rgba(180,35,42,0.2), 0 6px 16px -8px rgba(180,35,42,0.5);
+    box-shadow: 0 1px 2px rgba(180,35,42,0.2);
   }
   .btn-danger:not(:disabled):hover { background: #9d1f25; }
 
@@ -253,6 +253,10 @@ button:disabled {
   .btn-danger-outline.btn-sm { padding: 0.35rem 0.7rem; font-size: 0.85rem; border-radius: 0.5rem; }
   .btn-danger-outline:not(:disabled):hover { background: var(--color-sanction); color: #fff; border-color: var(--color-sanction); }
   .btn-danger-outline:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* ledger — approving, and money that is in order */
+  .btn-ledger { background: var(--color-ledger); color: #fff; }
+  .btn-ledger:not(:disabled):hover { background: #186441; }
 
   /* brass — the one reserved accent CTA; use sparingly */
   .btn-brass {
@@ -388,16 +392,65 @@ select:focus, textarea:focus {
 .toast-in .toast-x { min-height: 0; padding: 0; }
 
 /* a question over the page: up from the bottom on a phone, in place elsewhere */
-@keyframes fiyox-rise { from { transform: translateY(100%); } }
+@keyframes fiyox-sheet { from { transform: translateY(100%); } }
 @keyframes fiyox-pop { from { opacity: 0; transform: scale(0.97); } }
 @keyframes fiyox-fade { from { opacity: 0; } }
 .ask-back { animation: fiyox-fade 0.15s ease-out; }
-.ask-box { animation: fiyox-rise 0.2s ease-out; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+.ask-box { animation: fiyox-sheet 0.2s ease-out; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
 .ask-box[role="dialog"] { padding-bottom: env(safe-area-inset-bottom); }
 /* the panel is the frame: a form inside it needs none of its own */
 .panel-body > form { border: 0; background: none; padding: 0; }
 @media (min-width: 640px) { .ask-box { animation: fiyox-pop 0.14s ease-out; } }
 html.asking { overflow: hidden; }
+
+/* ---- sizes inside the app (everything after sign-in) ----
+   One scale for every screen: 16px text, 15 and 13 for the quieter lines on a
+   phone, a step smaller on a laptop. "Larger text" under Account raises it all.
+   The public pages keep the sizes above. */
+html:has(.dash-canvas) { font-size: 16px; }
+html[data-text="large"]:has(.dash-canvas) { font-size: 18.5px; }
+html:has(.dash-canvas) .text-sm { font-size: 0.9375rem !important; line-height: 1.4rem !important; }
+html:has(.dash-canvas) .text-xs { font-size: 0.8125rem !important; line-height: 1.15rem !important; }
+@media (min-width: 1024px) {
+  html:has(.dash-canvas) .text-sm { font-size: 0.875rem !important; line-height: 1.35rem !important; }
+  html:has(.dash-canvas) .text-xs { font-size: 0.78rem !important; line-height: 1.1rem !important; }
+}
+html:has(.dash-canvas) h1 { font-size: 1.375rem; line-height: 1.75rem; }
+@media (min-width: 640px) { html:has(.dash-canvas) h1 { font-size: 1.5rem; line-height: 1.9rem; } }
+
+/* one box to type in or choose from */
+html:has(.dash-canvas) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+  min-height: 2.5rem; padding: 0.45rem 0.7rem; border-width: 1px; border-radius: 0.5rem; font-size: 0.9375rem; line-height: 1.35rem;
+}
+html:has(.dash-canvas) :is(input, select, textarea).border-line { border-color: #cdd4de; }
+@layer base { input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea { background-color: #fff; } }
+html:has(.dash-canvas) :is(td, th) :is(input:not([type="checkbox"], [type="radio"]), select) { padding-inline: 0.45rem; }
+html:has(.dash-canvas) :is(input, select).rounded-r-none { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+html:has(.dash-canvas) :is(input, select).rounded-l-none { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+/* touch: 44px to press, and never under 16px or an iPhone zooms the page */
+@media (pointer: coarse) {
+  html:has(.dash-canvas) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+    min-height: 44px; font-size: max(16px, 1rem);
+  }
+}
+
+/* one button, two sizes */
+html:has(.dash-canvas) :is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-danger-outline, .btn-brass, .btn-ledger) {
+  min-height: 2.5rem; padding: 0.45rem 0.95rem; border-radius: 0.5rem; font-size: 0.9375rem;
+}
+html:has(.dash-canvas) .btn-sm { min-height: 2.125rem; padding: 0.3rem 0.75rem; font-size: 0.875rem; }
+@media (pointer: coarse) {
+  html:has(.dash-canvas) :is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-danger-outline, .btn-brass, .btn-ledger) { min-height: 44px; }
+}
+
+/* one card shape */
+html:has(.dash-canvas) .bg-card:is(.rounded-lg, .rounded-xl):not(input, select, textarea) { border-radius: 0.75rem; }
+
+/* one focus ring for the keyboard, and one that shows on the navy */
+html:has(.dash-canvas) :is(button, a, summary, [role="button"], input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--color-ink-soft); outline-offset: 2px;
+}
+html:has(.dash-canvas) :is(.dash-rail, .dash-topbar) :is(button, a):focus-visible { outline-color: var(--color-brass); }
 
 /* the entry a message is about */
 html body [aria-invalid="true"], html body [aria-invalid="true"]:focus { border-color: var(--color-sanction) !important; box-shadow: 0 0 0 3px rgba(180, 35, 42, 0.14) !important; }

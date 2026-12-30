@@ -6,6 +6,7 @@ import PasswordStrength from "@/components/PasswordStrength";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { useNotice, missing } from "@/components/Toast";
+import TextSize from "@/components/TextSize";
 
 type Availability = { phone: boolean; email: boolean; online_payments: boolean };
 
@@ -22,7 +23,6 @@ export default function AccountPage() {
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
   const [vBusy, setVBusy] = useState(false);
-  const [vNotice, setVNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     me().then(setUser).catch(() => {});
@@ -31,21 +31,20 @@ export default function AccountPage() {
 
   // --- two-factor ---
   const [tfaBusy, setTfaBusy] = useState(false);
-  const [tfaNotice, setTfaNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   async function toggleTwoFactor(enable: boolean) {
-    setTfaBusy(true); setTfaNotice(null);
+    setTfaBusy(true); setNotice(null);
     try {
       await api(`/api/auth/2fa/${enable ? "enable" : "disable"}`, { method: "POST" });
       setUser((u) => (u ? { ...u, two_factor_enabled: enable } : u));
-      setTfaNotice({
+      setNotice({
         kind: "ok",
         text: enable
           ? "Two-factor sign-in is on. You'll enter an emailed code at each login."
           : "Two-factor sign-in is off.",
       });
     } catch (e) {
-      setTfaNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not update two-factor." });
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not update two-factor." });
     } finally { setTfaBusy(false); }
   }
 
@@ -72,30 +71,30 @@ export default function AccountPage() {
   }
 
   async function sendCode() {
-    setVBusy(true); setVNotice(null);
+    setVBusy(true); setNotice(null);
     try {
       const r = await api<{ sent: boolean; note: string }>("/api/verify/request", {
         method: "POST", body: JSON.stringify({ channel: "email" }),
       });
       setCodeSent(r.sent);
-      setVNotice({ kind: r.sent ? "ok" : "err", text: r.note });
+      setNotice({ kind: r.sent ? "ok" : "err", text: r.note });
     } catch (e) {
-      setVNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not send the code." });
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not send the code." });
     } finally { setVBusy(false); }
   }
 
   async function confirmCode() {
     if (!code.trim()) return;
-    setVBusy(true); setVNotice(null);
+    setVBusy(true); setNotice(null);
     try {
       await api("/api/verify/confirm", {
         method: "POST", body: JSON.stringify({ channel: "email", code: code.trim() }),
       });
-      setVNotice({ kind: "ok", text: "Email verified. Thank you." });
+      setNotice({ kind: "ok", text: "Email verified. Thank you." });
       setCodeSent(false); setCode("");
       setUser((u) => (u ? { ...u, email_verified: true } : u));
     } catch (e) {
-      setVNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not verify the code." });
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not verify the code." });
     } finally { setVBusy(false); }
   }
 
@@ -103,7 +102,7 @@ export default function AccountPage() {
     <div className="space-y-5 max-w-md">
       <PageHeader icon={<NavIcon name="account" className="h-5 w-5" />}
         title="Account"
-        subtitle="Verify your email and change your password." />
+        subtitle="Your email, text size and password." />
 
       {/* ---- profile header ---- */}
       {user && (
@@ -119,7 +118,7 @@ export default function AccountPage() {
               {ROLE_LABEL[user.role] ?? user.role}
             </span>
             {user.last_login_at && (
-              <p className="text-[11px] text-white/50 mt-1.5">
+              <p className="text-[0.75rem] text-white/50 mt-1.5">
                 Last signed in: {new Date(user.last_login_at).toLocaleString()}
               </p>
             )}
@@ -178,13 +177,10 @@ export default function AccountPage() {
             </div>
           )}
 
-          {vNotice && (
-            <p role="status" className={`text-sm ${vNotice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-              {vNotice.text}
-            </p>
-          )}
         </section>
       )}
+
+      <TextSize />
 
       {/* ---- two-factor authentication ---- */}
       {user && user.role !== "super_admin" && (
@@ -209,7 +205,7 @@ export default function AccountPage() {
             </p>
           ) : user.two_factor_enabled ? (
             <button onClick={() => toggleTwoFactor(false)} disabled={tfaBusy}
-                    className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-50">
+                    className="btn-secondary">
               {tfaBusy ? "Saving…" : "Turn off"}
             </button>
           ) : (
@@ -219,11 +215,6 @@ export default function AccountPage() {
             </button>
           )}
 
-          {tfaNotice && (
-            <p role="status" className={`text-sm ${tfaNotice.kind === "ok" ? "text-ledger" : "text-sanction"}`}>
-              {tfaNotice.text}
-            </p>
-          )}
         </section>
       )}
 

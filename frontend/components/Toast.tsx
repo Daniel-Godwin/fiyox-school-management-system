@@ -57,7 +57,7 @@ let say: ToastCtx["toast"] | null = null;
 
 function FieldMark() {
   const [m, setM] = useState<Mark | null>(null);
-  const [at, setAt] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [at, setAt] = useState<{ left: number; top: number; width: number; above: boolean } | null>(null);
   useEffect(() => { mark = setM; return () => { mark = null; }; }, []);
   useEffect(() => {
     if (!m) return;
@@ -67,7 +67,8 @@ function FieldMark() {
       if (told) return;
       const r = el.getBoundingClientRect();
       if (!r.width) { setM(null); return; }     // the form was closed
-      setAt({ left: r.left, top: r.bottom + 6, width: r.width });
+      const above = r.bottom + 70 > window.innerHeight;      // no room under it: say it over the box
+      setAt({ left: r.left, top: above ? r.top - 6 : r.bottom + 6, width: r.width, above });
     };
     const gone = () => setM(null);
     const was = (el as HTMLInputElement).value;
@@ -99,7 +100,7 @@ function FieldMark() {
   if (!m || !at) return null;
   const width = Math.min(Math.max(at.width, 220), window.innerWidth - 24);
   return (
-    <p role="alert" style={{ left: Math.max(12, Math.min(at.left, window.innerWidth - width - 12)), top: at.top, maxWidth: width }}
+    <p role="alert" style={{ left: Math.max(12, Math.min(at.left, window.innerWidth - width - 12)), top: at.top, maxWidth: width, translate: at.above ? "0 -100%" : undefined }}
        className="toast-in pointer-events-none fixed z-[75] rounded-md bg-sanction px-3 py-1.5 text-sm font-medium text-white shadow-lg">
       {m.text}
     </p>

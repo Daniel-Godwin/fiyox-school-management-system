@@ -770,7 +770,7 @@ export default function FeesPage() {
         </button>
         {isAdmin && <button onClick={backfillBreakdown} disabled={!termId || busy !== null}
                 title="Invoices issued before Fiyox stored the breakdown show only a total on their receipts. This records what that total was made up of, without changing any amount."
-                className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-40">
+                className="btn-secondary">
           {busy === "backfill" ? "Checking…" : "Add breakdown to old invoices"}
         </button>}
         </>}
@@ -952,13 +952,13 @@ export default function FeesPage() {
           </button>
           {debtors && debtors.count > 0 && (
             <button onClick={downloadDebtors} disabled={busy !== null}
-                    className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-40">
+                    className="btn-secondary">
               {busy === "debtors-xlsx" ? "Preparing…" : "Download Excel"}
             </button>
           )}
           {canEdit && debtors && debtors.count > 0 && (
             <button onClick={remindDebtors} disabled={busy !== null}
-                    className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-40">
+                    className="btn-ledger">
               {busy === "debtors-remind" ? "Sending…" : "Email reminders"}
             </button>
           )}
@@ -1056,7 +1056,7 @@ export default function FeesPage() {
           {recon && dayReceipts > 0 && (
             <button onClick={downloadDayReceipts} disabled={reconBusy || busy !== null}
                     title="Download every receipt for this date as one zip file"
-                    className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-40">
+                    className="btn-secondary">
               {busy === "zip" ? "Preparing…" : `Download ${dayReceipts} receipt${dayReceipts === 1 ? "" : "s"} (.zip)`}
             </button>
           )}
@@ -1233,7 +1233,7 @@ export default function FeesPage() {
             <>
               {receiptList.filter((p) => p.kind === "payment" && !p.cancelled).length > 1 && (
                 <button onClick={() => downloadInvoiceReceipts(receiptsFor)} disabled={busy !== null}
-                        className="rounded-md border border-line bg-white px-3 py-1.5 text-xs font-medium hover:border-ink disabled:opacity-40">
+                        className="btn-secondary btn-sm">
                   {busy === `zip-${receiptsFor.id}` ? "Preparing…" : "Download all receipts (.zip)"}
                 </button>
               )}

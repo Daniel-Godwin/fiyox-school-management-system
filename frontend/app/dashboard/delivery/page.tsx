@@ -110,11 +110,11 @@ export default function DeliveryLogPage() {
               {clearing ? "Clearing…" : "Clear everything"}
             </button>
             <button onClick={() => clearLogs("?status=failed", "failed")} disabled={clearing}
-                    className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-50">
+                    className="btn-secondary">
               Clear failed only
             </button>
             <button onClick={() => clearLogs("?older_than_days=30", "older")} disabled={clearing}
-                    className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink disabled:opacity-50">
+                    className="btn-secondary">
               Clear older than 30 days
             </button>
             <button onClick={() => setClearOpen(false)} disabled={clearing}

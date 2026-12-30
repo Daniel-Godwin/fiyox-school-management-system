@@ -254,7 +254,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       return (
         <div key={group} className={mini ? "" : "mb-1"}>
           {!mini && group !== "Main" && (
-            <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/35">
+            <p className="px-3 pt-4 pb-1 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-white/35">
               {group}
             </p>
           )}
@@ -266,7 +266,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   key={n.href}
                   href={n.href}
                   title={mini ? n.label : undefined}
-                  className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] lg:text-sm transition-colors ${
+                  className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[0.95rem] lg:text-sm transition-colors ${
                     mini ? "lg:justify-center lg:px-0 lg:py-2.5" : ""
                   } ${
                     active
@@ -328,7 +328,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </span>
               <div className="min-w-0">
                 <p className="truncate text-xs font-medium text-white">{user.first_name} {user.last_name}</p>
-                <p className="truncate text-[11px] text-white/55">{ROLE_LABEL[user.role]}</p>
+                <p className="truncate text-[0.75rem] text-white/55">{ROLE_LABEL[user.role]}</p>
               </div>
             </div>
           )}
@@ -356,7 +356,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* ---- content column ---- */}
       <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:min-h-0 lg:overflow-hidden">
         {/* phone/tablet top bar */}
-        <header className="dash-topbar lg:hidden sticky top-0 z-40 flex items-center justify-between text-white px-4 py-3 shadow-sm">
+        <header className="dash-topbar lg:hidden sticky top-0 z-40 flex items-center justify-between text-white px-4 py-2">
           <div className="flex items-center gap-3">
             <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 30, width: "auto" }} />
             <SyncStatus />
@@ -375,7 +375,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
         </header>
 
-        <main className="dash-canvas flex-1 lg:min-h-0 p-4 sm:p-5 md:p-8 max-w-full overflow-x-hidden lg:overflow-y-auto">
+        <main className="dash-canvas flex-1 lg:min-h-0 p-4 sm:p-5 lg:p-7 max-w-full overflow-x-hidden lg:overflow-y-auto">
           {user.must_change_password && !acting ? (
             <ForcePasswordChange onDone={refreshUser} />
           ) : (

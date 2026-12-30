@@ -255,7 +255,7 @@ export default function AdmissionsPage() {
                       className="shrink-0 btn-secondary">Review</button>
               {canApprove && (
                 <button onClick={() => approve(null)} disabled={busy}
-                        className="shrink-0 rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
+                        className="btn-ledger shrink-0">
                   {busy ? "Approving…" : "Approve all"}
                 </button>
               )}
@@ -289,8 +289,8 @@ export default function AdmissionsPage() {
           <button onClick={() => propose("shortlisted")} className="rounded-md border border-brass text-brass-ink px-3 py-1.5 text-sm font-medium hover:bg-brass/10">Propose shortlist</button>
           <button onClick={() => propose("admitted")} className="rounded-md border border-ledger text-ledger px-3 py-1.5 text-sm font-medium hover:bg-ledger hover:text-white">Propose admit</button>
           <button onClick={() => propose("rejected")} className="btn-danger-outline btn-sm">Propose reject</button>
-          {canApprove && <button onClick={() => approve([...sel])} disabled={busy} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90 disabled:opacity-50">Approve selected</button>}
-          <button onClick={() => clearProposals([...sel])} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return</button>
+          {canApprove && <button onClick={() => approve([...sel])} disabled={busy} className="btn-ledger btn-sm">Approve selected</button>}
+          <button onClick={() => clearProposals([...sel])} className="btn-secondary btn-sm">Return</button>
           <button onClick={clearSel} className="ml-auto text-sm text-ink-soft underline underline-offset-2">Clear</button>
         </div>
       )}
@@ -373,8 +373,8 @@ export default function AdmissionsPage() {
               <div className="rounded-lg border border-brass/40 bg-brass/5 p-3 flex flex-wrap items-center gap-2">
                 <p className="text-sm">Proposed: <span className="font-semibold">{DECISION_LABEL[a.proposed_status]}</span>
                   {a.proposal_source ? <span className="text-ink-soft"> ({a.proposal_source})</span> : null} — awaiting principal approval.</p>
-                {canApprove && <button onClick={() => approve([a.id])} disabled={busy} className="rounded-md bg-ledger text-white px-3 py-1.5 text-sm font-medium hover:opacity-90 disabled:opacity-50">Approve</button>}
-                <button onClick={() => clearProposals([a.id])} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return</button>
+                {canApprove && <button onClick={() => approve([a.id])} disabled={busy} className="btn-ledger btn-sm">Approve</button>}
+                <button onClick={() => clearProposals([a.id])} className="btn-secondary btn-sm">Return</button>
               </div>
             )}
 
@@ -393,7 +393,7 @@ export default function AdmissionsPage() {
                         {arms.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select>
                     </div>
                     <button onClick={() => admit(a)} disabled={busy}
-                            className="rounded-md bg-ledger text-white px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
+                            className="btn-ledger">
                       {busy ? "Enrolling…" : "Enrol → create student"}</button>
                   </div>
                   {manualNo ? (
@@ -419,11 +419,11 @@ export default function AdmissionsPage() {
             {/* administrative reset — available while no pending proposal */}
             {!a.proposed_status && a.status !== "admitted" && (
               <div className="flex flex-wrap gap-2">
-                {a.status !== "applied" && <button onClick={() => setStatus(a, "applied")} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return to pool</button>}
+                {a.status !== "applied" && <button onClick={() => setStatus(a, "applied")} className="btn-secondary btn-sm">Return to pool</button>}
               </div>
             )}
             {decided && !a.proposed_status && a.status === "rejected" && (
-              <button onClick={() => setStatus(a, "applied")} className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-ink">Return to pool</button>
+              <button onClick={() => setStatus(a, "applied")} className="btn-secondary btn-sm">Return to pool</button>
             )}
           </div>
         </Panel>

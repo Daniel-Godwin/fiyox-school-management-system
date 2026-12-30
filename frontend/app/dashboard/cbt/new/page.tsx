@@ -288,7 +288,7 @@ export default function NewCBT() {
             {saving ? "Creating…" : "Create & add questions"}
           </button>
           <button onClick={() => router.push("/dashboard/cbt")}
-                  className="rounded-md border border-line px-5 py-2 text-sm font-medium hover:border-ink">
+                  className="btn-secondary">
             Cancel
           </button>
         </div>
