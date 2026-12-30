@@ -83,9 +83,9 @@ class TermResult(Base, UUIDMixin, TimestampMixin, TenantMixin):
     # the arm's mean average this term — lets the report card say where the
     # student stands relative to the class, and drives comment generation
     class_average: Mapped[float] = mapped_column(Float, default=0.0)
-    # affective (character) ratings 1-5, e.g. {"Punctuality": 5, "Neatness": 4}
+    # no longer read or written: ratings live in student_ratings, because these
+    # rows are deleted and rewritten each time results are computed
     affective: Mapped[dict] = mapped_column(JSON, default=dict)
-    # psychomotor (skills) ratings 1-5, e.g. {"Handwriting": 4, "Sports": 5}
     psychomotor: Mapped[dict] = mapped_column(JSON, default=dict)
     # generated on compute; set comments_edited when a human overrides them, so
     # recomputing the term never destroys what a teacher actually wrote
@@ -101,6 +101,23 @@ class TermResult(Base, UUIDMixin, TimestampMixin, TenantMixin):
     approved_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     approval_note: Mapped[str] = mapped_column(String(300), default="")
+
+
+class StudentRating(Base, UUIDMixin, TimestampMixin, TenantMixin):
+    """What a teacher judged by hand about one student in one term. Kept apart
+    from computed results, so computing, moving class or having no marks yet
+    never loses it: it stays until someone changes it."""
+    __tablename__ = "student_ratings"
+    __table_args__ = (
+        UniqueConstraint("student_id", "term_id", name="uq_student_rating"),
+    )
+
+    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"))
+    term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"))
+    # character, 1-5, e.g. {"Punctuality": 5, "Neatness": 4}
+    affective: Mapped[dict] = mapped_column(JSON, default=dict)
+    # skills, 1-5, e.g. {"Handwriting": 4, "Sports": 5}
+    psychomotor: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class CommentBankEntry(Base, UUIDMixin, TimestampMixin, TenantMixin):

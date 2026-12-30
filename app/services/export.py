@@ -29,7 +29,7 @@ from app.models.academics import AcademicSession, ClassArm, SchoolClass, Subject
 from app.models.attendance import Attendance
 from app.models.fees import Invoice, Payment
 from app.models.finance import Expense, ExpenseCategory, IncomeEntry, PayrollRun, Payslip
-from app.models.results import SubjectResult, TermResult
+from app.models.results import StudentRating, SubjectResult, TermResult
 from app.models.scholarships import Scholarship
 from app.models.school import User
 from app.models.student import Guardian, Student
@@ -192,6 +192,15 @@ async def build_school_export(db: AsyncSession, school_id: str, *, salaries: boo
              ("Cancelled: " + (p.cancel_reason or "") if p.reversed_at
               else p.note or "")]
             for p in payments])
+
+    _sheet(wb, "Ratings",
+           ["Admission No", "Student", "Term", "Kind", "Trait or skill", "Rating"],
+           [[students[r.student_id].admission_number if r.student_id in students else "",
+             student_name(r.student_id), term_label(r.term_id), kind, trait, value]
+            for r in (await db.execute(select(StudentRating).where(
+                StudentRating.school_id == school_id))).scalars()
+            for kind, given in (("Character", r.affective), ("Skill", r.psychomotor))
+            for trait, value in (given or {}).items()])
 
     # ---- Scholarships, and the rest of the school's money -------------------
     async def all_of(model):
