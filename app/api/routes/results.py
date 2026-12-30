@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from app.schemas import (
     ComponentIn, ComponentOut, BulkScoresIn, ComputeIn, TermResultUpdate,
 )
-from app.services.results import compute_term
+from app.services.results import compute_term, locked_results, marks_changed
 from app.services.report import build_report_data
 from app.services.report_pdf import build_report_pdf
 from app.services.annual import build_annual_broadsheet, build_annual_report_data
@@ -189,18 +189,14 @@ async def enter_scores(
             detail=("Your score sheet is out of date on this device. "
                     "Please reload the page and try again."))
 
-    # POST-APPROVAL LOCK: when the school runs the approval gate, a teacher may
-    # not change a mark once that student's result for this term is approved or
-    # already published. The admin can still correct (e.g. return then fix).
-    locked: set[str] = set()
+    # LOCK: where the school approves results, a teacher may not change a mark
+    # once that student's result is sent for approval, approved or published.
+    # Otherwise the principal approves one set of marks and the sheet holds
+    # another. The admin can still correct, then compute again.
+    locked: dict[str, str] = {}
     if user.role == Role.TEACHER:
-        from app.models.school import School
-        school = await db.get(School, school_id)
-        if school and school.result_approval_required:
-            locked = {tr.student_id for tr in (await db.execute(select(TermResult).where(
-                TermResult.school_id == school_id, TermResult.arm_id == payload.arm_id,
-                TermResult.term_id == payload.term_id))).scalars().all()
-                if tr.approval_status == "approved" or tr.is_published}
+        locked = await locked_results(db, school_id, payload.term_id,
+                                      [r.student_id for r in payload.rows])
 
     sheet = {(e.student_id, e.component_id): e for e in (await db.execute(
         select(ScoreEntry).where(
@@ -261,14 +257,28 @@ async def enter_scores(
     out = {"scores_written": written, "received": received}
     if locked_skipped:
         out["locked_skipped"] = locked_skipped
-        out["note"] = ("Some results are already approved and were not changed. "
-                       "Ask the admin to return them for revision first.")
+        out["note"] = (
+            "These results are waiting for approval, so the marks are locked. "
+            "Ask the principal to return them for revision first."
+            if "submitted" in locked.values() else
+            "Some results are already approved and were not changed. "
+            "Ask the principal or admin to reopen them for revision first.")
     if stale_skipped:
         out["stale_skipped"] = stale_skipped
         out["note"] = ("Some rows on your sheet are out of date on this device "
                        "(the class or columns were changed since). Reload the page "
                        "and try again.")
     return out
+
+
+async def _refuse_stale(db, user: User, school_id: str, arm_id: str, term_id: str) -> None:
+    """A result must match the marks it came from before it moves forward."""
+    n = await marks_changed(db, school_id, arm_id, term_id)
+    if n:
+        who = f"Marks of {n} student{'' if n == 1 else 's'} changed after the results were computed. "
+        raise HTTPException(409, who + ("Press Compute results, then try again."
+                                        if user.role == Role.SCHOOL_ADMIN else
+                                        "Ask the admin to compute the results again first."))
 
 
 # ---------- Compute (school admin) ----------
@@ -388,6 +398,7 @@ async def submit_results(
     results = await _arm_term_results(db, school_id, payload.arm_id, payload.term_id)
     if not results:
         raise HTTPException(status_code=404, detail="No computed results to submit")
+    await _refuse_stale(db, user, school_id, payload.arm_id, payload.term_id)
     submitted = 0
     for tr in results:
         # a fresh draft, or one that was rejected and has now been corrected
@@ -415,6 +426,8 @@ async def approve_results(
     school_id = tenant_scope(user)
     ip = request.client.host if request.client else None
     results = await _arm_term_results(db, school_id, payload.arm_id, payload.term_id)
+    if any(tr.approval_status == "submitted" for tr in results):
+        await _refuse_stale(db, user, school_id, payload.arm_id, payload.term_id)
     now = datetime.now(timezone.utc)
     approved = 0
     for tr in results:
@@ -532,6 +545,8 @@ async def publish_results(
     gate_on = bool(school and school.result_approval_required)
 
     results = await _arm_term_results(db, school_id, payload.arm_id, payload.term_id)
+    if any(not tr.is_published and (not gate_on or tr.approval_status == "approved") for tr in results):
+        await _refuse_stale(db, user, school_id, payload.arm_id, payload.term_id)
     published = already = blocked = 0
     published_ids: list[str] = []
     for tr in results:

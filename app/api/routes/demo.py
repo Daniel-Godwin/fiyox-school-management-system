@@ -13,6 +13,7 @@ from app.models.demo import DemoRequest
 from app.models.notifications import MessageStatus
 from app.models.school import Role, User
 from app.services import notify
+from app.services.payments import nigeria_time
 
 logger = logging.getLogger("fiyox")
 
@@ -118,7 +119,7 @@ async def list_demo_requests(db: DbDep, owner: Annotated[User, OwnerOnly]):
     return [{
         "id": r.id, "school_name": r.school_name, "contact_name": r.contact_name,
         "email": r.email, "phone": r.phone, "message": r.message,
-        "handled": r.handled, "created_at": str(r.created_at)[:16],
+        "handled": r.handled, "created_at": nigeria_time(r.created_at),
     } for r in rows]
 
 

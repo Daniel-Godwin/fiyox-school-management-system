@@ -78,3 +78,19 @@ async def test_report_pdf_downloads(ctx):
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/pdf"
     assert r.content[:4] == b"%PDF"
+
+
+async def test_a_student_with_no_marks_has_no_result(ctx):
+    """Someone who joined this week is not 0%, and does not pull the class down."""
+    client, ids = ctx
+    h = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    where = {"arm_id": ids["arm_id"], "term_id": ids["term_id"]}
+    first, second = ids["student_ids"][:2]
+    await client.post("/api/scores", headers=h, json={
+        "subject_id": ids["subject_id"], **where,
+        "rows": [{"student_id": first, "scores": {ids["component_ids"][3]: 60}}]})
+    assert (await client.post("/api/results/compute", headers=h, json=where)).json()["students"] == 1
+    rows = {r["student_id"]: r for r in
+            (await client.get("/api/results", headers=h, params=where)).json()}
+    assert rows[first]["average"] == 60
+    assert rows[second]["approval_status"] == "not_computed"

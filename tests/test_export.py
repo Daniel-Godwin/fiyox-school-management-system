@@ -108,3 +108,37 @@ async def test_exporting_leaves_an_audit_trail(ctx):
             params={"table_name": "school"})).json()
     assert any(l["action"] == "export" for l in logs), \
         "a full export of every child and payment must leave a trace"
+
+
+async def test_the_export_holds_all_the_money_and_all_the_staff(ctx):
+    from datetime import date
+    from app.core.security import hash_password
+    from app.models.finance import Expense, IncomeEntry, PayrollRun, Payslip
+    from app.models.school import Role, User
+    client, ids = ctx
+    sid = ids["school_id"]
+    async with ids["session_factory"]() as db:
+        head = User(school_id=sid, email="head@x.ng", hashed_password=hash_password("pass12345"),
+                    role=Role.PRINCIPAL, first_name="Ngozi", last_name="Head")
+        db.add_all([head, User(school_id=sid, email="own@x.ng", hashed_password="x",
+                               role=Role.PROPRIETOR, first_name="Chief", last_name="Obi")])
+        run = PayrollRun(school_id=sid, month="2026-01", label="January 2026")
+        db.add(run)
+        await db.flush()
+        db.add_all([
+            Expense(school_id=sid, spent_on=date(2026, 1, 5), description="Diesel", amount=4000),
+            IncomeEntry(school_id=sid, received_on=date(2026, 1, 6), source="Hall hire", amount=10000),
+            Payslip(school_id=sid, run_id=run.id, staff_user_id=head.id, gross=55000,
+                    deduction=5000, net=50000, paid=True, paid_on=date(2026, 1, 28))])
+        await db.commit()
+    ah = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    wb = _book((await client.get("/api/export/school.xlsx", headers=ah)).content)
+    assert {"proprietor", "principal", "school_admin"} <= {r[3] for r in wb["Staff"].values}
+    assert list(wb["Expenses"].values)[1][2:5:2] == ("Diesel", 4000)
+    assert list(wb["Other income"].values)[1][3] == 10000
+    assert list(wb["Salaries"].values)[1] == ("January 2026", "Ngozi Head", 55000, 5000, 50000, "2026-01-28")
+    assert "Scholarships" in wb.sheetnames
+    # the principal sees payroll totals, never one person's pay
+    ph = await headers(client, "head@x.ng", "pass12345")
+    wb = _book((await client.get("/api/export/school.xlsx", headers=ph)).content)
+    assert "Salaries" not in wb.sheetnames and "Expenses" in wb.sheetnames

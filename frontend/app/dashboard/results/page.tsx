@@ -140,8 +140,8 @@ export default function ResultsPage() {
         { method: "POST", body: JSON.stringify({ arm_id: armId, term_id: termId }) });
       setNotice({ kind: "ok", text: res.note });
       await load();
-    } catch {
-      setNotice({ kind: "err", text: `Could not ${label}.` });
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : `Could not ${label}.` });
     } finally { setBusy(null); }
   }
 
@@ -157,8 +157,8 @@ export default function ResultsPage() {
         { method: "POST", body: JSON.stringify({ form_teacher_comment: reason }) });
       setNotice({ kind: "ok", text: res.note });
       await load();
-    } catch {
-      setNotice({ kind: "err", text: "Could not return the results." });
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not return the results." });
     } finally { setBusy(null); }
   }
 
@@ -201,8 +201,8 @@ export default function ResultsPage() {
             : "Everything here is already published.",
       });
       await load();
-    } catch {
-      setNotice({ kind: "err", text: "Publish failed." });
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not publish. Check your connection and try again." });
     } finally {
       setBusy(null);
     }
@@ -298,8 +298,8 @@ export default function ResultsPage() {
       setNotice({ kind: "ok", text: `Comments saved for ${row.name}. Recomputing will not overwrite them.` });
       setEditing(null);
       await load();
-    } catch {
-      setNotice({ kind: "err", text: "Could not save the comments." });
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not save the comments." });
     } finally { setBusy(null); }
   }
 

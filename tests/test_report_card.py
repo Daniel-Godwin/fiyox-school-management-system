@@ -246,3 +246,22 @@ def test_only_a_failing_mark_brings_the_strongest_words():
         _, passed = generate_comments(first_name="Tobi", average=46, position=5, class_size=5,
                                       class_average=70, seed=str(seed))
         assert "acceptable" not in passed.lower() and "invite" not in passed
+
+
+async def test_the_card_names_its_session_and_reads_like_a_letter(ctx):
+    """Two years of second-term cards must not look the same."""
+    from app.models.academics import AcademicSession, Term
+    from app.services.report import build_report_data
+    client, ids = ctx
+    h = await headers(client, "admin@gss-ikeja.ng", "admin123")
+    await client.post("/api/scores", headers=h, json={
+        "subject_id": ids["subject_id"], "arm_id": ids["arm_id"], "term_id": ids["term_id"],
+        "rows": [{"student_id": ids["student_ids"][0], "scores": {ids["component_ids"][3]: 60}}]})
+    await client.post("/api/results/compute", headers=h,
+                      json={"arm_id": ids["arm_id"], "term_id": ids["term_id"]})
+    async with ids["session_factory"]() as db:
+        term = await db.get(Term, ids["term_id"])
+        session = await db.get(AcademicSession, term.session_id)
+        card = await build_report_data(db, ids["school_id"], ids["student_ids"][0], ids["term_id"])
+    assert card["term"]["session"] == session.name
+    assert card["term"]["next_term_begins"] == "12 January 2026"

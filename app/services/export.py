@@ -5,7 +5,7 @@ sheet per record type, readable by anyone with Excel or Google Sheets, needing
 no knowledge of Fiyox at all:
 
     Students · Guardians · Staff · Results · Subject scores · Invoices ·
-    Payments · Attendance
+    Payments · Scholarships · Expenses · Other income · Salaries · Attendance
 
 Design decisions:
 * IDs are included as columns (they make re-import or dispute resolution
@@ -23,11 +23,14 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.payments import nigeria_time
 from app.services.receipts import receipt_number
-from app.models.academics import ClassArm, SchoolClass, Subject, Term
+from app.models.academics import AcademicSession, ClassArm, SchoolClass, Subject, Term
 from app.models.attendance import Attendance
 from app.models.fees import Invoice, Payment
+from app.models.finance import Expense, ExpenseCategory, IncomeEntry, PayrollRun, Payslip
 from app.models.results import SubjectResult, TermResult
+from app.models.scholarships import Scholarship
 from app.models.school import User
 from app.models.student import Guardian, Student
 
@@ -52,8 +55,11 @@ def _sheet(wb: Workbook, title: str, headers: list[str], rows: list[list]):
     return ws
 
 
-async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
-    """One workbook containing everything the school would need to walk away."""
+async def build_school_export(db: AsyncSession, school_id: str, *, salaries: bool = True) -> bytes:
+    """One workbook containing everything the school would need to walk away.
+
+    `salaries` is off for someone who may not see what each person earns.
+    """
     # ---- shared lookups -------------------------------------------------
     arms = {a.id: a for a in (await db.execute(select(ClassArm).where(
         ClassArm.school_id == school_id))).scalars().all()}
@@ -61,6 +67,8 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
         SchoolClass.school_id == school_id))).scalars().all()}
     terms = {t.id: t for t in (await db.execute(select(Term).where(
         Term.school_id == school_id))).scalars().all()}
+    sessions = {x.id: x.name for x in (await db.execute(select(AcademicSession).where(
+        AcademicSession.school_id == school_id))).scalars().all()}
     subjects = {s.id: s.name for s in (await db.execute(select(Subject).where(
         Subject.school_id == school_id))).scalars().all()}
     users = {u.id: u for u in (await db.execute(select(User).where(
@@ -75,7 +83,12 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
 
     def term_label(tid: str | None) -> str:
         t = terms.get(tid) if tid else None
-        return f"{str(t.name).split('.')[-1].title()} term" if t else ""
+        return (f"{str(t.name).split('.')[-1].title()} term {sessions.get(t.session_id, '')}".strip()
+                if t else "")
+
+    def user_name(uid: str | None) -> str:
+        u = users.get(uid) if uid else None
+        return f"{u.first_name} {u.last_name}" if u else ""
 
     def student_name(sid: str | None) -> str:
         s = students.get(sid) if sid else None
@@ -118,7 +131,7 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
              str(getattr(u.role, "value", u.role)), "Yes" if u.is_active else "No"]
             for u in users.values()
             if str(getattr(u.role, "value", u.role)) in
-            ("school_admin", "teacher", "bursar")])
+            ("proprietor", "principal", "school_admin", "teacher", "bursar")])
 
     # ---- Results (term summaries) -----------------------------------------
     trs = (await db.execute(select(TermResult).where(
@@ -180,6 +193,41 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
               else p.note or "")]
             for p in payments])
 
+    # ---- Scholarships, and the rest of the school's money -------------------
+    async def all_of(model):
+        return (await db.execute(select(model).where(
+            model.school_id == school_id))).scalars().all()
+
+    _sheet(wb, "Scholarships",
+           ["Admission No", "Student", "Off each bill", "Until", "Reason",
+            "Approved by", "Stopped"],
+           [[students[x.student_id].admission_number if x.student_id in students else "",
+             student_name(x.student_id),
+             f"{x.percent}%" if x.percent else float(x.amount), str(x.ends_on), x.reason,
+             user_name(x.approved_by), x.stop_reason or ("Yes" if x.stopped_at else "")]
+            for x in await all_of(Scholarship)])
+
+    cats = {c.id: c.name for c in await all_of(ExpenseCategory)}
+    _sheet(wb, "Expenses",
+           ["Date", "Category", "Description", "Paid to", "Amount", "Cancelled"],
+           [[str(x.spent_on), cats.get(x.category_id, ""), x.description, x.payee or "",
+             x.amount, (x.cancel_reason or "Yes") if x.deleted_at else ""]
+            for x in sorted(await all_of(Expense), key=lambda x: x.spent_on)])
+    _sheet(wb, "Other income",
+           ["Date", "Source", "Description", "Amount", "Cancelled"],
+           [[str(x.received_on), x.source, x.description or "", x.amount,
+             (x.cancel_reason or "Yes") if x.deleted_at else ""]
+            for x in sorted(await all_of(IncomeEntry), key=lambda x: x.received_on)])
+    if salaries:
+        runs = {r.id: r for r in await all_of(PayrollRun) if r.deleted_at is None}
+        _sheet(wb, "Salaries",
+               ["Month", "Staff", "Gross", "Deduction", "Net", "Paid on"],
+               [[runs[x.run_id].label, user_name(x.staff_user_id), x.gross, x.deduction,
+                 x.net, str(x.paid_on) if x.paid_on else ""]
+                for x in sorted((p for p in await all_of(Payslip)
+                                 if p.run_id in runs and p.deleted_at is None),
+                                key=lambda x: runs[x.run_id].month)])
+
     # ---- Attendance ---------------------------------------------------------------
     att = (await db.execute(select(Attendance).where(
         Attendance.school_id == school_id))).scalars().all()
@@ -192,14 +240,13 @@ async def build_school_export(db: AsyncSession, school_id: str) -> bytes:
             for a in sorted(att, key=lambda x: str(x.date))])
 
     # ---- About sheet (provenance + contents) ---------------------------------------
-    data_titles = ["Students", "Guardians", "Staff", "Results", "Subject scores",
-                   "Invoices", "Payments", "Attendance"]
+    data_titles = [ws.title for ws in wb.worksheets]
 
     about = wb.create_sheet("About this export", 0)
     about["A1"] = "Fiyox School Management System — full data export"
     about["A1"].font = Font(bold=True, size=13)
-    about["A3"] = "Exported at (UTC):"
-    about["B3"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    about["A3"] = "Exported on:"
+    about["B3"] = nigeria_time(datetime.now(timezone.utc))
     about["A5"] = ("👉 Your records are on the tabs below (Students, Guardians, …). "
                    "Click a tab at the bottom of this window to see them.")
     about["A5"].font = Font(bold=True, color="1D3557")

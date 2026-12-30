@@ -285,9 +285,9 @@ async def _facts(db: AsyncSession, a: Approval) -> tuple[str, list[str]]:
         if a.kind == PAYMENT:
             by = await db.get(User, r.received_by) if r.received_by else None
             return about, [
-                f"{str(getattr(r.method, 'value', r.method)).capitalize()}, paid {r.paid_at}, "
+                f"{str(getattr(r.method, 'value', r.method)).capitalize()}, paid {due.nice(r.paid_at) if r.paid_at else 'on no recorded day'}, "
                 f"reference {r.reference}",
-                f"Recorded by {person(by)} on {entered_day(r.created_at)}"]
+                f"Recorded by {person(by)} on {due.nice(entered_day(r.created_at))}"]
         if a.kind == EXTRA_TIME:
             facts = [f"Asked for: {due.agreement_words(a.plan)}"]
             if a.decision is None:

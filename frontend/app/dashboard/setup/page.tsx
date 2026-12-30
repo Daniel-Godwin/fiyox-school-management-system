@@ -770,7 +770,7 @@ export default function SetupPage() {
         <p className="text-sm font-medium">Your data</p>
         <p className="text-xs text-ink-soft">
           Download everything — students, guardians, staff, results, subject
-          scores, invoices, payments and attendance — as one Excel workbook.
+          scores, invoices, payments, expenses, salaries and attendance — as one Excel workbook.
           Your school&apos;s records belong to your school, and you can take them
           with you at any time.
         </p>

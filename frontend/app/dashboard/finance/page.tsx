@@ -23,6 +23,8 @@ const today = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
+const nice = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
 export default function FinancePage() {
   const { ok, err } = useToast();
   const canEdit = useCanEditMoney();
@@ -133,7 +135,7 @@ export default function FinancePage() {
                 <tbody>{expenses.expenses.map((e, i) => (
                   <Fragment key={e.id}>
                   <tr className={`${i % 2 ? "bg-paper/50" : ""} ${e.cancelled ? "text-ink-soft" : ""}`}>
-                    <td className="px-3 py-2 tabular text-ink-soft">{e.spent_on}</td>
+                    <td className="px-3 py-2 tabular text-ink-soft">{nice(e.spent_on)}</td>
                     <td className="px-3 py-2">{e.description}{e.payee && <span className="text-ink-soft text-xs"> · {e.payee}</span>}{e.cancelled && <span className="block text-xs text-sanction">Cancelled {e.cancelled.on}: {e.cancelled.reason ?? "no reason kept"}</span>}</td>
                     <td className="px-3 py-2 text-ink-soft">{e.category ?? "—"}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${e.cancelled ? "line-through" : ""}`}>{naira(e.amount)}</td>
@@ -170,7 +172,7 @@ export default function FinancePage() {
                 <tbody>{income.income.map((x, i) => (
                   <Fragment key={x.id}>
                   <tr className={`${i % 2 ? "bg-paper/50" : ""} ${x.cancelled ? "text-ink-soft" : ""}`}>
-                    <td className="px-3 py-2 tabular text-ink-soft">{x.received_on}</td>
+                    <td className="px-3 py-2 tabular text-ink-soft">{nice(x.received_on)}</td>
                     <td className="px-3 py-2">{x.source}{x.description && <span className="text-ink-soft text-xs"> · {x.description}</span>}{x.cancelled && <span className="block text-xs text-sanction">Cancelled {x.cancelled.on}: {x.cancelled.reason ?? "no reason kept"}</span>}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${x.cancelled ? "line-through" : "text-ledger"}`}>{naira(x.amount)}</td>
                     <td className="px-3 py-2 text-right">{x.waiting ? <span className="text-xs text-brass-ink">Waiting for approval</span> : canEdit && !x.cancelled && <button onClick={() => setCancelling(x.id)} className="text-sanction text-xs hover:underline whitespace-nowrap">Ask to cancel</button>}</td>

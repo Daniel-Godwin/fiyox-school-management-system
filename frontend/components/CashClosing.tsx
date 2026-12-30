@@ -92,7 +92,7 @@ export default function CashClosing({ day, canCount, decides, onPickDay, refresh
           e.preventDefault();
           if (!typed || busy) return;
           if (difference !== 0 && !note.trim()) { toast.err("Say why the count is different."); return; }
-          if (confirm(`Close the cash for ${nice(day)} at ${ngn(amount)}?\n\nAfter this, no cash can be recorded or cancelled for that day unless the admin reopens it.`))
+          if (confirm(`Close the cash for ${nice(day)} at ${ngn(amount)}?\n\nAfter this, no cash can be recorded or cancelled for that day unless the principal or proprietor reopens it.`))
             send("close", { day, counted: amount, note: note.trim() || null }, "Day closed. It now waits for a signature.");
         }}>
           <div className="flex flex-wrap items-end gap-3">

@@ -222,3 +222,70 @@ async def test_recompute_voids_a_prior_approval(ctx):
     rows = (await client.get("/api/results", headers=ah, params={
         "arm_id": ids["arm_id"], "term_id": ids["term_id"]})).json()
     assert _statuses(rows) == {("draft", False)}   # back to square one, correctly
+
+
+async def _send(client, ids):
+    admin = await _computed(client, ids)
+    where = {"arm_id": ids["arm_id"], "term_id": ids["term_id"]}
+    r = await client.post("/api/results/submit", headers=admin, json=where)
+    assert r.status_code == 200, r.text
+    return admin, where
+
+
+def _mark(ids, score):
+    return {"subject_id": ids["subject_id"], "arm_id": ids["arm_id"], "term_id": ids["term_id"],
+            "rows": [{"student_id": ids["student_ids"][0], "scores": {ids["component_ids"][3]: score}}]}
+
+
+async def _teacher(ids):
+    from app.core.security import create_access_token
+    from app.models.student import TeachingAssignment
+    from app.models.school import Role, User
+    async with ids["session_factory"]() as db:
+        t = User(school_id=ids["school_id"], email="marks@gss-ikeja.ng", hashed_password="x",
+                 role=Role.TEACHER, first_name="Mark", last_name="Keeper")
+        db.add(t)
+        await db.flush()
+        db.add(TeachingAssignment(school_id=ids["school_id"], teacher_id=t.id,
+                                  subject_id=ids["subject_id"], arm_id=ids["arm_id"]))
+        await db.commit()
+        return {"Authorization": f"Bearer {create_access_token(t.id, t.school_id, t.role.value)}"}
+
+
+async def test_marks_are_locked_from_the_moment_they_are_sent(ctx):
+    client, ids = ctx
+    admin, where = await _send(client, ids)
+    teacher = await _teacher(ids)
+    r = (await client.post("/api/scores", headers=teacher, json=_mark(ids, 5))).json()
+    assert r["scores_written"] == 0 and "waiting for approval" in r["note"]
+    # returned for revision: the teacher can work again
+    await client.post("/api/results/return", headers=admin, params=where,
+                      json={"form_teacher_comment": "Check maths"})
+    r = (await client.post("/api/scores", headers=teacher, json=_mark(ids, 5))).json()
+    assert r["scores_written"] == 1
+
+
+async def test_a_result_that_no_longer_matches_its_marks_goes_nowhere(ctx):
+    client, ids = ctx
+    admin, where = await _send(client, ids)
+    # the admin may still correct a mark, so every later step checks
+    await client.post("/api/scores", headers=admin, json=_mark(ids, 41))
+    r = await client.post("/api/results/approve", headers=admin, json=where)
+    assert r.status_code == 409 and "Marks of 1 student changed" in r.json()["detail"]
+    await client.post("/api/results/compute", headers=admin, json=where)
+    for step in ("submit", "approve"):
+        assert (await client.post(f"/api/results/{step}", headers=admin, json=where)).status_code == 200
+    await client.post("/api/scores", headers=admin, json=_mark(ids, 42))
+    assert (await client.post("/api/results/publish", headers=admin, json=where)).status_code == 409
+
+
+async def test_a_late_cbt_sitting_does_not_change_sent_marks(ctx):
+    from types import SimpleNamespace
+    from app.api.routes.cbt import _record_to_scoresheet
+    client, ids = ctx
+    await _send(client, ids)
+    ex = SimpleNamespace(component_id=ids["component_ids"][3], school_id=ids["school_id"],
+                         subject_id=ids["subject_id"], term_id=ids["term_id"])
+    st = SimpleNamespace(id=ids["student_ids"][0], current_arm_id=ids["arm_id"])
+    async with ids["session_factory"]() as db:
+        assert await _record_to_scoresheet(db, ex, st, 1, 5, "x") is False
