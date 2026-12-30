@@ -1,3 +1,5 @@
+@import "@fontsource-variable/montserrat/wght.css";
+@import "@fontsource-variable/sora/wght.css";
 @import "tailwindcss";
 
 /* wide but short windows, e.g. a laptop with Windows display scaling at 150% */
@@ -18,8 +20,8 @@
 
   /* Sora carries the headings — a crisp, confident display that reads as
      authority next to the navy; Montserrat stays for body + UI continuity. */
-  --font-display: "Sora", "Montserrat", system-ui, sans-serif;
-  --font-body: "Montserrat", system-ui, sans-serif;
+  --font-display: "Sora Variable", "Montserrat Variable", system-ui, sans-serif;
+  --font-body: "Montserrat Variable", system-ui, sans-serif;
 }
 
 body {
@@ -477,12 +479,30 @@ html body [aria-invalid="true"], html body [aria-invalid="true"]:focus { border-
   }
 }
 
-/* Landing page: each section fills one screen below the sticky header. The
-   rem-based sizes step down with the window height so the content still fits
-   on short laptop screens. Scoped to the landing page. */
-@media (min-width: 1024px) {
-  .landing-screen { min-height: calc(100dvh - 3.3rem); scroll-margin-top: 3.2rem; }
+/* ---- the public pages: landing, sign-in and password ----
+   The same names as inside the app, in the lighter navy and slate of these pages. */
+.public {
+  --color-ink: #0f294a; --color-ink-deep: #0a1d36; --color-ink-soft: #475569;
+  --color-line: #e2e8f0; --color-paper: #f8fafc; --color-ledger: #059669; --color-sanction: #be123c;
 }
-@media (min-width: 1024px) and (max-height: 940px) { html:has(.landing) { font-size: 16px; } }
-@media (min-width: 1024px) and (max-height: 800px) { html:has(.landing) { font-size: 15px; } }
-@media (min-width: 1024px) and (max-height: 680px) { html:has(.landing) { font-size: 14px; } }
+html:has(.public) { font-size: 16px; }
+html:has(.landing) { scroll-behavior: smooth; }
+.landing section[id] { scroll-margin-top: 4rem; }
+html:has(.public) .text-sm { font-size: 0.9375rem !important; line-height: 1.45rem !important; }
+html:has(.public) .text-xs { font-size: 0.8125rem !important; line-height: 1.15rem !important; }
+@media (min-width: 1024px) {
+  html:has(.public) .text-sm { font-size: 0.875rem !important; line-height: 1.4rem !important; }
+}
+.public :is(input:not([type="checkbox"]), select):focus { border-color: #0f294a !important; box-shadow: 0 0 0 2px rgba(15, 41, 74, 0.2); }
+.public :is(a, button, [tabindex]):focus-visible { outline: 2px solid #0f294a; outline-offset: 2px; }
+.public .bg-ink :is(a, button):focus-visible { outline-color: #fff; }
+/* squared-paper lines that fade out, drawn by the browser: nothing to download */
+.public-grid {
+  background-image: linear-gradient(rgba(15, 41, 74, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(15, 41, 74, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(80% 90% at 70% 10%, #000, transparent); mask-image: radial-gradient(80% 90% at 70% 10%, #000, transparent);
+}
+.public-grid--dark { background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px); }
+.photo-row { scrollbar-width: none; background: none !important; }
+.photo-row::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: reduce) { html:has(.landing) { scroll-behavior: auto; } }

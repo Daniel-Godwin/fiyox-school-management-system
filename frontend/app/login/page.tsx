@@ -1,62 +1,54 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getToken, login, verifyTwoFactor, ApiError } from "@/lib/api";
 import { clearSavedPages } from "@/lib/session";
-import FiyoxLoader from "@/components/FiyoxLoader";
-import AuthLayout from "@/components/AuthLayout";
+import { forget, remember, remembered, watchRemembered } from "@/lib/remember";
+import AuthLayout, { Medal, Secure } from "@/components/AuthLayout";
+import { badEmail, EMAIL, FormAlert, Icon, PasswordField, showWrong, SubmitButton, TextField } from "@/components/public/ui";
 
-const ICON = "h-[18px] w-[18px]";
-const MailIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
-       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
-    <rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" />
-  </svg>
-);
-const LockIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
-       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
-    <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
-  </svg>
-);
-const KeyIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
-       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
-    <circle cx="7.5" cy="15.5" r="3.5" /><path d="m10 13 8-8M16 3l3 3-3 3" />
-  </svg>
-);
-const Eye = ({ off }: { off?: boolean }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
-       strokeLinecap="round" strokeLinejoin="round" className={ICON} aria-hidden="true">
-    {off
-      ? <><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a18 18 0 0 1-2.16 3.19M6.6 6.6A18 18 0 0 0 2 12s3 8 10 8a9 9 0 0 0 5.4-1.6" /><path d="m2 2 20 20" /></>
-      : <><path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" /><circle cx="12" cy="12" r="3" /></>}
-  </svg>
-);
-
-const INPUT =
-  "w-full rounded-lg border border-line bg-white pl-11 pr-3 py-2.5 text-sm placeholder:text-ink-soft/50";
-const LABEL = "block text-sm font-medium text-ink mb-1.5";
-const LEAD = "pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-soft/55";
+const reason = (e: unknown) => (e instanceof ApiError ? e.message : "Could not reach Fiyox. Check your internet connection and try again.");
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const known = useSyncExternalStore(watchRemembered, remembered, () => null);
+  const [typedEmail, setTypedEmail] = useState<string | null>(null);   // null: nothing typed yet
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<boolean | null>(null);
+  const [problem, setProblem] = useState<{ text: string; at?: "email" | "password" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+
+  const email = typedEmail ?? known?.email ?? "";
+  const keep = ticked ?? !!known;
 
   // nobody is signed in, so nothing should be saved here: covers a browser that
   // was closed without signing out, and devices last used before this existed
-  useEffect(() => { if (!getToken()) void clearSavedPages(); }, []);
+  useEffect(() => {
+    if (!getToken()) void clearSavedPages();
+    if (remembered()) document.getElementById("password")?.focus({ preventScroll: true });
+  }, []);
+
+  function wrong(text: string, at: "email" | "password") {
+    setProblem({ text, at });
+    showWrong(form.current, at);
+  }
+
+  async function enter() {
+    await clearSavedPages();   // whoever used this device before is not this person
+    if (keep) void remember(); else forget();
+    router.replace("/dashboard");
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    if (badEmail(email)) return wrong("Enter your email address, like name@example.com.", "email");
+    if (!password) return wrong("Enter your password.", "password");
+    setProblem(null);
     setBusy(true);
     try {
       const r = await login(email.trim().toLowerCase(), password);
@@ -65,112 +57,95 @@ export default function LoginPage() {
         setBusy(false);
         return;
       }
-      await clearSavedPages();   // whoever used this device before is not this person
-      router.replace("/dashboard");
+      await enter();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not reach the server");
+      setProblem({ text: reason(err) });
       setBusy(false);
+      showWrong(form.current, "password");
     }
   }
 
   async function onVerify(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    if (code.trim().length !== 6) { setProblem({ text: "Enter the 6 numbers from the email." }); return showWrong(form.current, "code"); }
+    setProblem(null);
     setBusy(true);
     try {
       await verifyTwoFactor(challenge!, code.trim());
-      await clearSavedPages();   // whoever used this device before is not this person
-      router.replace("/dashboard");
+      await enter();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not reach the server");
+      setProblem({ text: reason(err) });
       setBusy(false);
+      showWrong(form.current, "code");
     }
   }
 
-  const footer = !challenge ? (
-    <p className="text-sm text-ink-soft/70">
-      Your school admin creates accounts. Use “Forgot password?” to reset yours by email.
-    </p>
-  ) : undefined;
+  function switchAccount() {
+    forget();
+    setTypedEmail(""); setPassword(""); setTicked(false); setProblem(null);
+    document.getElementById("email")?.focus();
+  }
+
+  if (challenge) {
+    return (
+      <AuthLayout back={{ href: "/", label: "Back to Home" }} note={<Secure />}>
+        <form ref={form} noValidate onSubmit={onVerify} className="space-y-5">
+          <div className="text-center">
+            <Medal><Icon name="mail" className="h-6 w-6" /></Medal>
+            <h1 className="display mt-4 text-2xl font-bold text-ink">Check your email</h1>
+            <p className="mt-1 text-sm text-slate-600">We sent a 6-digit code to <b className="break-all font-medium text-slate-900">{email}</b>.</p>
+          </div>
+          <FormAlert>{problem?.text}</FormAlert>
+          <TextField id="code" label="Sign-in code" icon="key" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
+                     value={code} onChange={(e) => { setCode(e.target.value); setProblem(null); }} wrong={!!problem} />
+          <SubmitButton busy={busy} busyLabel="Checking...">Verify and sign in →</SubmitButton>
+          <button type="button" onClick={() => { setChallenge(null); setCode(""); setProblem(null); }}
+                  className="h-11 w-full rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900">Use a different account</button>
+        </form>
+      </AuthLayout>
+    );
+  }
+
+  const initials = known?.fullName.split(/\s+/).map((w) => w[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join("").toUpperCase();
 
   return (
-    <AuthLayout footer={footer}>
-      {challenge ? (
-        <form onSubmit={onVerify} className="space-y-5">
-          <div>
-            <h1 className="display text-2xl font-bold text-ink">Check your email</h1>
-            <p className="mt-1.5 text-sm text-ink-soft">
-              We sent a 6-digit code to{" "}
-              <span className="font-medium text-ink break-all">{email}</span>.
-            </p>
-          </div>
-          <div>
-            <label htmlFor="code" className={LABEL}>Sign-in code</label>
-            <div className="relative">
-              <span className={LEAD}><KeyIcon /></span>
-              <input id="code" inputMode="numeric" maxLength={6} required autoFocus
-                     value={code} onChange={(e) => setCode(e.target.value)}
-                     className={`${INPUT} tracking-[0.4em] text-center font-medium`} />
-            </div>
-          </div>
-          {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
-          <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
-            {busy ? (<><FiyoxLoader size={18} tone="dark" /> Verifying…</>) : "Verify & sign in"}
-          </button>
-          <button type="button"
-                  onClick={() => { setChallenge(null); setCode(""); setError(null); }}
-                  className="w-full text-sm text-ink-soft hover:text-ink">
-            ← Back to sign in
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={onSubmit} className="space-y-5">
-          <div>
-            <h1 className="display text-2xl font-bold text-ink">Sign in</h1>
-            <p className="mt-1.5 text-sm text-ink-soft">Welcome back — sign in to your school.</p>
-          </div>
+    <AuthLayout back={{ href: "/", label: "Back to Home" }} note={
+      <div className="space-y-4">
+        <Secure />
+        <p>Your school admin creates accounts. Use “Forgot password?” to reset yours by email.</p>
+      </div>}>
+      <form ref={form} noValidate onSubmit={onSubmit} className="space-y-5">
+        {/* one height for both greetings, so the boxes below stay where they are */}
+        <div className="min-h-[11.25rem] text-center">
+          {known ? <Medal tone="ink">{initials}</Medal> : <Medal><Icon name="user" className="h-7 w-7" /></Medal>}
+          <h1 className="display mt-4 text-2xl font-bold text-ink break-words">{known ? `Welcome back, ${known.fullName.split(" ")[0]}` : "Sign in"}</h1>
+          <p className="mt-1 text-sm text-slate-600">{known ? known.schoolName ?? "Sign in to your school." : "Welcome back — sign in to your school."}</p>
+          {known && (
+            <button type="button" onClick={switchAccount} className="mt-1 h-11 rounded-lg px-3 text-sm font-medium text-ink underline underline-offset-2">
+              Not you? Switch account
+            </button>
+          )}
+        </div>
 
-          <div>
-            <label htmlFor="email" className={LABEL}>Email</label>
-            <div className="relative">
-              <span className={LEAD}><MailIcon /></span>
-              <input id="email" type="email" suppressHydrationWarning required
-                     autoComplete="email" autoCapitalize="none" autoCorrect="off"
-                     spellCheck={false} inputMode="email" value={email}
-                     onChange={(e) => setEmail(e.target.value)}
-                     className={INPUT} placeholder="you@school.ng" />
-            </div>
+        <FormAlert>{problem?.text}</FormAlert>
+
+        <TextField id="email" label="Email" icon="mail" {...EMAIL} placeholder="you@school.ng" wrong={problem?.at === "email"}
+                   value={email} onChange={(e) => { setTypedEmail(e.target.value); setProblem(null); }} />
+        <div>
+          <PasswordField id="password" label="Password" autoComplete="current-password" placeholder="••••••••" wrong={problem?.at === "password"}
+                         value={password} onChange={(e) => { setPassword(e.target.value); setProblem(null); }} />
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+            <label className="flex min-h-11 items-center gap-2 text-slate-600">
+              <input type="checkbox" checked={keep} onChange={(e) => setTicked(e.target.checked)} className="h-4 w-4 shrink-0 accent-ink" />
+              <span className="!min-h-0">Remember me</span>
+            </label>
+            <Link href="/forgot-password" className="flex min-h-11 items-center font-medium text-ink underline-offset-2 hover:underline">Forgot password?</Link>
           </div>
+          {keep && !known && <p className="text-sm text-slate-600">Your name and email will show here next time, never your password. Leave it off on a shared computer.</p>}
+        </div>
 
-          <div>
-            <label htmlFor="password" className={LABEL}>Password</label>
-            <div className="relative">
-              <span className={LEAD}><LockIcon /></span>
-              <input id="password" type={showPassword ? "text" : "password"}
-                     suppressHydrationWarning required autoComplete="current-password"
-                     value={password} onChange={(e) => setPassword(e.target.value)}
-                     className={`${INPUT} pr-11`} placeholder="••••••••" />
-              <button type="button" onClick={() => setShowPassword((s) => !s)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute inset-y-0 right-0 grid w-11 place-items-center text-ink-soft/60 hover:text-ink">
-                <Eye off={showPassword} />
-              </button>
-            </div>
-            <div className="mt-2 text-right">
-              <a href="/forgot-password"
-                 className="text-sm text-ink-soft hover:text-ink underline underline-offset-2 decoration-ink/20 hover:decoration-ink">
-                Forgot password?
-              </a>
-            </div>
-          </div>
-
-          {error && <p role="alert" className="text-sanction text-sm">{error}</p>}
-
-          <button type="submit" disabled={busy} className="btn-primary btn-lg w-full">
-            {busy ? (<><FiyoxLoader size={18} tone="dark" /> Signing in…</>) : "Sign in"}
-          </button>
-        </form>
-      )}
+        <SubmitButton busy={busy} busyLabel="Signing in...">Sign in →</SubmitButton>
+      </form>
     </AuthLayout>
   );
 }
