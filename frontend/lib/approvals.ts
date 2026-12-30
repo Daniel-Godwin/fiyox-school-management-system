@@ -1,8 +1,8 @@
 import { api, ApiError } from "@/lib/api";
 
-export type Kind = "payment_cancel" | "expense_cancel" | "income_cancel" | "discount" | "payroll" | "extra_time";
+export type Kind = "payment_cancel" | "expense_cancel" | "income_cancel" | "discount" | "payroll" | "extra_time" | "scholarship";
 export type Approval = {
-  id: string; kind: Kind; record_id: string; about: string; facts: string[]; amount: number;
+  id: string; kind: Kind; record_id: string; about: string; facts: string[]; amount: number; label: string | null;
   reason: string; asked_by: string; asked_on: string;
   decision: "approved" | "declined" | "withdrawn" | null; note: string | null;
   decided_by: string | null; decided_on: string | null;
@@ -14,9 +14,10 @@ export const APPROVALS_CHANGED = "fiyox:approvals";
 export const approvalsChanged = () => window.dispatchEvent(new Event(APPROVALS_CHANGED));
 
 /** Ask a second person to agree. Nothing changes until they do. */
-export async function askApproval(kind: Kind, recordId: string, reason: string, amount?: number, dates?: { due: string; amount: number | null }[]): Promise<Approval> {
+export async function askApproval(kind: Kind, recordId: string, reason: string, amount?: number, dates?: { due: string; amount: number | null }[],
+                                  scholarship?: { percent?: number; amount?: number; ends_on: string; this_term: boolean }): Promise<Approval> {
   const a = await api<Approval>("/api/approvals", {
-    method: "POST", body: JSON.stringify({ kind, record_id: recordId, reason, amount, dates }),
+    method: "POST", body: JSON.stringify({ kind, record_id: recordId, reason, amount, dates, scholarship }),
   });
   approvalsChanged();
   return a;

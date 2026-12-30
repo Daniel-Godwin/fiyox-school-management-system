@@ -65,6 +65,8 @@ class Invoice(Base, UUIDMixin, TimestampMixin, TenantMixin):
     invoice_number: Mapped[str] = mapped_column(String(40))
     amount: Mapped[float] = mapped_column(Money, default=0.0)
     discount: Mapped[float] = mapped_column(Money, default=0.0)
+    # the scholarship its discount came from (services/scholarships.py), if any
+    scholarship_id: Mapped[str | None] = mapped_column(String(36))
     status: Mapped[InvoiceStatus] = mapped_column(String(12), default=InvoiceStatus.UNPAID)
     due_date: Mapped[date | None] = mapped_column(Date)
     # extra time agreed with this family, instead of the term's dates (services/due.py)

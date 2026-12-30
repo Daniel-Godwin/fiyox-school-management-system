@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academics import Term
-from app.models.approvals import APPROVED, DISCOUNT, EXTRA_TIME, PAYROLL, Approval
+from app.models.approvals import APPROVED, DISCOUNT, EXTRA_TIME, PAYROLL, SCHOLARSHIP, Approval
 from app.models.fees import Invoice, Payment, PaymentMethod
 from app.models.finance import Expense, IncomeEntry, Payslip
 from app.models.notifications import MessageStatus
@@ -70,7 +70,7 @@ async def day_figures(db: AsyncSession, school_id: str, day: date) -> dict:
         Approval.kind != PAYROLL, Approval.decided_at >= start, Approval.decided_at < end)
         .order_by(Approval.decided_at))).scalars().all()
     # nobody decides from this list, so no viewer's rights are needed
-    seen = [{k: a[k] for k in ("kind", "about", "amount", "reason", "asked_by", "decided_by")}
+    seen = [{k: a[k] for k in ("kind", "about", "amount", "label", "reason", "asked_by", "decided_by")}
             for a in [await view(db, d, None, "") for d in decided]]
     waiting = (await db.execute(select(func.count()).select_from(Approval).where(
         Approval.school_id == school_id, Approval.decision.is_(None)))).scalar()
@@ -95,8 +95,9 @@ async def day_figures(db: AsyncSession, school_id: str, day: date) -> dict:
             by_method, key=lambda x: -x[1])],
         "late": {"total": late, "count": late_n}, "refunded": -refunded, "undone": undone,
         "other_income": income, "spent": spent, "salaries": salaries, "cash": cash,
-        "cancelled": [a for a in seen if a["kind"] not in (DISCOUNT, EXTRA_TIME)],
+        "cancelled": [a for a in seen if a["kind"] not in (DISCOUNT, EXTRA_TIME, SCHOLARSHIP)],
         "discounts": [a for a in seen if a["kind"] == DISCOUNT],
+        "scholarships": [a for a in seen if a["kind"] == SCHOLARSHIP],
         "extra_time": [a for a in seen if a["kind"] == EXTRA_TIME],
         "waiting": waiting, "term": term,
     }
@@ -106,7 +107,7 @@ def quiet(f: dict) -> bool:
     """A day with nothing to say, such as a Sunday."""
     return not (f["collected"] or f["undone"] or f["late"]["count"] or f["refunded"] or f["other_income"]
                 or f["spent"] or f["salaries"] or f["cancelled"] or f["discounts"]
-                or f["extra_time"]
+                or f["extra_time"] or f["scholarships"]
                 or f["waiting"] or f["cash"]["entries"])
 
 
@@ -136,10 +137,11 @@ def as_email(school: str, f: dict) -> tuple[str, str]:
     elif c["entries"]:
         lines.append(f"Cash count: NOT DONE. {naira(c['expected'])} in cash was recorded")
     for label, key in (("Cancelled", "cancelled"), ("Discounts changed", "discounts"),
-                       ("Payment dates changed", "extra_time")):
+                       ("Payment dates changed", "extra_time"),
+                       ("Scholarships given", "scholarships")):
         if f[key]:
             lines += ["", f"{label}:"] + [
-                f"  {naira(a['amount'])}, {a['about']}: {a['reason']} "
+                f"  {a['label'] or naira(a['amount'])}, {a['about']}: {a['reason']} "
                 f"(asked by {a['asked_by']}, approved by {a['decided_by']})" for a in f[key]]
     if f["waiting"]:
         lines += ["", f"Waiting for a decision: {f['waiting']}. "

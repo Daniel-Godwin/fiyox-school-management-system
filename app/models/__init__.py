@@ -40,9 +40,10 @@ from app.models.finance import (
 
 from app.models.online import OnlinePayment, GatewayCheck
 from app.models.approvals import Approval
+from app.models.scholarships import Scholarship
 
 __all__ = [
-    "Base", "OnlinePayment", "Approval", "GatewayCheck", "School", "User", "Role", "DEFAULT_GRADING",
+    "Base", "OnlinePayment", "Approval", "Scholarship", "GatewayCheck", "School", "User", "Role", "DEFAULT_GRADING",
     "AcademicSession", "Term", "SchoolClass", "ClassArm", "Subject",
     "ClassCategory", "TermName",
     "Student", "Enrollment", "Guardian", "TeachingAssignment", "AssignmentKind", "Gender",

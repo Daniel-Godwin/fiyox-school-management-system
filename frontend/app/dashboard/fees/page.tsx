@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import ReasonForm from "@/components/ReasonForm";
 import OnlinePayments from "@/components/OnlinePayments";
+import Scholarships from "@/components/Scholarships";
 import FeeDates from "@/components/FeeDates";
 import ExtraTimeForm, { type AskedDate } from "@/components/ExtraTimeForm";
 import { ngn as short, nice, type DuePosition } from "@/lib/due";
@@ -21,7 +22,7 @@ import NavIcon from "@/components/NavIcons";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
-type Student = { id: string; admission_number: string; first_name: string; last_name: string };
+type Student = { id: string; admission_number: string; first_name: string; last_name: string; is_active?: boolean };
 type Summary = {
   invoices: number; expected: number; collected: number; outstanding: number;
   collection_rate: number; by_status: Record<string, number>;
@@ -57,7 +58,7 @@ type Recon = {
 };
 type Invoice = {
   id: string; student_id: string; invoice_number: string; amount: number;
-  discount: number; paid: number; balance: number; status: string;
+  discount: number; scholarship?: boolean; paid: number; balance: number; status: string;
 } & DuePosition;
 type PayForm = { amount: string; method: string; reference: string; paidAt: string; note: string };
 type Category = { id: string; name: string };
@@ -308,13 +309,14 @@ export default function FeesPage() {
     if (!genArmId) return;
     setBusy("generate"); setNotice(null);
     try {
-      const res = await api<{ created: number; skipped_already_invoiced: number; amount_per_student: number }>(
+      const res = await api<{ created: number; skipped_already_invoiced: number; amount_per_student: number; on_scholarship: number }>(
         "/api/fees/invoices/generate",
         { method: "POST", body: JSON.stringify({ arm_id: genArmId, term_id: termId }) },
       );
       setNotice({
         kind: "ok",
         text: `Generated ${res.created} invoice${res.created === 1 ? "" : "s"} at ${ngn(res.amount_per_student)} each` +
+          (res.on_scholarship ? `, ${res.on_scholarship} reduced by a scholarship` : "") +
           (res.skipped_already_invoiced ? ` (${res.skipped_already_invoiced} already invoiced).` : "."),
       });
       await load();
@@ -848,7 +850,7 @@ export default function FeesPage() {
                     </td>
                     <td className="px-3 py-2 tabular whitespace-nowrap">{inv.invoice_number}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.amount)}
-                      {inv.discount > 0 && <span className="block text-xs text-ink-soft">less {ngn(inv.discount)}</span>}</td>
+                      {inv.discount > 0 && <span className="block text-xs text-ink-soft">{inv.scholarship ? "scholarship" : "less"} {ngn(inv.discount)}</span>}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.paid)}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${inv.balance > 0 ? "text-sanction" : "text-ledger"}`}>
                       {inv.balance < 0 ? <>{ngn(-inv.balance)}<span className="block text-xs font-normal">in credit</span></> : ngn(inv.balance)}
@@ -1169,6 +1171,8 @@ export default function FeesPage() {
           </div>
         )}
       </section>
+
+      <Scholarships students={students} canAsk={canEdit === true} decides={decides} onChanged={load} />
 
       <OnlinePayments canAct={canEdit === true} />
 
