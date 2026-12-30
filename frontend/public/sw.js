@@ -5,7 +5,7 @@
  * - Static assets (Next build output, images, fonts): stale-while-revalidate.
  * - API calls (/api/*) are never cached — data must always be live.
  */
-const VERSION = "fiyox-v5";
+const VERSION = "fiyox-v6";
 const SYNC_TAG = "fiyox-outbox";
 const PRECACHE = [
   "/offline.html",
@@ -75,7 +75,7 @@ self.addEventListener("fetch", (event) => {
  *
  * The app mirrors the auth token and API base into the "meta" store when it
  * queues a write, so the worker can replay queued POSTs here. Writes are
- * idempotent on the server, so a replay that the app also sent is harmless.
+ * idempotent on the server, so a replay is harmless.
  */
 function openFiyoxDB() {
   return new Promise((resolve, reject) => {
@@ -93,7 +93,14 @@ function idbReq(req) {
   });
 }
 
-async function drainOutbox() {
+// one sender at a time: the name is shared with lib/offline/sync.ts, so an open
+// page and this worker never send the same change together
+function drainOutbox() {
+  const locks = self.navigator && self.navigator.locks;
+  return locks ? locks.request("fiyox-outbox", drainAlone) : drainAlone();
+}
+
+async function drainAlone() {
   let db;
   try { db = await openFiyoxDB(); } catch { return; }
   if (!db.objectStoreNames.contains("outbox") || !db.objectStoreNames.contains("meta")) return;
