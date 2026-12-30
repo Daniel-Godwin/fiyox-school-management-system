@@ -66,7 +66,7 @@ async def create_school(
 
 @router.post("/{school_id}/accounts", tags=["schools"], status_code=status.HTTP_201_CREATED)
 async def create_school_account(
-    school_id: str, payload: SchoolAccountIn, db: DbDep,
+    school_id: str, payload: SchoolAccountIn, request: Request, db: DbDep,
     owner: Annotated[User, Depends(require_roles(Role.SUPER_ADMIN))],
 ):
     """Platform owner creates a Proprietor / Principal / Admin / Bursar for a school, and
@@ -95,6 +95,12 @@ async def create_school_account(
                 # whoever handed the password over must not keep knowing it
                 must_change_password=True)
     db.add(user)
+    await db.flush()
+    await record_audit(db, school_id=school_id, user_id=owner.id, action="create",
+                       table_name="users", record_id=user.id,
+                       changes={"email": {"old": None, "new": email},
+                                "role": {"old": None, "new": getattr(payload.role, "value", payload.role)}},
+                       ip_address=request.client.host if request.client else None)
     await db.commit()
     return {"id": user.id, "email": email,
             "role": getattr(payload.role, "value", payload.role), "password": pwd}
