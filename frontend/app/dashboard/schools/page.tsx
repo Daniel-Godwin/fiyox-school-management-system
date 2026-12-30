@@ -92,11 +92,11 @@ export default function SchoolsConsole() {
     setForm((f) => ({ ...f, admin_password: out }));
   }
 
-  async function openAsAdmin(s: SchoolRow) {
+  async function openAsAdmin(s: SchoolRow, page = "") {
     setBusy(true); setNotice(null);
     try {
       await openSchoolAsAdmin(s.id);
-      router.push("/dashboard");
+      router.push(`/dashboard${page}`);
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not open this school." });
       setBusy(false);
@@ -261,8 +261,7 @@ export default function SchoolsConsole() {
         <section className="rounded-lg border border-ledger/40 bg-ledger/10 p-4 space-y-2">
           <p className="text-sm font-semibold">{handover.school} is ready.</p>
           <p className="text-sm">
-            Send these sign-in details to the school&apos;s admin — they are shown
-            only this once:
+            Send these sign-in details to the person. They are shown only this once:
           </p>
           <div className="rounded-md bg-white border border-line p-3 font-mono text-sm space-y-1">
             <div>Site: &nbsp;{typeof window !== "undefined" ? window.location.origin : ""}/login</div>
@@ -270,9 +269,8 @@ export default function SchoolsConsole() {
             <div>Password: {handover.password}</div>
           </div>
           <p className="text-xs text-ink-soft">
-            Advise them to change the password after first sign-in (Account page).
-            When they sign in, a setup checklist walks them through sessions,
-            classes, subjects, students and staff.
+            They choose their own password at the first sign-in. If the email is wrong,
+            correct it under Manage accounts.
           </p>
           <button onClick={() => setHandover(null)}
                   className="text-xs text-ink-soft underline underline-offset-2">
@@ -423,6 +421,11 @@ export default function SchoolsConsole() {
                       <button onClick={() => { setAccountFor(s); setNotice(null); }} disabled={busy}
                               className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
                         Add account
+                      </button>
+                      <button onClick={() => openAsAdmin(s, "/users")} disabled={busy}
+                              title="Change an email or name, reset a password or close an account"
+                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
+                        Manage accounts
                       </button>
                       <button onClick={() => offboardSchool(s)} disabled={busy}
                               className="text-sanction underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-xs">

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Kpi, BRAND as C } from "@/components/Panels";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, impersonationInfo } from "@/lib/api";
 import { PageHeader } from "@/components/ui";
 import { useIsProprietor } from "@/lib/useCanEditMoney";
 import NavIcon from "@/components/NavIcons";
@@ -55,6 +55,8 @@ export default function UsersPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [asg, setAsg] = useState({ teacher_id: "", subject_id: "", arm_id: "" });
+  const [support, setSupport] = useState(false);
+  useEffect(() => setSupport(impersonationInfo() !== null), []);
   const [reveal, setReveal] = useState<{ email: string; temp: string } | null>(null);
   const [wardsFor, setWardsFor] = useState<UserRow | null>(null);
   const [editing, setEditing] = useState<UserRow | null>(null);
@@ -252,7 +254,9 @@ export default function UsersPage() {
       teacher: "Their sign-in stops immediately and their subject assignments end so the sheets can be reassigned. Marks they entered remain, with their name on the audit trail.",
       parent: "Their sign-in stops immediately and their links to children are removed. The students themselves are untouched.",
       bursar: "Their sign-in stops immediately. Payments they recorded remain on the record under their name.",
-      principal: "Their sign-in stops immediately. Until there is a new principal, money requests wait for you.",
+      principal: owns ? "Their sign-in stops immediately. Until there is a new principal, money requests wait for you."
+        : "Their sign-in stops immediately. Until there is a new principal, money requests wait for the proprietor.",
+      proprietor: "Their sign-in stops immediately. Decisions they made stay on the record under their name. To correct an email, use Edit instead.",
       school_admin: "Their sign-in stops immediately. The school must always keep at least one active admin.",
       student: "Their sign-in stops immediately. Their academic records are untouched.",
     };
@@ -301,7 +305,8 @@ export default function UsersPage() {
   // table so the two never drift apart.
   // whoever can reset a password can sign in with it, so an account with the
   // final word on money is out of the admin's reach
-  const locked = (u: UserRow) => u.role === "proprietor" || (u.role === "principal" && !owns);
+  // (the platform owner, working in the school as its admin, can reach them all)
+  const locked = (u: UserRow) => !support && (u.role === "proprietor" || (u.role === "principal" && !owns));
   const rowActions = (u: UserRow) => locked(u) ? (
     <span className="text-xs text-ink-soft">
       {u.role === "proprietor" ? "Changed by Fiyox support only" : "Changed by the proprietor or Fiyox support"}

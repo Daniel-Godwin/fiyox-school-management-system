@@ -146,8 +146,10 @@ async def edit_user(
     changes = {}
     if payload.email and payload.email.lower() != user.email:
         new_email = payload.email.strip().lower()
+        # one email is one account across every school, as at creation: a second
+        # one would leave both people unable to sign in or reset a password
         dup = (await db.execute(select(User).where(
-            User.school_id == school_id, User.email == new_email,
+            func.lower(User.email) == new_email, User.deleted_at.is_(None),
             User.id != user.id))).scalars().first()
         if dup:
             raise HTTPException(status_code=409,

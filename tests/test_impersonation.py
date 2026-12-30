@@ -63,3 +63,38 @@ async def test_impersonate_unknown_school_is_404(ctx):
     r = await client.post(
         "/api/schools/00000000-0000-0000-0000-000000000000/impersonate", headers=sh)
     assert r.status_code == 404
+
+
+async def test_owner_corrects_a_proprietors_email_and_closes_the_account(ctx):
+    client, ids = ctx
+    sh = await _super(client)
+    sid = await _make_school(client, sh, "harbour", "admin@harbour.ng")
+    r = await client.post(f"/api/schools/{sid}/accounts", headers=sh, json={
+        "role": "proprietor", "first_name": "Ada", "last_name": "Obi", "email": "wrong@x.ng"})
+    pid, pwd = r.json()["id"], r.json()["password"]
+    token = (await client.post(f"/api/schools/{sid}/impersonate", headers=sh)).json()["access_token"]
+    acting = {"Authorization": f"Bearer {token}"}
+    plain = await headers(client, "admin@harbour.ng", "startpass1")
+
+    # the school's own admin still cannot
+    assert (await client.patch(f"/api/users/{pid}", headers=plain,
+                               json={"email": "mine@x.ng"})).status_code == 403
+    # an email in use in ANOTHER school is refused: one email is one account
+    assert (await client.patch(f"/api/users/{pid}", headers=acting,
+                               json={"email": "Admin@GSS-Ikeja.ng"})).status_code == 409
+
+    assert (await client.patch(f"/api/users/{pid}", headers=acting,
+                               json={"email": "right@x.ng"})).status_code == 200
+    ph = await headers(client, "right@x.ng", pwd)       # same password, new email
+    me = (await client.get("/api/auth/me", headers=ph)).json()
+    assert me["email"] == "right@x.ng" and me["email_verified"] is False
+
+    assert (await client.delete(f"/api/users/{pid}", headers=acting)).status_code == 200
+    assert (await client.get("/api/auth/me", headers=ph)).status_code == 401
+    # who opened the account is on the school's record
+    async with ids["session_factory"]() as db:
+        from sqlalchemy import select
+        from app.models.audit import AuditLog
+        rows = (await db.execute(select(AuditLog).where(
+            AuditLog.record_id == pid, AuditLog.action == "create"))).scalars().all()
+    assert len(rows) == 1
