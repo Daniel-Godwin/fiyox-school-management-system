@@ -265,6 +265,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <Link
                   key={n.href}
                   href={n.href}
+                  onClick={() => setMenuOpen(false)}
                   title={mini ? n.label : undefined}
                   className={`group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[0.95rem] lg:text-sm transition-colors ${
                     mini ? "lg:justify-center lg:px-0 lg:py-2.5" : ""

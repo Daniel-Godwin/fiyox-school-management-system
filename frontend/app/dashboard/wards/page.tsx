@@ -7,6 +7,7 @@ import PayOnline, { PaymentReturn } from "@/components/PayOnline";
 import DueParts from "@/components/DueParts";
 import { nice, type DuePosition } from "@/lib/due";
 import PaymentHistory, { type WardMoney } from "@/components/PaymentHistory";
+import { LoadingRows } from "@/components/Loading";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Ward = { student_id: string; name: string; admission_number: string; class_label: string; left_on?: string | null };
@@ -28,6 +29,7 @@ export default function WardsPage() {
   const [terms, setTerms] = useState<Term[]>([]);
   const [termId, setTermId] = useState("");
   const [wards, setWards] = useState<Ward[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [fees, setFees] = useState<Record<string, FeeView>>({});
   const [attendance, setAttendance] = useState<Record<string, AttSummary>>({});
   const [results, setResults] = useState<Record<string, ResultState>>({});
@@ -92,10 +94,11 @@ export default function WardsPage() {
       .then(([t, w]) => {
         setTerms(t);
         setWards(w);
+        setLoaded(true);
         const current = t.find((x) => x.is_current);
         if (current) setTermId(current.id);
       })
-      .catch(() => setError("Could not load your wards. Is the backend running?"));
+      .catch(() => setError("Could not load your children. Check your internet connection and open this page again."));
   }, [loadMoney]);
 
   const load = useCallback(async () => {
@@ -194,7 +197,9 @@ export default function WardsPage() {
 
       {error && <p role="alert" className="text-sm text-sanction">{error}</p>}
 
-      {wards.length === 0 && !error && (
+      {!loaded && !error && <LoadingRows rows={3} label="Loading your children" />}
+
+      {loaded && wards.length === 0 && !error && (
         <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6 max-w-xl">
           No wards are linked to your account yet. Ask the school to link your children.
         </p>

@@ -8,6 +8,13 @@ import { ProgressRing } from "@/components/Charts";
 import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { ask } from "@/components/Ask";
+import Tabs, { useTab } from "@/components/Tabs";
+import { LoadFailed, LoadingRows } from "@/components/Loading";
+
+const SECTIONS = [
+  ["overview", "Overview"], ["classes", "Classes and subjects"], ["grading", "Grading"],
+  ["report", "Report cards"], ["rules", "Rules and numbers"], ["payments", "Payments and SMS"],
+] as const;
 
 type Term = {
   id: string; name: string; session: string; is_current: boolean;
@@ -67,6 +74,8 @@ export default function SetupPage() {
   const setNotice = useNotice();
   const [testPhone, setTestPhone] = useState("");
   const toast = useToast();
+  const [tab, setTab] = useTab(SECTIONS.map(([t]) => t));
+  const [failed, setFailed] = useState(false);
 
   // quick setup form
   const [qs, setQs] = useState({
@@ -93,9 +102,11 @@ export default function SetupPage() {
       ]);
       api<typeof integrations>("/api/notifications/status")
         .then(setIntegrations).catch(() => {});
+      setFailed(false);
       setTerms(t); setArms(a); setSubjects(s); setSchool(sc);
       setComponents([...c].sort((x, y) => x.sequence - y.sequence));
     } catch (e) {
+      setFailed(true);
       setNotice({
         kind: "err",
         text: e instanceof ApiError && e.status === 403
@@ -610,18 +621,22 @@ export default function SetupPage() {
     <div className="space-y-6">
       <PageHeader icon={<NavIcon name="setup" className="h-5 w-5" />}
         title="School setup"
-        subtitle="Sessions, terms, classes, arms, subjects and the score columns. Do this once — everything else in Fiyox depends on it." />
+        subtitle="Done once. Everything else in Fiyox depends on it." />
 
+      <Tabs label="Parts of the setup" value={tab} onChange={setTab} tabs={SECTIONS} />
+
+      {!school ? (failed ? <LoadFailed what="the school setup" onRetry={load} /> : <><LoadingRows rows={4} /><LoadingRows rows={3} /></>) : <>
+      {tab === "overview" && <>
       {/* setup readiness */}
       {(() => {
         const items = [
-          { label: "Terms & session", done: terms.length > 0 },
-          { label: "Classes & arms", done: arms.length > 0 },
-          { label: "Subjects", done: subjects.length > 0 },
-          { label: "Score columns", done: components.length > 0 },
-          { label: "Grading scale", done: gbands.length > 0 },
-          { label: "Admission number format", done: !!admPrefix.trim() },
-        ];
+          { label: "Terms & session", done: terms.length > 0, at: "classes" },
+          { label: "Classes & arms", done: arms.length > 0, at: "classes" },
+          { label: "Subjects", done: subjects.length > 0, at: "classes" },
+          { label: "Score columns", done: components.length > 0, at: "classes" },
+          { label: "Grading scale", done: gbands.length > 0, at: "grading" },
+          { label: "Admission number format", done: !!admPrefix.trim(), at: "rules" },
+        ] as const;
         const done = items.filter((i) => i.done).length;
         const pct = Math.round((done / items.length) * 100);
         return (
@@ -636,7 +651,7 @@ export default function SetupPage() {
                                  color: i.done ? "#fff" : "var(--color-ink-soft,#274264)" }}>
                     {i.done ? "✓" : "–"}
                   </span>
-                  <span className={i.done ? "text-ink" : "text-ink-soft"}>{i.label}</span>
+                  <button type="button" onClick={() => setTab(i.at)} className="text-left underline decoration-ink/25 underline-offset-2 hover:decoration-ink">{i.label}</button>
                 </li>
               ))}
             </ul>
@@ -697,81 +712,6 @@ export default function SetupPage() {
         </section>
       )}
 
-      {/* integrations */}
-      {integrations && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <p className="text-sm font-medium mb-2">Integrations</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[
-              {
-                label: "Online payments (Paystack)",
-                live: Boolean(school?.settlement && school?.online_payments_enabled),
-                message: !integrations.online_payments.live
-                  ? integrations.online_payments.message
-                  : !school?.settlement
-                    ? "No settlement account is connected for this school yet."
-                  : school?.online_payments_enabled
-                    ? "Parents can pay online with Paystack."
-                    : "The payment gateway is configured, but online payment is switched OFF for this school — parents are asked to pay at the bursary.",
-              },
-              { label: "SMS to parents (Termii)", ...integrations.sms },
-            ].map((i) => (
-              <div key={i.label} className="rounded-md border border-line bg-paper p-3">
-                <div className="flex items-center gap-2">
-                  <span className={`inline-block h-2 w-2 rounded-full ${
-                    i.live ? "bg-ledger" : "bg-ink-soft"}`} />
-                  <span className="text-xs font-medium">{i.label}</span>
-                  <span className={`text-xs ${i.live ? "text-ledger" : "text-ink-soft"}`}>
-                    {i.live ? "live" : "off"}
-                  </span>
-                </div>
-                <p className="text-xs text-ink-soft mt-1">{i.message}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* the school decides whether parents may pay online */}
-          <div className="mt-3 flex items-start gap-3 rounded-md border border-line bg-paper p-3">
-            <input type="checkbox" id="onlinepay"
-                   checked={school?.online_payments_enabled ?? false}
-                   disabled={busy !== null || (!school?.settlement && !school?.online_payments_enabled)}
-                   onChange={(e) => toggleOnlinePayments(e.target.checked)}
-                   className="mt-0.5 h-4 w-4" />
-            <label htmlFor="onlinepay" className="text-xs">
-              <span className="font-medium block text-sm">Allow parents to pay online</span>
-              <span className="text-ink-soft">
-                {school?.settlement ? <>
-                  Money parents pay online goes to <b className="text-ink">{school.settlement}</b>.
-                  Check that this is the school&apos;s own account before you switch it on.
-                  {school.settlement_mode === "test" && " This is a test connection: no real money moves."}
-                </> : <>
-                  To use this, Fiyox support must first connect the school&apos;s own bank
-                  account. Until then parents see no pay button.
-                </>}
-              </span>
-            </label>
-          </div>
-
-          {/* verify SMS actually works, before term-time */}
-          <div className="mt-3 rounded-md border border-line bg-paper p-3">
-            <p className="text-xs font-medium mb-1.5">Test SMS delivery</p>
-            <p className="text-xs text-ink-soft mb-2">
-              Send one real message to your own phone to confirm SMS is working.
-              Nigerian format (0803…) is fine — it&apos;s converted automatically.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)}
-                     placeholder="08031234567" inputMode="tel"
-                     className="rounded border border-line px-2 py-1.5 text-sm w-44" />
-              <button onClick={sendTestSms} disabled={busy !== null || !testPhone.trim()}
-                      className="btn-secondary btn-sm">
-                {busy === "sms" ? "Sending…" : "Send test"}
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
       {/* the school's data belongs to the school */}
       <section className="rounded-lg border border-line bg-card p-4 space-y-2">
         <p className="text-sm font-medium">Your data</p>
@@ -786,499 +726,9 @@ export default function SetupPage() {
           {busy === "export" ? "Preparing…" : "Download full export (.xlsx)"}
         </button>
       </section>
+      </>}
 
-      {/* branding */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4 space-y-3">
-          <div>
-            <p className="text-sm font-medium">Report card branding</p>
-            <p className="text-xs text-ink-soft">
-              The crest, the principal&apos;s signature and the school stamp are
-              printed on every report card. PNG or JPEG, under 300 KB.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {([
-              { key: "logo" as const, label: "School crest / logo", has: school.has_logo },
-              { key: "signature" as const, label: "Principal's signature", has: school.has_signature },
-              { key: "stamp" as const, label: "School stamp", has: school.has_stamp },
-            ]).map((a) => (
-              <div key={a.key} className="rounded-md border border-line bg-paper p-3">
-                <p className="text-xs font-medium mb-1">{a.label}</p>
-                <p className={`text-xs mb-2 ${a.has ? "text-ledger" : "text-ink-soft"}`}>
-                  {a.has ? "Uploaded ✓" : "Not set"}
-                </p>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  disabled={busy !== null}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) uploadAsset(a.key, f);
-                    e.target.value = "";
-                  }}
-                  className="block w-full text-xs file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2 file:py-1 file:text-white file:text-xs"
-                />
-                {busy === a.key && <p className="text-xs text-ink-soft mt-1">Uploading…</p>}
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="block">
-              <span className="block text-xs text-ink-soft mb-1">Principal&apos;s name (printed under the signature)</span>
-              <input
-                defaultValue={school.principal_name ?? ""}
-                placeholder="Rev. J. A. Danjuma"
-                onBlur={(e) => {
-                  const v = e.target.value.trim();
-                  if (v && v !== (school.principal_name ?? "")) savePrincipal(v);
-                }}
-                className="w-64 rounded border border-line px-2 py-1.5 text-sm"
-              />
-            </label>
-            <span className="text-xs text-ink-soft pb-2">Saves when you click away.</span>
-          </div>
-        </section>
-      )}
-
-      {/* admission numbers */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <p className="text-sm font-medium">Admission numbers</p>
-          <p className="text-xs text-ink-soft mt-1 mb-3">
-            New students are given an admission number automatically when you enrol them. Set your
-            school&apos;s format here — a prefix and the number of digits.
-          </p>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="block">
-              <span className="block text-xs text-ink-soft mb-1">Prefix</span>
-              <input value={admPrefix} onChange={(e) => setAdmPrefix(e.target.value.toUpperCase())}
-                     placeholder="e.g. FAD" maxLength={12}
-                     className="w-28 rounded border border-line px-2 py-1.5 text-sm" />
-            </label>
-            <label className="block">
-              <span className="block text-xs text-ink-soft mb-1">Digits</span>
-              <select value={admPad} onChange={(e) => setAdmPad(Number(e.target.value))}
-                      className="rounded border border-line px-2 py-1.5 text-sm">
-                {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} ({String(1).padStart(n, "0")})</option>)}
-              </select>
-            </label>
-            <div className="pb-1">
-              <span className="block text-xs text-ink-soft mb-1">Next will look like</span>
-              <span className="tabular font-semibold">
-                {`${(admPrefix.trim() || school.admission_number_preview.split("/")[0])}/${new Date().getFullYear() % 100}/${String(1).padStart(admPad, "0")}`}
-              </span>
-            </div>
-            <button onClick={() => saveAdmissionPattern(admPrefix.trim(), admPad)}
-                    disabled={busy === "admission"}
-                    className="btn-primary">
-              {busy === "admission" ? "Saving…" : "Save format"}
-            </button>
-          </div>
-          <p className="text-xs text-ink-soft mt-2">
-            Leave the prefix blank to use your school&apos;s initials. The year updates automatically each session.
-          </p>
-        </section>
-      )}
-
-      {/* policies */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <p className="text-sm font-medium mb-2">Policies</p>
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={school.withhold_results_on_debt}
-              disabled={busy !== null}
-              onChange={(e) => toggleWithhold(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
-            />
-            <span className="text-sm">
-              Withhold results from fee debtors
-              <span className="block text-xs text-ink-soft mt-0.5">
-                When on, a parent or student who owes for the term, or for an earlier one,
-                sees what is owed instead of the report card. A family given extra time is
-                not held back while it keeps to its dates. Staff are never blocked, and the
-                result opens as soon as the payment is recorded.
-              </span>
-            </span>
-          </label>
-          {school.withhold_results_on_debt && (
-            <p className="mt-2 text-xs text-brass-ink bg-brass/15 rounded px-2 py-1 inline-block">
-              Currently withholding results from debtors.
-            </p>
-          )}
-
-          <label className="flex items-start gap-3 cursor-pointer mt-4 pt-4 border-t border-line">
-            <input
-              type="checkbox"
-              checked={school.result_approval_required}
-              disabled={busy !== null}
-              onChange={(e) => toggleApproval(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
-            />
-            <span className="text-sm">
-              Require approval before results are published
-              <span className="block text-xs text-ink-soft mt-0.5">
-                When on, a form teacher submits a class&apos;s results and the principal
-                approves them (or returns them with a reason) before they can be
-                published to parents. When off, an admin publishes directly, as now.
-              </span>
-            </span>
-          </label>
-          {school.result_approval_required && (
-            <p className="mt-2 text-xs text-brass-ink bg-brass/15 rounded px-2 py-1 inline-block">
-              Results pass through the approval gate before publishing.
-            </p>
-          )}
-
-          <label className="flex items-start gap-3 cursor-pointer mt-4 pt-4 border-t border-line">
-            <input
-              type="checkbox"
-              checked={school.parent_notifications_enabled}
-              disabled={busy !== null}
-              onChange={(e) => toggleParentNotifications(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
-            />
-            <span className="text-sm">
-              Notify parents of results and payments
-              <span className="block text-xs text-ink-soft mt-0.5">
-                When on, a student&apos;s parent is messaged automatically (SMS and/or
-                email, by what&apos;s on file) the moment a term result is published or a
-                fee payment is recorded. Every message is saved in the delivery log.
-                Turn it off to control SMS cost.
-              </span>
-            </span>
-          </label>
-          {!school.parent_notifications_enabled && (
-            <p className="mt-2 text-xs text-ink-soft bg-ink/5 rounded px-2 py-1 inline-block">
-              Automatic parent notifications are off.
-            </p>
-          )}
-
-          <label className="flex items-start gap-3 cursor-pointer mt-4 pt-4 border-t border-line">
-            <input
-              type="checkbox"
-              checked={school.rank_nursery_primary}
-              disabled={busy !== null}
-              onChange={(e) => toggleRankLower(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
-            />
-            <span className="text-sm">
-              Rank nursery &amp; primary pupils on report cards
-              <span className="block text-xs text-ink-soft mt-0.5">
-                When on, nursery and primary report cards show each pupil&apos;s class
-                position, like the secondary cards. Turn it off and young pupils&apos;
-                cards show grades and remarks without competitive positions. Secondary
-                classes always keep positions.
-              </span>
-            </span>
-          </label>
-          {!school.rank_nursery_primary && (
-            <p className="mt-2 text-xs text-ink-soft bg-ink/5 rounded px-2 py-1 inline-block">
-              Nursery &amp; primary report cards omit class positions.
-            </p>
-          )}
-
-          <div className="mt-4 pt-4 border-t border-line">
-            <p className="text-sm">Default roll-call mode</p>
-            <p className="text-xs text-ink-soft mt-0.5 mb-2">
-              How the attendance register opens. Full day marks both the morning and
-              afternoon session in one tap; Split takes two separate roll calls. Teachers
-              can still switch mode on the register for a given day.
-            </p>
-            <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
-              {([["full_day", "Full day", "(AM+PM)"], ["split", "Split", "(AM / PM)"]] as const).map(([v, lbl, part]) => (
-                <button key={v} disabled={busy !== null}
-                        onClick={() => school.attendance_mode !== v && setAttendanceMode(v)}
-                        className={`rounded px-3 py-1.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
-                          school.attendance_mode === v ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
-                  {lbl}<span className="hidden sm:inline"> {part}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* grading system */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-            <p className="text-sm font-medium">Grading system</p>
-            <span className={`text-xs rounded-full px-2.5 py-0.5 ${gIsWaec ? "bg-ledger/10 text-ledger" : "bg-brass/15 text-brass-ink"}`}>
-              {gIsWaec ? "WAEC standard" : "Custom"}
-            </span>
-          </div>
-          <p className="text-xs text-ink-soft mb-3">
-            The grade each score earns on report cards and results. Use the WAEC
-            standard, or set your school&apos;s own bands. Each band&apos;s range runs from
-            its start score up to the next band — the lowest must start at 0. Changing
-            this applies to results the next time they are computed.
-          </p>
-
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="table-premium w-full text-sm">
-              <thead>
-                <tr className="bg-ink text-white text-left">
-                  <th className="px-3 py-2 font-medium">Grade</th>
-                  <th className="px-3 py-2 font-medium">From (%)</th>
-                  <th className="px-3 py-2 font-medium">Range</th>
-                  <th className="px-3 py-2 font-medium">Remark</th>
-                  <th className="px-2 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {gradingRows.map((b) => (
-                  <tr key={b.i} className="border-t border-line">
-                    <td className="px-3 py-1.5">
-                      <input value={b.grade} onChange={(e) => editBand(b.i, "grade", e.target.value)}
-                             placeholder="A1" maxLength={6}
-                             className="w-16 rounded border border-line px-2 py-1 text-sm" />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <input data-field={`band-${b.i}`} value={String(b.min)} onChange={(e) => editBand(b.i, "min", e.target.value)}
-                             inputMode="numeric"
-                             className="w-16 rounded border border-line px-2 py-1 text-sm tabular" />
-                    </td>
-                    <td className="px-3 py-1.5 tabular text-ink-soft">{b.min}–{b.max}</td>
-                    <td className="px-3 py-1.5">
-                      <input value={b.remark} onChange={(e) => editBand(b.i, "remark", e.target.value)}
-                             placeholder="e.g. Credit" maxLength={40}
-                             className="w-full min-w-[7rem] rounded border border-line px-2 py-1 text-sm" />
-                    </td>
-                    <td className="px-2 py-1.5 text-right">
-                      <button onClick={() => removeBand(b.i)} aria-label={`Remove ${b.grade}`}
-                              className="text-sanction text-xs hover:underline">Remove</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button onClick={addBand} className="btn-secondary btn-sm">+ Add band</button>
-            <button onClick={saveGrading} disabled={busy === "grading"}
-                    className="btn-primary btn-sm">
-              {busy === "grading" ? "Saving…" : "Save grading system"}
-            </button>
-            {!gIsWaec && (
-              <button onClick={useWaec} disabled={busy === "grading"}
-                      className="btn-secondary btn-sm">
-                Reset to WAEC standard
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* primary & nursery grading */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-            <p className="text-sm font-medium">Primary &amp; nursery grading</p>
-            <span className={`text-xs rounded-full px-2.5 py-0.5 ${pIsCustom ? "bg-brass/15 text-brass-ink" : "bg-ledger/10 text-ledger"}`}>
-              {pIsCustom ? "Custom" : "Default scale"}
-            </span>
-          </div>
-          <p className="text-xs text-ink-soft mb-3">
-            Nursery and primary classes are graded on this simpler scale (e.g. A–F
-            with descriptive remarks) instead of the WAEC codes above — secondary
-            classes keep the WAEC scale. Changing this applies the next time results
-            are computed.
-          </p>
-
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="table-premium w-full text-sm">
-              <thead>
-                <tr className="bg-ink text-white text-left">
-                  <th className="px-3 py-2 font-medium">Grade</th>
-                  <th className="px-3 py-2 font-medium">From (%)</th>
-                  <th className="px-3 py-2 font-medium">Range</th>
-                  <th className="px-3 py-2 font-medium">Remark</th>
-                  <th className="px-2 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {primaryRows.map((b) => (
-                  <tr key={b.i} className="border-t border-line">
-                    <td className="px-3 py-1.5">
-                      <input value={b.grade} onChange={(e) => editPBand(b.i, "grade", e.target.value)}
-                             placeholder="A" maxLength={6}
-                             className="w-16 rounded border border-line px-2 py-1 text-sm" />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <input data-field={`pband-${b.i}`} value={String(b.min)} onChange={(e) => editPBand(b.i, "min", e.target.value)}
-                             inputMode="numeric"
-                             className="w-16 rounded border border-line px-2 py-1 text-sm tabular" />
-                    </td>
-                    <td className="px-3 py-1.5 tabular text-ink-soft">{b.min}–{b.max}</td>
-                    <td className="px-3 py-1.5">
-                      <input value={b.remark} onChange={(e) => editPBand(b.i, "remark", e.target.value)}
-                             placeholder="e.g. Very Good" maxLength={40}
-                             className="w-full min-w-[7rem] rounded border border-line px-2 py-1 text-sm" />
-                    </td>
-                    <td className="px-2 py-1.5 text-right">
-                      <button onClick={() => removePBand(b.i)} aria-label={`Remove ${b.grade}`}
-                              className="text-sanction text-xs hover:underline">Remove</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button onClick={addPBand} className="btn-secondary btn-sm">+ Add band</button>
-            <button onClick={savePrimaryGrading} disabled={busy === "pgrading"}
-                    className="btn-primary btn-sm">
-              {busy === "pgrading" ? "Saving…" : "Save primary scale"}
-            </button>
-            {pIsCustom && (
-              <button onClick={resetPrimaryGrading} disabled={busy === "pgrading"}
-                      className="btn-secondary btn-sm">
-                Reset to default scale
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* affective (character) traits */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <p className="text-sm font-medium mb-1">Affective traits — character (report card)</p>
-          <p className="text-xs text-ink-soft mb-3">
-            Character traits your school rates 1–5 on the report card (e.g.
-            Punctuality, Neatness, Honesty). Form teachers rate a whole class at
-            once from the Results page.
-          </p>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {school.affective_traits.length === 0 ? (
-              <span className="text-xs text-ink-soft">None yet — add your first trait below.</span>
-            ) : school.affective_traits.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
-                {t}
-                <button onClick={() => removeTrait(t)} disabled={busy !== null}
-                        aria-label={`Remove ${t}`}
-                        className="text-ink-soft hover:text-sanction disabled:opacity-40">×</button>
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input data-field="trait" value={newTrait} placeholder="e.g. Punctuality"
-                   onChange={(e) => setNewTrait(e.target.value)}
-                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTrait(); } }}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <button onClick={addTrait} disabled={busy !== null || !newTrait.trim()}
-                    className="btn-secondary btn-sm">
-              {busy === "traits" ? "Saving…" : "Add trait"}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* psychomotor skills */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <p className="text-sm font-medium mb-1">Psychomotor skills (report card)</p>
-          <p className="text-xs text-ink-soft mb-3">
-            Practical skills your school rates 1–5 on the report card (e.g.
-            Handwriting, Sports, Drawing, Handling tools). These print as a
-            separate row from the character traits.
-          </p>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {school.psychomotor_traits.length === 0 ? (
-              <span className="text-xs text-ink-soft">None yet — add your first skill below.</span>
-            ) : school.psychomotor_traits.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
-                {t}
-                <button onClick={() => removePsy(t)} disabled={busy !== null}
-                        aria-label={`Remove ${t}`}
-                        className="text-ink-soft hover:text-sanction disabled:opacity-40">×</button>
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input data-field="skill" value={newPsy} placeholder="e.g. Handwriting"
-                   onChange={(e) => setNewPsy(e.target.value)}
-                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPsy(); } }}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <button onClick={addPsy} disabled={busy !== null || !newPsy.trim()}
-                    className="btn-secondary btn-sm">
-              {busy === "psy" ? "Saving…" : "Add skill"}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* comment bank */}
-      {school && (
-        <section className="rounded-lg border border-line bg-card p-4">
-          <p className="text-sm font-medium mb-1">Comment bank</p>
-          <p className="text-xs text-ink-soft mb-3">
-            Reusable report-card comments, each tied to an average range. When a
-            teacher writes a comment, Fiyox suggests the ones that fit the
-            student&apos;s average. Audience is whose comment line it fills.
-          </p>
-
-          {bank.length > 0 && (
-            <div className="overflow-x-auto rounded-lg border border-line mb-3">
-              <table className="table-premium min-w-[520px] w-full text-sm">
-                <thead>
-                  <tr className="bg-paper text-left text-xs text-ink-soft">
-                    <th className="px-3 py-1.5 font-medium">Comment</th>
-                    <th className="px-3 py-1.5 font-medium">For average</th>
-                    <th className="px-3 py-1.5 font-medium">Audience</th>
-                    <th className="px-3 py-1.5"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bank.map((c) => (
-                    <tr key={c.id} className="border-t border-line">
-                      <td className="px-3 py-1.5">{c.text}</td>
-                      <td className="px-3 py-1.5 tabular whitespace-nowrap">{c.min_average}–{c.max_average}%</td>
-                      <td className="px-3 py-1.5 text-xs">{c.audience === "principal" ? "Principal" : "Form teacher"}</td>
-                      <td className="px-3 py-1.5 text-right">
-                        <button onClick={() => deleteComment(c.id)} disabled={busy !== null}
-                                className="text-xs text-sanction underline underline-offset-2 hover:opacity-70 disabled:opacity-40">
-                          {busy === `c-${c.id}` ? "…" : "Remove"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2 items-end">
-            <input data-field="comment" value={newComment.text} placeholder="A hardworking and focused student."
-                   onChange={(e) => setNewComment({ ...newComment, text: e.target.value })}
-                   className="rounded border border-line px-2 py-1.5 text-sm" />
-            <input data-field="comment-min" value={newComment.min} type="number" min={0} max={100} aria-label="Minimum average"
-                   onChange={(e) => setNewComment({ ...newComment, min: e.target.value })}
-                   className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
-            <input data-field="comment-max" value={newComment.max} type="number" min={0} max={100} aria-label="Maximum average"
-                   onChange={(e) => setNewComment({ ...newComment, max: e.target.value })}
-                   className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
-            <select value={newComment.audience}
-                    onChange={(e) => setNewComment({ ...newComment, audience: e.target.value as "form_teacher" | "principal" })}
-                    className="rounded border border-line px-2 py-1.5 text-sm">
-              <option value="form_teacher">Form teacher</option>
-              <option value="principal">Principal</option>
-            </select>
-          </div>
-          <button onClick={addComment} disabled={busy !== null}
-                  className="mt-2 btn-secondary btn-sm">
-            {busy === "comment" ? "Adding…" : "Add comment"}
-          </button>
-        </section>
-      )}
-
+      {tab === "classes" && <>
       {/* current structure */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="rounded-lg border border-line bg-card p-4">
@@ -1444,6 +894,584 @@ export default function SetupPage() {
           </div>
         </section>
       </div>
+      </>}
+
+      {tab === "grading" && <>
+      {/* grading system */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <p className="text-sm font-medium">Grading system</p>
+            <span className={`text-xs rounded-full px-2.5 py-0.5 ${gIsWaec ? "bg-ledger/10 text-ledger" : "bg-brass/15 text-brass-ink"}`}>
+              {gIsWaec ? "WAEC standard" : "Custom"}
+            </span>
+          </div>
+          <p className="text-xs text-ink-soft mb-3">
+            The grade each score earns on report cards and results. Use the WAEC
+            standard, or set your school&apos;s own bands. Each band&apos;s range runs from
+            its start score up to the next band — the lowest must start at 0. Changing
+            this applies to results the next time they are computed.
+          </p>
+
+          <div className="overflow-x-auto rounded-lg border border-line">
+            <table className="table-premium w-full text-sm">
+              <thead>
+                <tr className="bg-ink text-white text-left">
+                  <th className="px-3 py-2 font-medium">Grade</th>
+                  <th className="px-3 py-2 font-medium">From (%)</th>
+                  <th className="px-3 py-2 font-medium">Range</th>
+                  <th className="px-3 py-2 font-medium">Remark</th>
+                  <th className="px-2 py-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {gradingRows.map((b) => (
+                  <tr key={b.i} className="border-t border-line">
+                    <td className="px-3 py-1.5">
+                      <input value={b.grade} onChange={(e) => editBand(b.i, "grade", e.target.value)}
+                             placeholder="A1" maxLength={6}
+                             className="w-16 rounded border border-line px-2 py-1 text-sm" />
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <input data-field={`band-${b.i}`} value={String(b.min)} onChange={(e) => editBand(b.i, "min", e.target.value)}
+                             inputMode="numeric"
+                             className="w-16 rounded border border-line px-2 py-1 text-sm tabular" />
+                    </td>
+                    <td className="px-3 py-1.5 tabular text-ink-soft">{b.min}–{b.max}</td>
+                    <td className="px-3 py-1.5">
+                      <input value={b.remark} onChange={(e) => editBand(b.i, "remark", e.target.value)}
+                             placeholder="e.g. Credit" maxLength={40}
+                             className="w-full min-w-[7rem] rounded border border-line px-2 py-1 text-sm" />
+                    </td>
+                    <td className="px-2 py-1.5 text-right">
+                      <button onClick={() => removeBand(b.i)} aria-label={`Remove ${b.grade}`}
+                              className="text-sanction text-xs hover:underline">Remove</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button onClick={addBand} className="btn-secondary btn-sm">+ Add band</button>
+            <button onClick={saveGrading} disabled={busy === "grading"}
+                    className="btn-primary btn-sm">
+              {busy === "grading" ? "Saving…" : "Save grading system"}
+            </button>
+            {!gIsWaec && (
+              <button onClick={useWaec} disabled={busy === "grading"}
+                      className="btn-secondary btn-sm">
+                Reset to WAEC standard
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* primary & nursery grading */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <p className="text-sm font-medium">Primary &amp; nursery grading</p>
+            <span className={`text-xs rounded-full px-2.5 py-0.5 ${pIsCustom ? "bg-brass/15 text-brass-ink" : "bg-ledger/10 text-ledger"}`}>
+              {pIsCustom ? "Custom" : "Default scale"}
+            </span>
+          </div>
+          <p className="text-xs text-ink-soft mb-3">
+            Nursery and primary classes are graded on this simpler scale (e.g. A–F
+            with descriptive remarks) instead of the WAEC codes above — secondary
+            classes keep the WAEC scale. Changing this applies the next time results
+            are computed.
+          </p>
+
+          <div className="overflow-x-auto rounded-lg border border-line">
+            <table className="table-premium w-full text-sm">
+              <thead>
+                <tr className="bg-ink text-white text-left">
+                  <th className="px-3 py-2 font-medium">Grade</th>
+                  <th className="px-3 py-2 font-medium">From (%)</th>
+                  <th className="px-3 py-2 font-medium">Range</th>
+                  <th className="px-3 py-2 font-medium">Remark</th>
+                  <th className="px-2 py-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {primaryRows.map((b) => (
+                  <tr key={b.i} className="border-t border-line">
+                    <td className="px-3 py-1.5">
+                      <input value={b.grade} onChange={(e) => editPBand(b.i, "grade", e.target.value)}
+                             placeholder="A" maxLength={6}
+                             className="w-16 rounded border border-line px-2 py-1 text-sm" />
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <input data-field={`pband-${b.i}`} value={String(b.min)} onChange={(e) => editPBand(b.i, "min", e.target.value)}
+                             inputMode="numeric"
+                             className="w-16 rounded border border-line px-2 py-1 text-sm tabular" />
+                    </td>
+                    <td className="px-3 py-1.5 tabular text-ink-soft">{b.min}–{b.max}</td>
+                    <td className="px-3 py-1.5">
+                      <input value={b.remark} onChange={(e) => editPBand(b.i, "remark", e.target.value)}
+                             placeholder="e.g. Very Good" maxLength={40}
+                             className="w-full min-w-[7rem] rounded border border-line px-2 py-1 text-sm" />
+                    </td>
+                    <td className="px-2 py-1.5 text-right">
+                      <button onClick={() => removePBand(b.i)} aria-label={`Remove ${b.grade}`}
+                              className="text-sanction text-xs hover:underline">Remove</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button onClick={addPBand} className="btn-secondary btn-sm">+ Add band</button>
+            <button onClick={savePrimaryGrading} disabled={busy === "pgrading"}
+                    className="btn-primary btn-sm">
+              {busy === "pgrading" ? "Saving…" : "Save primary scale"}
+            </button>
+            {pIsCustom && (
+              <button onClick={resetPrimaryGrading} disabled={busy === "pgrading"}
+                      className="btn-secondary btn-sm">
+                Reset to default scale
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+      </>}
+
+      {tab === "report" && <>
+      {/* branding */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4 space-y-3">
+          <div>
+            <p className="text-sm font-medium">Report card branding</p>
+            <p className="text-xs text-ink-soft">
+              The crest, the principal&apos;s signature and the school stamp are
+              printed on every report card. PNG or JPEG, under 300 KB.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {([
+              { key: "logo" as const, label: "School crest / logo", has: school.has_logo },
+              { key: "signature" as const, label: "Principal's signature", has: school.has_signature },
+              { key: "stamp" as const, label: "School stamp", has: school.has_stamp },
+            ]).map((a) => (
+              <div key={a.key} className="rounded-md border border-line bg-paper p-3">
+                <p className="text-xs font-medium mb-1">{a.label}</p>
+                <p className={`text-xs mb-2 ${a.has ? "text-ledger" : "text-ink-soft"}`}>
+                  {a.has ? "Uploaded ✓" : "Not set"}
+                </p>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  disabled={busy !== null}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) uploadAsset(a.key, f);
+                    e.target.value = "";
+                  }}
+                  className="block w-full text-xs file:mr-2 file:rounded file:border-0 file:bg-ink file:px-2 file:py-1 file:text-white file:text-xs"
+                />
+                {busy === a.key && <p className="text-xs text-ink-soft mt-1">Uploading…</p>}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="block">
+              <span className="block text-xs text-ink-soft mb-1">Principal&apos;s name (printed under the signature)</span>
+              <input
+                defaultValue={school.principal_name ?? ""}
+                placeholder="Rev. J. A. Danjuma"
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v && v !== (school.principal_name ?? "")) savePrincipal(v);
+                }}
+                className="w-64 rounded border border-line px-2 py-1.5 text-sm"
+              />
+            </label>
+            <span className="text-xs text-ink-soft pb-2">Saves when you click away.</span>
+          </div>
+        </section>
+      )}
+
+      {/* affective (character) traits */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <p className="text-sm font-medium mb-1">Affective traits — character (report card)</p>
+          <p className="text-xs text-ink-soft mb-3">
+            Character traits your school rates 1–5 on the report card (e.g.
+            Punctuality, Neatness, Honesty). Form teachers rate a whole class at
+            once from the Results page.
+          </p>
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {school.affective_traits.length === 0 ? (
+              <span className="text-xs text-ink-soft">None yet — add your first trait below.</span>
+            ) : school.affective_traits.map((t) => (
+              <span key={t} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
+                {t}
+                <button onClick={() => removeTrait(t)} disabled={busy !== null}
+                        aria-label={`Remove ${t}`}
+                        className="text-ink-soft hover:text-sanction disabled:opacity-40">×</button>
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input data-field="trait" value={newTrait} placeholder="e.g. Punctuality"
+                   onChange={(e) => setNewTrait(e.target.value)}
+                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTrait(); } }}
+                   className="rounded border border-line px-2 py-1.5 text-sm" />
+            <button onClick={addTrait} disabled={busy !== null || !newTrait.trim()}
+                    className="btn-secondary btn-sm">
+              {busy === "traits" ? "Saving…" : "Add trait"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* psychomotor skills */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <p className="text-sm font-medium mb-1">Psychomotor skills (report card)</p>
+          <p className="text-xs text-ink-soft mb-3">
+            Practical skills your school rates 1–5 on the report card (e.g.
+            Handwriting, Sports, Drawing, Handling tools). These print as a
+            separate row from the character traits.
+          </p>
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {school.psychomotor_traits.length === 0 ? (
+              <span className="text-xs text-ink-soft">None yet — add your first skill below.</span>
+            ) : school.psychomotor_traits.map((t) => (
+              <span key={t} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-xs">
+                {t}
+                <button onClick={() => removePsy(t)} disabled={busy !== null}
+                        aria-label={`Remove ${t}`}
+                        className="text-ink-soft hover:text-sanction disabled:opacity-40">×</button>
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input data-field="skill" value={newPsy} placeholder="e.g. Handwriting"
+                   onChange={(e) => setNewPsy(e.target.value)}
+                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPsy(); } }}
+                   className="rounded border border-line px-2 py-1.5 text-sm" />
+            <button onClick={addPsy} disabled={busy !== null || !newPsy.trim()}
+                    className="btn-secondary btn-sm">
+              {busy === "psy" ? "Saving…" : "Add skill"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* comment bank */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <p className="text-sm font-medium mb-1">Comment bank</p>
+          <p className="text-xs text-ink-soft mb-3">
+            Reusable report-card comments, each tied to an average range. When a
+            teacher writes a comment, Fiyox suggests the ones that fit the
+            student&apos;s average. Audience is whose comment line it fills.
+          </p>
+
+          {bank.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-line mb-3">
+              <table className="table-premium min-w-[520px] w-full text-sm">
+                <thead>
+                  <tr className="bg-paper text-left text-xs text-ink-soft">
+                    <th className="px-3 py-1.5 font-medium">Comment</th>
+                    <th className="px-3 py-1.5 font-medium">For average</th>
+                    <th className="px-3 py-1.5 font-medium">Audience</th>
+                    <th className="px-3 py-1.5"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bank.map((c) => (
+                    <tr key={c.id} className="border-t border-line">
+                      <td className="px-3 py-1.5">{c.text}</td>
+                      <td className="px-3 py-1.5 tabular whitespace-nowrap">{c.min_average}–{c.max_average}%</td>
+                      <td className="px-3 py-1.5 text-xs">{c.audience === "principal" ? "Principal" : "Form teacher"}</td>
+                      <td className="px-3 py-1.5 text-right">
+                        <button onClick={() => deleteComment(c.id)} disabled={busy !== null}
+                                className="text-xs text-sanction underline underline-offset-2 hover:opacity-70 disabled:opacity-40">
+                          {busy === `c-${c.id}` ? "…" : "Remove"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2 items-end">
+            <input data-field="comment" value={newComment.text} placeholder="A hardworking and focused student."
+                   onChange={(e) => setNewComment({ ...newComment, text: e.target.value })}
+                   className="rounded border border-line px-2 py-1.5 text-sm" />
+            <input data-field="comment-min" value={newComment.min} type="number" min={0} max={100} aria-label="Minimum average"
+                   onChange={(e) => setNewComment({ ...newComment, min: e.target.value })}
+                   className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
+            <input data-field="comment-max" value={newComment.max} type="number" min={0} max={100} aria-label="Maximum average"
+                   onChange={(e) => setNewComment({ ...newComment, max: e.target.value })}
+                   className="w-20 rounded border border-line px-2 py-1.5 text-sm" />
+            <select value={newComment.audience}
+                    onChange={(e) => setNewComment({ ...newComment, audience: e.target.value as "form_teacher" | "principal" })}
+                    className="rounded border border-line px-2 py-1.5 text-sm">
+              <option value="form_teacher">Form teacher</option>
+              <option value="principal">Principal</option>
+            </select>
+          </div>
+          <button onClick={addComment} disabled={busy !== null}
+                  className="mt-2 btn-secondary btn-sm">
+            {busy === "comment" ? "Adding…" : "Add comment"}
+          </button>
+        </section>
+      )}
+      </>}
+
+      {tab === "rules" && <>
+      {/* admission numbers */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <p className="text-sm font-medium">Admission numbers</p>
+          <p className="text-xs text-ink-soft mt-1 mb-3">
+            New students are given an admission number automatically when you enrol them. Set your
+            school&apos;s format here — a prefix and the number of digits.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block">
+              <span className="block text-xs text-ink-soft mb-1">Prefix</span>
+              <input value={admPrefix} onChange={(e) => setAdmPrefix(e.target.value.toUpperCase())}
+                     placeholder="e.g. FAD" maxLength={12}
+                     className="w-28 rounded border border-line px-2 py-1.5 text-sm" />
+            </label>
+            <label className="block">
+              <span className="block text-xs text-ink-soft mb-1">Digits</span>
+              <select value={admPad} onChange={(e) => setAdmPad(Number(e.target.value))}
+                      className="rounded border border-line px-2 py-1.5 text-sm">
+                {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} ({String(1).padStart(n, "0")})</option>)}
+              </select>
+            </label>
+            <div className="pb-1">
+              <span className="block text-xs text-ink-soft mb-1">Next will look like</span>
+              <span className="tabular font-semibold">
+                {`${(admPrefix.trim() || school.admission_number_preview.split("/")[0])}/${new Date().getFullYear() % 100}/${String(1).padStart(admPad, "0")}`}
+              </span>
+            </div>
+            <button onClick={() => saveAdmissionPattern(admPrefix.trim(), admPad)}
+                    disabled={busy === "admission"}
+                    className="btn-primary">
+              {busy === "admission" ? "Saving…" : "Save format"}
+            </button>
+          </div>
+          <p className="text-xs text-ink-soft mt-2">
+            Leave the prefix blank to use your school&apos;s initials. The year updates automatically each session.
+          </p>
+        </section>
+      )}
+
+      {/* policies */}
+      {school && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <p className="text-sm font-medium mb-2">Policies</p>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={school.withhold_results_on_debt}
+              disabled={busy !== null}
+              onChange={(e) => toggleWithhold(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
+            />
+            <span className="text-sm">
+              Withhold results from fee debtors
+              <span className="block text-xs text-ink-soft mt-0.5">
+                When on, a parent or student who owes for the term, or for an earlier one,
+                sees what is owed instead of the report card. A family given extra time is
+                not held back while it keeps to its dates. Staff are never blocked, and the
+                result opens as soon as the payment is recorded.
+              </span>
+            </span>
+          </label>
+          {school.withhold_results_on_debt && (
+            <p className="mt-2 text-xs text-brass-ink bg-brass/15 rounded px-2 py-1 inline-block">
+              Currently withholding results from debtors.
+            </p>
+          )}
+
+          <label className="flex items-start gap-3 cursor-pointer mt-4 pt-4 border-t border-line">
+            <input
+              type="checkbox"
+              checked={school.result_approval_required}
+              disabled={busy !== null}
+              onChange={(e) => toggleApproval(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
+            />
+            <span className="text-sm">
+              Require approval before results are published
+              <span className="block text-xs text-ink-soft mt-0.5">
+                When on, a form teacher submits a class&apos;s results and the principal
+                approves them (or returns them with a reason) before they can be
+                published to parents. When off, an admin publishes directly, as now.
+              </span>
+            </span>
+          </label>
+          {school.result_approval_required && (
+            <p className="mt-2 text-xs text-brass-ink bg-brass/15 rounded px-2 py-1 inline-block">
+              Results pass through the approval gate before publishing.
+            </p>
+          )}
+
+          <label className="flex items-start gap-3 cursor-pointer mt-4 pt-4 border-t border-line">
+            <input
+              type="checkbox"
+              checked={school.parent_notifications_enabled}
+              disabled={busy !== null}
+              onChange={(e) => toggleParentNotifications(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
+            />
+            <span className="text-sm">
+              Notify parents of results and payments
+              <span className="block text-xs text-ink-soft mt-0.5">
+                When on, a student&apos;s parent is messaged automatically (SMS and/or
+                email, by what&apos;s on file) the moment a term result is published or a
+                fee payment is recorded. Every message is saved in the delivery log.
+                Turn it off to control SMS cost.
+              </span>
+            </span>
+          </label>
+          {!school.parent_notifications_enabled && (
+            <p className="mt-2 text-xs text-ink-soft bg-ink/5 rounded px-2 py-1 inline-block">
+              Automatic parent notifications are off.
+            </p>
+          )}
+
+          <label className="flex items-start gap-3 cursor-pointer mt-4 pt-4 border-t border-line">
+            <input
+              type="checkbox"
+              checked={school.rank_nursery_primary}
+              disabled={busy !== null}
+              onChange={(e) => toggleRankLower(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--ink,#0B2239)]"
+            />
+            <span className="text-sm">
+              Rank nursery &amp; primary pupils on report cards
+              <span className="block text-xs text-ink-soft mt-0.5">
+                When on, nursery and primary report cards show each pupil&apos;s class
+                position, like the secondary cards. Turn it off and young pupils&apos;
+                cards show grades and remarks without competitive positions. Secondary
+                classes always keep positions.
+              </span>
+            </span>
+          </label>
+          {!school.rank_nursery_primary && (
+            <p className="mt-2 text-xs text-ink-soft bg-ink/5 rounded px-2 py-1 inline-block">
+              Nursery &amp; primary report cards omit class positions.
+            </p>
+          )}
+
+          <div className="mt-4 pt-4 border-t border-line">
+            <p className="text-sm">Default roll-call mode</p>
+            <p className="text-xs text-ink-soft mt-0.5 mb-2">
+              How the attendance register opens. Full day marks both the morning and
+              afternoon session in one tap; Split takes two separate roll calls. Teachers
+              can still switch mode on the register for a given day.
+            </p>
+            <div className="inline-flex rounded-md border border-line bg-white p-0.5 text-sm">
+              {([["full_day", "Full day", "(AM+PM)"], ["split", "Split", "(AM / PM)"]] as const).map(([v, lbl, part]) => (
+                <button key={v} disabled={busy !== null}
+                        onClick={() => school.attendance_mode !== v && setAttendanceMode(v)}
+                        className={`rounded px-3 py-1.5 font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
+                          school.attendance_mode === v ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>
+                  {lbl}<span className="hidden sm:inline"> {part}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+      </>}
+
+      {tab === "payments" && <>
+      {/* integrations */}
+      {integrations && (
+        <section className="rounded-lg border border-line bg-card p-4">
+          <p className="text-sm font-medium mb-2">Integrations</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              {
+                label: "Online payments (Paystack)",
+                live: Boolean(school?.settlement && school?.online_payments_enabled),
+                message: !integrations.online_payments.live
+                  ? integrations.online_payments.message
+                  : !school?.settlement
+                    ? "No settlement account is connected for this school yet."
+                  : school?.online_payments_enabled
+                    ? "Parents can pay online with Paystack."
+                    : "The payment gateway is configured, but online payment is switched OFF for this school — parents are asked to pay at the bursary.",
+              },
+              { label: "SMS to parents (Termii)", ...integrations.sms },
+            ].map((i) => (
+              <div key={i.label} className="rounded-md border border-line bg-paper p-3">
+                <div className="flex items-center gap-2">
+                  <span className={`inline-block h-2 w-2 rounded-full ${
+                    i.live ? "bg-ledger" : "bg-ink-soft"}`} />
+                  <span className="text-xs font-medium">{i.label}</span>
+                  <span className={`text-xs ${i.live ? "text-ledger" : "text-ink-soft"}`}>
+                    {i.live ? "live" : "off"}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-soft mt-1">{i.message}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* the school decides whether parents may pay online */}
+          <div className="mt-3 flex items-start gap-3 rounded-md border border-line bg-paper p-3">
+            <input type="checkbox" id="onlinepay"
+                   checked={school?.online_payments_enabled ?? false}
+                   disabled={busy !== null || (!school?.settlement && !school?.online_payments_enabled)}
+                   onChange={(e) => toggleOnlinePayments(e.target.checked)}
+                   className="mt-0.5 h-4 w-4 shrink-0" />
+            <label htmlFor="onlinepay" className="text-xs">
+              <span className="font-medium block text-sm">Allow parents to pay online</span>
+              <span className="text-ink-soft">
+                {school?.settlement ? <>
+                  Money parents pay online goes to <b className="text-ink">{school.settlement}</b>.
+                  Check that this is the school&apos;s own account before you switch it on.
+                  {school.settlement_mode === "test" && " This is a test connection: no real money moves."}
+                </> : <>
+                  To use this, Fiyox support must first connect the school&apos;s own bank
+                  account. Until then parents see no pay button.
+                </>}
+              </span>
+            </label>
+          </div>
+
+          {/* verify SMS actually works, before term-time */}
+          <div className="mt-3 rounded-md border border-line bg-paper p-3">
+            <p className="text-xs font-medium mb-1.5">Test SMS delivery</p>
+            <p className="text-xs text-ink-soft mb-2">
+              Send one real message to your own phone to confirm SMS is working.
+              Nigerian format (0803…) is fine — it&apos;s converted automatically.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)}
+                     placeholder="08031234567" inputMode="tel"
+                     className="rounded border border-line px-2 py-1.5 text-sm w-44" />
+              <button onClick={sendTestSms} disabled={busy !== null || !testPhone.trim()}
+                      className="btn-secondary btn-sm">
+                {busy === "sms" ? "Sending…" : "Send test"}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+      </>}
+
+      </>}
     </div>
   );
 }

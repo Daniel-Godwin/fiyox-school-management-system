@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { askApproval, failure, SENT } from "@/lib/approvals";
 import { useCanEditMoney } from "@/lib/useCanEditMoney";
 import { useToast } from "@/components/Toast";
+import { LoadingRows } from "@/components/Loading";
 
 type Salary = { staff_user_id: string; name: string; role: string; gross: number; deduction: number; net: number; is_active: boolean; has_salary: boolean };
 type Run = { id: string; month: string; label: string; status: "draft" | "approved" | "paid"; waiting: boolean; total_net: number; note: string };
@@ -22,10 +23,11 @@ export default function PayrollPage() {
   const [salaries, setSalaries] = useState<Salary[]>([]);
   const [edits, setEdits] = useState<Record<string, { gross: string; deduction: string }>>({});
   const [runs, setRuns] = useState<Run[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [openRun, setOpenRun] = useState<RunDetail | null>(null);
 
-  const loadSal = useCallback(() => { api<Salary[]>("/api/finance/salaries").then(setSalaries).catch(() => err("Could not load salaries")); }, [err]);
+  const loadSal = useCallback(() => { api<Salary[]>("/api/finance/salaries").then((s) => { setSalaries(s); setLoaded(true); }).catch(() => err("Could not load salaries")); }, [err]);
   const loadRuns = useCallback(() => { api<Run[]>("/api/finance/payroll").then(setRuns).catch(() => {}); }, []);
   useEffect(() => { loadSal(); loadRuns(); }, [loadSal, loadRuns]);
 
@@ -84,7 +86,7 @@ export default function PayrollPage() {
         {canEdit && <><div><label className="block text-xs text-ink-soft mb-1">Run payroll for</label>
           <input type="month" className={field} value={month} onChange={e => setMonth(e.target.value)} /></div>
         <button onClick={createRun} className="btn-primary">Run payroll</button></>}
-        <p className="text-sm text-ink-soft ml-auto">Monthly salary bill: <span className="font-semibold text-ink tabular">{naira(monthlyTotal)}</span></p>
+        <p className="text-sm text-ink-soft ml-auto">Monthly salary bill: <span className="font-semibold text-ink tabular">{loaded ? naira(monthlyTotal) : "…"}</span></p>
       </div>
 
       {/* runs */}
@@ -140,6 +142,7 @@ export default function PayrollPage() {
       {/* salaries */}
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">Staff salaries</h2>
+        {!loaded ? <LoadingRows rows={4} /> :
         <div className="overflow-x-auto rounded-xl border border-line bg-card">
           <table className="table-premium w-full text-sm">
             <thead><tr className="bg-ink text-white text-left"><th className="px-3 py-2 font-medium">Staff</th><th className="px-3 py-2 font-medium">Gross (₦)</th><th className="px-3 py-2 font-medium">Deduction (₦)</th><th className="px-3 py-2 font-medium text-right">Net</th><th></th></tr></thead>
@@ -160,7 +163,7 @@ export default function PayrollPage() {
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
       </section>
     </div>
   );

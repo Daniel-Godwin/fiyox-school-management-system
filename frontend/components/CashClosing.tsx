@@ -89,7 +89,7 @@ export default function CashClosing({ day, canCount, decides, onPickDay, refresh
           <b>{nice(day)}</b> is closed. {ngn(now.closing.counted)} was counted by {now.closing.closed_by}. <Difference value={now.closing.difference} />
         </p>
       ) : canCount ? (
-        <form className="space-y-3" onSubmit={async (e) => {
+        <form noValidate className="space-y-3" onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
           if (missing([[!typed, "cash-count", "Count the cash and enter it here."], [difference !== 0 && !note.trim(), "cash-note", "Say why the count is different."]])) return;

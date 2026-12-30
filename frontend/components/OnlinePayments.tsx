@@ -58,7 +58,7 @@ export function ProblemCard({ row, canAct, onDone }: { row: OnlineRow; canAct: b
       <p className="break-words">{row.problem}</p>
       <p className="text-xs text-ink-soft break-all">{when(row.started_at)}, {row.reference}</p>
       {canAct && (open ? (
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!busy && !missing([[note.trim().length < 5, "handled", "Say what was done, in a few words."]])) save(); }}>
+        <form noValidate className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!busy && !missing([[note.trim().length < 5, "handled", "Say what was done, in a few words."]])) save(); }}>
           <label className="block">
             <span className="block font-medium mb-1">What was done about it?</span>
             <input data-field="handled" autoFocus value={note} maxLength={300} onChange={(e) => setNote(e.target.value)}

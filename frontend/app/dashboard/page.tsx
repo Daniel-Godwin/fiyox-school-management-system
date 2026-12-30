@@ -154,9 +154,9 @@ export default function Overview() {
           </p>
           <ol className="space-y-2">
             {([
-              { done: setup.terms, label: "Create the session and terms", href: "/dashboard/setup" },
-              { done: setup.classes, label: "Add your classes and arms (JSS1 A…)", href: "/dashboard/setup" },
-              { done: setup.subjects, label: "Add the subjects you teach", href: "/dashboard/setup" },
+              { done: setup.terms, label: "Create the session and terms", href: "/dashboard/setup?tab=classes" },
+              { done: setup.classes, label: "Add your classes and arms (JSS1 A…)", href: "/dashboard/setup?tab=classes" },
+              { done: setup.subjects, label: "Add the subjects you teach", href: "/dashboard/setup?tab=classes" },
               { done: setup.students, label: "Admit your students", href: "/dashboard/students" },
               { done: setup.teachers, label: "Create teacher accounts and assign subjects", href: "/dashboard/users" },
               { done: setup.fees, label: "Set up fee categories and amounts", href: "/dashboard/fees" },

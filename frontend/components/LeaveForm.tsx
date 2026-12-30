@@ -21,7 +21,7 @@ export default function LeaveForm({ names, busy, onSubmit, onClose }: {
     onSubmit(on, reason.trim());
   }
   return (
-    <form onSubmit={(e) => { e.preventDefault(); submit(); }}
+    <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}
           className="w-full rounded-md border border-line bg-white p-3 space-y-3">
       <p className="text-sm">
         <b>{names.slice(0, 3).join(", ")}{names.length > 3 && ` and ${names.length - 3} more`}</b> will come off

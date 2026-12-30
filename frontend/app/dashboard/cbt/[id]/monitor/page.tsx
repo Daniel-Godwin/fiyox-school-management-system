@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { ask } from "@/components/Ask";
+import { LoadingPage } from "@/components/Loading";
 
 type Row = {
   student_id: string; name: string; attempt_id: string | null;
@@ -142,7 +143,7 @@ export default function ProctorMonitor() {
       </div>
     );
   }
-  if (!mon) return <div className="grid place-items-center py-20 text-ink-soft text-sm"><span className="spinner" /> Loading…</div>;
+  if (!mon) return <LoadingPage />;
 
   const stat = (n: number, l: string, c: string) => (
     <div className="rounded-lg border border-line bg-card px-4 py-3 text-center">

@@ -22,6 +22,7 @@ import CashClosing from "@/components/CashClosing";
 import NavIcon from "@/components/NavIcons";
 import { ask } from "@/components/Ask";
 import Panel from "@/components/Panel";
+import { LoadFailed, LoadingCards, LoadingLines, LoadingRows } from "@/components/Loading";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -109,6 +110,8 @@ export default function FeesPage() {
   const [arms, setArms] = useState<Arm[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [termId, setTermId] = useState("");
+  const [shownTerm, setShownTerm] = useState<string | null>(null);   // the term the figures are for
+  const [failed, setFailed] = useState(false);
   const [genArmId, setGenArmId] = useState("");
 
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -144,7 +147,7 @@ export default function FeesPage() {
       setTerms(t.data); setArms(a.data); setStudents(s.data);
       const current = t.data.find((x) => x.is_current);
       if (current) setTermId(current.id);
-    }).catch(() => setNotice({ kind: "err", text: "Could not load lists. Open this page once while online so it can be used offline later." }));
+    }).catch(() => { setFailed(true); setNotice({ kind: "err", text: "Could not load lists. Open this page once while online so it can be used offline later." }); });
   }, []);
 
   const nameOf = useMemo(() => {
@@ -158,6 +161,7 @@ export default function FeesPage() {
 
   const load = useCallback(async () => {
     if (!termId) return;
+    setFailed(false);
     try {
       const [sum, invs, cats, structs] = await Promise.all([
         cachedGet<Summary>(`/api/fees/summary?term_id=${termId}`),
@@ -172,10 +176,12 @@ export default function FeesPage() {
       setInvoices([...invs.data].sort((a, b) => b.balance - a.balance));
       setCategories(cats.data);
       setStructures(structs.data);
+      setShownTerm(termId);
       if (invs.stale) {
         setNotice({ kind: "ok", text: "You're offline — showing the last saved copy. Payments you record will sync automatically." });
       }
     } catch (e) {
+      setFailed(true);
       setNotice({
         kind: "err",
         text: e instanceof ApiError && e.status === 403
@@ -513,6 +519,7 @@ export default function FeesPage() {
   const found = useMemo(() => invoices.filter((i) =>
     (show === "all" || (show === "paid" ? i.balance <= 0 : show === "owing" ? i.balance > 0 : (i.overdue ?? 0) > 0)) &&
     matches(find, nameOf(i.student_id), admOf(i.student_id), i.invoice_number)), [invoices, find, show, nameOf, admOf]);
+  const ready = !!termId && shownTerm === termId;
   const forBill = invoices.find((i) => i.id === (payOpen ?? discounting ?? extending));
   const bills = usePages(found, `${termId}|${find}|${show}`);
   const debts = usePages(debtors?.debtors ?? [], debtors);
@@ -591,8 +598,8 @@ export default function FeesPage() {
           <span>
             Fee setup
             <span className="ml-2 font-normal text-ink-soft">
-              {categories.length} categor{categories.length === 1 ? "y" : "ies"} ·{" "}
-              {structures.length} fee{structures.length === 1 ? "" : "s"} this term
+              {ready && <>{categories.length} categor{categories.length === 1 ? "y" : "ies"} ·{" "}
+              {structures.length} fee{structures.length === 1 ? "" : "s"} this term</>}
             </span>
           </span>
           <span aria-hidden className="text-ink-soft">{setupOpen ? "▴" : "▾"}</span>
@@ -785,7 +792,9 @@ export default function FeesPage() {
         </p>
       )}
 
-      {summary && (
+      {(termId ? !ready : terms.length === 0) && (failed ? <LoadFailed what="the fees" onRetry={termId ? load : () => window.location.reload()} /> : <><LoadingCards /><LoadingRows /></>)}
+
+      {ready && summary && (
         <div className="space-y-3 fiyox-rise">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Kpi label="Expected" value={ngn(summary.expected)} accent={C.ink} />
@@ -816,13 +825,13 @@ export default function FeesPage() {
         </div>
       )}
 
-      {termId && invoices.length === 0 && (
+      {ready && invoices.length === 0 && (
         <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6 max-w-xl">
           No invoices for this term yet.{canEdit && " Set up fee categories and structures, then generate invoices for a class."}
         </p>
       )}
 
-      {invoices.length > 0 && (
+      {ready && invoices.length > 0 && (
         <div id="bills" className="space-y-2 scroll-mt-24">
         <div className="flex flex-wrap items-center gap-2">
           <input type="search" aria-label="Find a bill" value={find} onChange={(e) => setFind(e.target.value)}
@@ -1163,7 +1172,7 @@ export default function FeesPage() {
       {forBill && payOpen && (
         <Panel title="Record payment" sub={<>{nameOf(forBill.student_id)}, <span className="tabular">{ngn(forBill.balance)}</span> to pay</>}
                onClose={() => setPayOpen(null)}>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) recordPayment(forBill); }}>
+          <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (busy === null) recordPayment(forBill); }}>
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="block text-sm mb-1">Amount (NGN)</span>
@@ -1225,7 +1234,7 @@ export default function FeesPage() {
         <Panel wide title={`Payments for ${nameOf(receiptsFor.student_id)}`} sub={receiptsFor.invoice_number}
                onClose={() => { setReceiptsFor(null); setReceiptList(null); setCancelling(null); }}>
           <div className="space-y-3">
-          {receiptList === null && <p className="text-sm text-ink-soft">Loading…</p>}
+          {receiptList === null && <LoadingLines />}
           {receiptList && receiptList.length === 0 && (
             <p className="text-sm text-ink-soft">No payments recorded on this invoice yet.</p>
           )}

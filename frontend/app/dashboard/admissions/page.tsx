@@ -8,6 +8,7 @@ import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import Panel from "@/components/Panel";
+import { LoadingPage } from "@/components/Loading";
 
 type Applicant = {
   id: string; application_number: string; name: string; gender: string;
@@ -152,7 +153,7 @@ export default function AdmissionsPage() {
     setBusy(false);
   }
 
-  if (!data) return <div className="grid place-items-center py-20 text-ink-soft text-sm"><span className="spinner" /> Loading…</div>;
+  if (!data) return <LoadingPage />;
   const pending = data.pending ?? 0;
   const cc = data.counts;
   const admitted = cc.admitted ?? 0;

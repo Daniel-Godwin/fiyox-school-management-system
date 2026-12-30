@@ -9,6 +9,7 @@ import { useNotice, missing } from "@/components/Toast";
 import { ask, askText } from "@/components/Ask";
 import Panel from "@/components/Panel";
 import OneTimePassword from "@/components/OneTimePassword";
+import { LoadingRows } from "@/components/Loading";
 
 type SchoolRow = {
   id: string; name: string; slug: string; state: string | null;
@@ -304,7 +305,7 @@ export default function SchoolsConsole() {
         <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
           All schools {schools ? `(${schools.length})` : ""}
         </h2>
-        {schools === null && <p className="text-sm text-ink-soft">Loading…</p>}
+        {schools === null && <LoadingRows rows={3} />}
         {schools && schools.length === 0 && (
           <p className="text-sm text-ink-soft">No schools yet — create the first above.</p>
         )}
@@ -471,7 +472,7 @@ export default function SchoolsConsole() {
       {/* add an account (principal / admin / bursar) to a school */}
       {accountFor && (
         <Panel title={`Add an account to ${accountFor.name}`} onClose={() => setAccountFor(null)}>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) createAccount(); }}>
+          <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) createAccount(); }}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select value={acctForm.role}
                     onChange={(e) => setAcctForm({ ...acctForm, role: e.target.value })}

@@ -6,6 +6,7 @@ import { api, me } from "@/lib/api";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
+import { LoadingRows } from "@/components/Loading";
 
 type Me = { role: string };
 
@@ -97,7 +98,7 @@ export default function CBTLanding() {
         )}
 
         {avail === null ? (
-          <p className="text-ink-soft text-sm"><span className="spinner" /> Loading…</p>
+          <LoadingRows rows={3} />
         ) : avail.length === 0 ? (
           <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6">
             No tests are open for you right now. Check back when your teacher sets one.
@@ -186,7 +187,7 @@ export default function CBTLanding() {
       )}
 
       {exams === null ? (
-        <p className="text-ink-soft text-sm"><span className="spinner" /> Loading…</p>
+        <LoadingRows rows={3} />
       ) : exams.length === 0 ? (
         <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6 max-w-xl">
           No tests yet. {canAuthor && "Create your first one with “New test”."}

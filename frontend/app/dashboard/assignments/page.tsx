@@ -7,6 +7,7 @@ import { Card } from "@/components/Panels";
 import NavIcon from "@/components/NavIcons";
 import { useNotice, missing } from "@/components/Toast";
 import { ask } from "@/components/Ask";
+import { LoadFailed, LoadingRows } from "@/components/Loading";
 
 type Teacher = { id: string; first_name: string; last_name: string };
 type Subject = { id: string; name: string };
@@ -39,6 +40,8 @@ export default function AssignmentsPage() {
   const [fmForm, setFmForm] = useState({ teacher_id: "", arm_id: "", starts_on: "", ends_on: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);   // the session the list is for
+  const [failed, setFailed] = useState(false);
   const setNotice = useNotice();
 
   const load = useCallback(async () => {
@@ -51,8 +54,10 @@ export default function AssignmentsPage() {
         api<Assignment[]>(`/api/users/assignments?session_id=${encodeURIComponent(sessionFilter)}`),
       ]);
       setTeachers(t); setSubjects(s); setArms(a); setSessions(ses); setRows(asg);
+      setShown(sessionFilter); setFailed(false);
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) { setDenied(true); return; }
+      setFailed(true);
       setNotice({ kind: "err", text: "Could not load assignments." });
     }
   }, [sessionFilter]);
@@ -260,7 +265,7 @@ export default function AssignmentsPage() {
 
       {/* view toggle */}
       <div className="mb-4 flex items-center justify-between">
-        <p className="text-sm text-ink-soft">{selLabel} · {rows.length} assignment{rows.length === 1 ? "" : "s"}</p>
+        <p className="text-sm text-ink-soft">{selLabel}{shown === sessionFilter && <> · {rows.length} assignment{rows.length === 1 ? "" : "s"}</>}</p>
         <div className="inline-flex rounded-lg border border-line p-0.5 text-sm">
           {(["teacher", "class"] as const).map((v) => (
             <button key={v} onClick={() => setView(v)}
@@ -271,7 +276,7 @@ export default function AssignmentsPage() {
         </div>
       </div>
 
-      {rows.length === 0 ? (
+      {shown !== sessionFilter ? (failed ? <LoadFailed what="the assignments" onRetry={load} /> : <LoadingRows />) : rows.length === 0 ? (
         <EmptyState title="No assignments yet"
           hint="Assign subject teachers and form masters above. They apply to the selected session." />
       ) : (

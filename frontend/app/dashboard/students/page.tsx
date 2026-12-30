@@ -10,6 +10,7 @@ import { ngn, nice } from "@/lib/due";
 import { useToast, useNotice, missing } from "@/components/Toast";
 import StudentImport from "@/components/StudentImport";
 import Panel from "@/components/Panel";
+import { LoadFailed, LoadingRows } from "@/components/Loading";
 
 type Student = {
   id: string;
@@ -185,7 +186,7 @@ export default function StudentsPage() {
     <div className="max-w-4xl">
       <PageHeader icon={<NavIcon name="students" className="h-5 w-5" />}
         title="Students"
-        subtitle={`The school register — ${students ? `${inSchool} enrolled` : "loading"}.`}
+        subtitle={students ? `The school register, ${inSchool} enrolled.` : "The school register."}
         actions={
           <input
             value={q}
@@ -333,11 +334,9 @@ export default function StudentsPage() {
         </Panel>
       )}
 
-      {error && (
-        <p role="alert" className="mt-6 text-sanction text-sm">
-          {error}
-        </p>
-      )}
+      {!students && <div className="mt-6">
+        {error ? <LoadFailed what="the students" onRetry={() => { setError(null); load(); }} /> : <LoadingRows rows={8} />}
+      </div>}
 
       {students && (
         <>

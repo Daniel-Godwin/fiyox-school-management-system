@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { useToast, useNotice, missing } from "@/components/Toast";
 import Panel from "@/components/Panel";
+import { LoadFailed, LoadingRows } from "@/components/Loading";
 
 // a stable, readable colour per subject so the grid is easy to scan
 const SUBJECT_COLORS = [
@@ -42,6 +43,7 @@ const DAY_LABEL: Record<string, string> = {
 export default function TimetablePage() {
   const [user, setUser] = useState<User | null>(null);
   const [grid, setGrid] = useState<Grid | null>(null);
+  const [failed, setFailed] = useState(false);
   const [arms, setArms] = useState<Arm[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -66,8 +68,9 @@ export default function TimetablePage() {
     try {
       const q = armId ? `?arm_id=${armId}` : "";
       const g = await api<Grid>(`/api/timetable${q}`);
-      setGrid(g);
+      setGrid(g); setFailed(false);
     } catch {
+      setFailed(true);
       setNotice({ kind: "err", text: "Could not load the timetable." });
     }
   }, [armId]);
@@ -280,6 +283,8 @@ export default function TimetablePage() {
       )}
 
       {/* the grid */}
+      {!grid && (failed ? <LoadFailed what="the timetable" onRetry={load} /> : <LoadingRows />)}
+
       {grid && grid.periods.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-line bg-card">
           <table className="table-premium min-w-full text-sm">

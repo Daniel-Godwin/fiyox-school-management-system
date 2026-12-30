@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { APPROVALS_CHANGED, failure, type Kind } from "@/lib/approvals";
 import { naira } from "@/lib/due";
 import { useToast } from "@/components/Toast";
+import { LoadingRows } from "@/components/Loading";
 
 type Decided = { kind: Kind; about: string; amount: number; label: string | null; reason: string; asked_by: string; decided_by: string };
 type Day = {
@@ -89,7 +90,7 @@ export default function DaySummary({ canSwitchEmail }: { canSwitchEmail: boolean
 
   if (!f) return error
     ? <p role="alert" className="text-sm text-sanction">{error} <button onClick={load} className="underline underline-offset-2">Try again</button></p>
-    : <div className="grid place-items-center py-16 text-sm text-ink-soft"><span className="spinner" /> Loading…</div>;
+    : <LoadingRows rows={4} />;
 
   const isToday = f.day === f.today;
   const c = f.cash;

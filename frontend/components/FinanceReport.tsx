@@ -5,6 +5,7 @@ import { api, ApiError, downloadFile } from "@/lib/api";
 import { isoIn, ngn, nice } from "@/lib/due";
 import { FitNumber } from "@/components/Panels";
 import { useToast } from "@/components/Toast";
+import { LoadingRows } from "@/components/Loading";
 
 type Named = { name: string; amount: number };
 type Figures = {
@@ -107,7 +108,7 @@ export default function FinanceReport({ version, onDays }: { version: number; on
       )}
       {(bad || error) && <p role="alert" className="text-sm text-sanction">{bad ?? error}</p>}
 
-      {!r ? !error && <div className="grid place-items-center py-12 text-sm text-ink-soft"><span className="spinner" /> Loading…</div> : <>
+      {!r ? !error && <LoadingRows rows={5} /> : <>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">{r.label}</h2>

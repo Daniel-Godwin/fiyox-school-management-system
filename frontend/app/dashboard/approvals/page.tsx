@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 import { Badge, EmptyState, PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import ReasonForm from "@/components/ReasonForm";
+import { LoadingRows } from "@/components/Loading";
 
 const ngn = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(n);
@@ -72,7 +73,7 @@ export default function ApprovalsPage() {
         <p role="alert" className="text-sm text-sanction">{error}{" "}
           <button onClick={load} className="underline underline-offset-2">Try again</button></p>
       )}
-      {!rows && !error && <div className="grid place-items-center py-16 text-sm text-ink-soft"><span className="spinner" /> Loading…</div>}
+      {!rows && !error && <LoadingRows rows={3} />}
 
       {rows && (rows.waiting.length === 0
         ? <EmptyState title="Nothing is waiting" hint="Requests appear here when someone asks to cancel money, change a discount, give a scholarship or extra time or pay salaries." />

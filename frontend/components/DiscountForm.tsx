@@ -28,7 +28,7 @@ export default function DiscountForm({ billed, current, busy, onSubmit, onClose 
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); submit(); }}
+    <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}
           className="rounded-md border border-line bg-white p-3 space-y-3 whitespace-normal text-left">
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">

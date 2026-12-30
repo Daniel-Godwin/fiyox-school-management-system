@@ -6,10 +6,11 @@
  * leaderboard. Uses the shared SVG Charts, so it stays light and fast.
  */
 import { FitNumber } from "@/components/Panels";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
 import { Donut, ProgressRing } from "@/components/Charts";
+import { LoadFailed, LoadingPage } from "@/components/Loading";
 
 const C = { ink: "#0b1f3a", inkSoft: "#274264", ledger: "#1e7a4f", brass: "#c8a24b", sanction: "#b4232a" };
 
@@ -40,8 +41,7 @@ function schoolStatus(s: SchoolRow): { label: string; color: string; bg: string 
 
 function Kpi({ label, value, hint, accent = C.ink }: { label: string; value: string; hint?: string; accent?: string }) {
   return (
-    <div className="group relative bg-card border border-line rounded-xl p-4 overflow-hidden
-                    transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <div className="group relative bg-card border border-line rounded-xl p-4 overflow-hidden">
       <span className="absolute left-0 top-0 h-full w-1" style={{ background: accent }} />
       <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
       <div className="mt-1"><FitNumber style={{ color: accent }}>{value}</FitNumber></div>
@@ -65,10 +65,13 @@ export default function OwnerDashboard({ user }: { user: User }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"students" | "name" | "accounts">("students");
 
-  useEffect(() => {
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
     api<Overview>("/api/analytics/overview").then(setOv).catch(() => {});
-    api<SchoolRow[]>("/api/schools").then(setSchools).catch(() => {});
+    api<SchoolRow[]>("/api/schools").then(setSchools).catch(() => setFailed(true));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   const counts = useMemo(() => {
     const c = { active: 0, setup: 0, neu: 0 };
@@ -93,6 +96,8 @@ export default function OwnerDashboard({ user }: { user: User }) {
   }, [schools, q, sort]);
 
   const maxStudents = Math.max(1, ...(schools ?? []).map((s) => s.students));
+
+  if (!schools) return failed ? <LoadFailed what="your schools" onRetry={load} /> : <LoadingPage />;
 
   return (
     <div className="max-w-5xl space-y-8">

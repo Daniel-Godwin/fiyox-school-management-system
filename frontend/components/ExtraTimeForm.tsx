@@ -39,7 +39,7 @@ export default function ExtraTimeForm({ balance, hasExtra, busy, onSubmit, onClo
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); submit(); }}
+    <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}
           className="rounded-md border border-line bg-white p-3 space-y-3 whitespace-normal text-left">
       <p className="text-sm">Give this family its own dates for the <b className="tabular">{ngn(balance)}</b> still owed.</p>
       <ul className="space-y-2">

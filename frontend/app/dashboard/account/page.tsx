@@ -51,6 +51,7 @@ export default function AccountPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (missing([
+      [!current, "current-password", "Enter your current password."],
       [next.length < 8, "new-password", "Use at least 8 characters."],
       [next !== confirm, "confirm-password", "This is not the same as the new password."],
     ])) return;
@@ -219,11 +220,11 @@ export default function AccountPage() {
       )}
 
       {/* ---- change password ---- */}
-      <form onSubmit={submit} className="rounded-lg border border-line bg-card p-4 space-y-3">
+      <form noValidate onSubmit={submit} className="rounded-lg border border-line bg-card p-4 space-y-3">
         <p className="text-sm font-medium">Change password</p>
         <label className="block">
           <span className="block text-xs text-ink-soft mb-1">Current password</span>
-          <input type="password" required value={current} autoComplete="current-password"
+          <input data-field="current-password" type="password" required value={current} autoComplete="current-password"
                  onChange={(e) => setCurrent(e.target.value)}
                  className="w-full rounded border border-line px-3 py-2 text-sm" />
         </label>
