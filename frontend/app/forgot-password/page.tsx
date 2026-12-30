@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import PasswordStrength from "@/components/PasswordStrength";
 import AuthLayout, { Medal } from "@/components/AuthLayout";
 import { badEmail, EMAIL, FormAlert, Icon, PasswordField, showWrong, SubmitButton, TextField } from "@/components/public/ui";
+import { Arrow } from "@/components/public/Arrow";
 
 type Stage = "request" | "reset" | "done";
 const WAIT = 60;      // seconds between two codes; the server also allows only 5 an hour
@@ -75,25 +76,25 @@ export default function ForgotPasswordPage() {
   return (
     <AuthLayout back={{ href: "/login", label: "Back to Sign in" }} note={note}>
       {stage === "request" && (
-        <form ref={form} noValidate onSubmit={request} className="space-y-5">
+        <form ref={form} noValidate onSubmit={request} className="flex flex-col gap-[var(--gap)]">
           <div className="text-center">
             <Medal><Icon name="key" className="h-6 w-6" /></Medal>
-            <h1 className="display mt-4 text-2xl font-bold text-ink">Reset your password</h1>
-            <p className="mt-1 text-sm text-slate-600">Enter your school email address and we’ll send you a 6-digit reset code.</p>
+            <h1 className="display mt-2 text-[1.375rem] leading-7 font-bold text-ink">Reset your password</h1>
+            <p className="mt-0.5 text-sm text-slate-600">Enter your school email address and we’ll send you a 6-digit reset code.</p>
           </div>
           <FormAlert>{problem?.text}</FormAlert>
           <TextField id="email" label="Email" icon="mail" {...EMAIL} placeholder="you@school.ng" wrong={problem?.at === "email"}
                      value={email} onChange={(e) => { setEmail(e.target.value); setProblem(null); }} />
-          <SubmitButton busy={busy} busyLabel="Sending code...">Send reset code →</SubmitButton>
+          <SubmitButton busy={busy} busyLabel="Sending code...">Send reset code<Arrow /></SubmitButton>
         </form>
       )}
 
       {stage === "reset" && (
-        <form ref={form} noValidate onSubmit={reset} className="space-y-5">
+        <form ref={form} noValidate onSubmit={reset} className="flex flex-col gap-[var(--gap)]">
           <div className="text-center">
-            <Medal tone="good"><Icon name="check" className="h-7 w-7" /></Medal>
-            <h1 className="display mt-4 text-2xl font-bold text-ink">Check your email</h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <Medal tone="good"><Icon name="check" className="h-6 w-6" /></Medal>
+            <h1 className="display mt-2 text-[1.375rem] leading-7 font-bold text-ink">Check your email</h1>
+            <p className="mt-0.5 text-sm text-slate-600">
               If <b className="break-all font-medium text-slate-900">{address}</b> has a Fiyox account, a 6-digit code is on its way. It works for 15 minutes.
             </p>
           </div>
@@ -115,20 +116,20 @@ export default function ForgotPasswordPage() {
           </div>
           <PasswordField id="again" label="New password again" autoComplete="new-password" wrong={problem?.at === "again"}
                          value={again} onChange={(e) => { setAgain(e.target.value); setProblem(null); }} />
-          <SubmitButton busy={busy} busyLabel="Saving...">Set new password →</SubmitButton>
+          <SubmitButton busy={busy} busyLabel="Saving...">Set new password<Arrow /></SubmitButton>
           <button type="button" onClick={() => { setStage("request"); setProblem(null); setCode(""); }}
                   className="h-11 w-full rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900">Use a different email</button>
         </form>
       )}
 
       {stage === "done" && (
-        <div className="space-y-6 text-center">
+        <div className="space-y-5 text-center">
           <div role="status">
-            <Medal tone="good"><Icon name="check" className="h-7 w-7" /></Medal>
-            <h1 className="display mt-4 text-2xl font-bold text-ink">Password changed</h1>
-            <p className="mt-1 text-sm text-slate-600">Sign in with your new password.</p>
+            <Medal tone="good"><Icon name="check" className="h-6 w-6" /></Medal>
+            <h1 className="display mt-2 text-[1.375rem] leading-7 font-bold text-ink">Password changed</h1>
+            <p className="mt-0.5 text-sm text-slate-600">Sign in with your new password.</p>
           </div>
-          <Link href="/login" className="flex h-12 w-full items-center justify-center rounded-lg bg-ink text-base font-semibold text-white hover:bg-ink-deep">← Return to Sign in</Link>
+          <Link href="/login" className="cta flex h-11 w-full items-center justify-center rounded-lg bg-ink text-[0.9375rem] font-semibold text-white hover:bg-[#173b68]"><Arrow back />Return to Sign in</Link>
         </div>
       )}
     </AuthLayout>

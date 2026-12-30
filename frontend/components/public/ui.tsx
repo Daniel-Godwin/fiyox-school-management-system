@@ -23,14 +23,14 @@ export function Icon({ name, className = "h-[18px] w-[18px]" }: { name: IconName
   return <svg {...svg} className={className}>{PATHS[name]}</svg>;
 }
 
-export const BOX = "h-12 w-full rounded-lg border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400";
+export const BOX = "h-11 w-full rounded-lg border border-slate-300 bg-white text-[0.9375rem] text-slate-900 placeholder:text-slate-400";
 
 export function TextField({ id, label, icon, wrong, className = "", ...input }: {
   id: string; label: string; icon?: IconName; wrong?: boolean;
 } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-slate-900">{label}</label>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium text-slate-900">{label}</label>
       <div className="relative">
         {icon && <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-slate-400"><Icon name={icon} /></span>}
         <input id={id} suppressHydrationWarning aria-invalid={wrong || undefined}
@@ -48,13 +48,13 @@ export function PasswordField({ id, label, wrong, ...input }: {
   const [seen, setSeen] = useState(false);
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-slate-900">{label}</label>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium text-slate-900">{label}</label>
       <div className="relative">
         <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-slate-400"><Icon name="lock" /></span>
         <input id={id} type={seen ? "text" : "password"} suppressHydrationWarning aria-invalid={wrong || undefined}
                className={`${BOX} pl-11 pr-12`} {...input} />
         <button type="button" onClick={() => setSeen(!seen)} aria-label={seen ? "Hide password" : "Show password"}
-                className="absolute right-0.5 top-0.5 grid h-11 w-11 place-items-center rounded-lg text-slate-500 hover:text-slate-900">
+                className="absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-lg text-slate-500 hover:text-slate-900">
           <Icon name={seen ? "eyeOff" : "eye"} />
         </button>
       </div>
@@ -66,7 +66,7 @@ export function PasswordField({ id, label, wrong, ...input }: {
 export function FormAlert({ children }: { children: React.ReactNode }) {
   if (!children) return null;
   return (
-    <div role="alert" className="flex scroll-mt-24 items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800">
+    <div role="alert" className="flex scroll-mt-24 items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
       <Icon name="alert" className="mt-px h-5 w-5 shrink-0" /><span className="min-w-0 break-words">{children}</span>
     </div>
   );
@@ -75,7 +75,7 @@ export function FormAlert({ children }: { children: React.ReactNode }) {
 export function SubmitButton({ busy, busyLabel, children }: { busy: boolean; busyLabel: string; children: React.ReactNode }) {
   return (
     <button type="submit" disabled={busy}
-            className="flex h-12 w-full items-center justify-center gap-1 rounded-lg bg-ink px-4 text-base font-semibold text-white shadow-sm hover:bg-ink-deep disabled:cursor-wait disabled:opacity-75">
+            className="cta flex h-11 w-full items-center justify-center rounded-lg bg-ink px-4 text-[0.9375rem] font-semibold text-white shadow-sm hover:bg-[#173b68] hover:shadow-md disabled:cursor-wait disabled:opacity-75">
       {busy ? <><span className="spinner" aria-hidden />{busyLabel}</> : children}
     </button>
   );

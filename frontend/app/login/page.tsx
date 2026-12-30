@@ -8,6 +8,7 @@ import { clearSavedPages } from "@/lib/session";
 import { forget, remember, remembered, watchRemembered } from "@/lib/remember";
 import AuthLayout, { Medal, Secure } from "@/components/AuthLayout";
 import { badEmail, EMAIL, FormAlert, Icon, PasswordField, showWrong, SubmitButton, TextField } from "@/components/public/ui";
+import { Arrow } from "@/components/public/Arrow";
 
 const reason = (e: unknown) => (e instanceof ApiError ? e.message : "Could not reach Fiyox. Check your internet connection and try again.");
 
@@ -89,16 +90,16 @@ export default function LoginPage() {
   if (challenge) {
     return (
       <AuthLayout back={{ href: "/", label: "Back to Home" }} note={<Secure />}>
-        <form ref={form} noValidate onSubmit={onVerify} className="space-y-5">
+        <form ref={form} noValidate onSubmit={onVerify} className="flex flex-col gap-[var(--gap)]">
           <div className="text-center">
             <Medal><Icon name="mail" className="h-6 w-6" /></Medal>
-            <h1 className="display mt-4 text-2xl font-bold text-ink">Check your email</h1>
-            <p className="mt-1 text-sm text-slate-600">We sent a 6-digit code to <b className="break-all font-medium text-slate-900">{email}</b>.</p>
+            <h1 className="display mt-2 text-[1.375rem] leading-7 font-bold text-ink">Check your email</h1>
+            <p className="mt-0.5 text-sm text-slate-600">We sent a 6-digit code to <b className="break-all font-medium text-slate-900">{email}</b>.</p>
           </div>
           <FormAlert>{problem?.text}</FormAlert>
           <TextField id="code" label="Sign-in code" icon="key" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
                      value={code} onChange={(e) => { setCode(e.target.value); setProblem(null); }} wrong={!!problem} />
-          <SubmitButton busy={busy} busyLabel="Checking...">Verify and sign in →</SubmitButton>
+          <SubmitButton busy={busy} busyLabel="Checking...">Verify and sign in<Arrow /></SubmitButton>
           <button type="button" onClick={() => { setChallenge(null); setCode(""); setProblem(null); }}
                   className="h-11 w-full rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900">Use a different account</button>
         </form>
@@ -110,18 +111,20 @@ export default function LoginPage() {
 
   return (
     <AuthLayout back={{ href: "/", label: "Back to Home" }} note={
-      <div className="space-y-4">
+      <div className="space-y-1.5">
         <Secure />
-        <p>Your school admin creates accounts. Use “Forgot password?” to reset yours by email.</p>
+        {/* one place for both, so ticking the box moves nothing */}
+        <p>{keep && !known ? "Next time your name and email show here, never your password. Not for shared computers."
+          : "Your school admin creates accounts. Use “Forgot password?” to reset yours by email."}</p>
       </div>}>
-      <form ref={form} noValidate onSubmit={onSubmit} className="space-y-5">
+      <form ref={form} noValidate onSubmit={onSubmit} className="flex flex-col gap-[var(--gap)]">
         {/* one height for both greetings, so the boxes below stay where they are */}
-        <div className="min-h-[11.25rem] text-center">
-          {known ? <Medal tone="ink">{initials}</Medal> : <Medal><Icon name="user" className="h-7 w-7" /></Medal>}
-          <h1 className="display mt-4 text-2xl font-bold text-ink break-words">{known ? `Welcome back, ${known.fullName.split(" ")[0]}` : "Sign in"}</h1>
-          <p className="mt-1 text-sm text-slate-600">{known ? known.schoolName ?? "Sign in to your school." : "Welcome back — sign in to your school."}</p>
+        <div className="greet min-h-[8.75rem] text-center">
+          {known ? <Medal tone="ink">{initials}</Medal> : <Medal><Icon name="user" className="h-6 w-6" /></Medal>}
+          <h1 className="display mt-2 text-[1.375rem] leading-7 font-bold text-ink break-words">{known ? `Welcome back, ${known.fullName.split(" ")[0]}` : "Sign in"}</h1>
+          <p className="mt-0.5 text-sm text-slate-600">{known ? known.schoolName ?? "Sign in to your school." : "Welcome back — sign in to your school."}</p>
           {known && (
-            <button type="button" onClick={switchAccount} className="mt-1 h-11 rounded-lg px-3 text-sm font-medium text-ink underline underline-offset-2">
+            <button type="button" onClick={switchAccount} className="switch rounded-full px-3 text-sm font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:bg-ink/[0.07] hover:decoration-ink">
               Not you? Switch account
             </button>
           )}
@@ -134,17 +137,16 @@ export default function LoginPage() {
         <div>
           <PasswordField id="password" label="Password" autoComplete="current-password" placeholder="••••••••" wrong={problem?.at === "password"}
                          value={password} onChange={(e) => { setPassword(e.target.value); setProblem(null); }} />
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+          <div className="flex items-center justify-between gap-x-3 text-sm">
             <label className="flex min-h-11 items-center gap-2 text-slate-600">
               <input type="checkbox" checked={keep} onChange={(e) => setTicked(e.target.checked)} className="h-4 w-4 shrink-0 accent-ink" />
               <span className="!min-h-0">Remember me</span>
             </label>
             <Link href="/forgot-password" className="flex min-h-11 items-center font-medium text-ink underline-offset-2 hover:underline">Forgot password?</Link>
           </div>
-          {keep && !known && <p className="text-sm text-slate-600">Your name and email will show here next time, never your password. Leave it off on a shared computer.</p>}
         </div>
 
-        <SubmitButton busy={busy} busyLabel="Signing in...">Sign in →</SubmitButton>
+        <SubmitButton busy={busy} busyLabel="Signing in...">Sign in<Arrow /></SubmitButton>
       </form>
     </AuthLayout>
   );
