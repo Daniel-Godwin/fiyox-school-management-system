@@ -130,8 +130,8 @@ export default function ApprovalsPage() {
           <h2 className="text-sm font-semibold">Decided in the last 30 days</h2>
           <ul className="rounded-xl border border-line bg-card divide-y divide-line">
             {rows.decided.map((a) => (
-              <li key={a.id} className="px-4 py-3 text-sm flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                <div className="min-w-0 grow basis-60">
+              <li key={a.id} className="flex items-start justify-between gap-3 px-4 py-2 text-sm">
+                <div className="min-w-0 flex-1">
                   <p className="break-words">{WANTS[a.kind]}: {a.about}, <b className="tabular whitespace-nowrap">{a.label ? naira(a.label) : ngn(a.amount)}</b></p>
                   <p className="text-xs text-ink-soft break-words">
                     {a.asked_by} asked: {a.reason}.{" "}

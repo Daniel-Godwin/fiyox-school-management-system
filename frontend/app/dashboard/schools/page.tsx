@@ -280,7 +280,7 @@ export default function SchoolsConsole() {
                   <th className="px-3 py-2 font-medium text-right">Parents</th>
                   <th className="px-3 py-2 font-medium text-right">Admins</th>
                   <th className="px-3 py-2 font-medium text-right">Bursars</th>
-                  <th className="px-3 py-2 font-medium">AI comments</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">AI comments</th>
                   <th className="px-3 py-2 font-medium">Onboarded</th>
                   <th className="px-3 py-2"></th>
                 </tr>
@@ -289,8 +289,8 @@ export default function SchoolsConsole() {
                 {schools.map((s, i) => (
                   <tr key={s.id} className={i % 2 ? "bg-paper/50" : ""}>
                     <td className="px-3 py-2">
-                      <div className="font-medium">{s.name}</div>
-                      <div className="text-xs text-ink-soft font-mono">
+                      <div className="font-medium leading-snug">{s.name}</div>
+                      <div className="whitespace-nowrap text-xs text-ink-soft font-mono">
                         {s.slug}{s.state ? ` · ${s.state}` : ""}
                       </div>
                     </td>
@@ -311,24 +311,26 @@ export default function SchoolsConsole() {
                       </button>
                     </td>
                     <td className="px-3 py-2 text-xs text-ink-soft">{s.created_at ?? "—"}</td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2">
+                      <div className="ml-auto grid w-max grid-cols-2 gap-x-4 text-left">
                       <button onClick={() => openAsAdmin(s)} disabled={busy}
-                              className="text-ledger underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
+                              className="text-ledger underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-left text-xs whitespace-nowrap">
                         Open as admin
                       </button>
                       <button onClick={() => { setAccountFor(s); setNotice(null); }} disabled={busy}
-                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
+                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-left text-xs whitespace-nowrap">
                         Add account
                       </button>
                       <button onClick={() => openAsAdmin(s, "/users")} disabled={busy}
                               title="Change an email or name, reset a password or close an account"
-                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-xs mr-3 whitespace-nowrap">
+                              className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50 text-left text-xs whitespace-nowrap">
                         Manage accounts
                       </button>
                       <button onClick={() => offboardSchool(s)} disabled={busy}
-                              className="text-sanction underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-xs">
+                              className="text-sanction underline underline-offset-2 hover:opacity-70 disabled:opacity-50 text-xs text-left">
                         Offboard
                       </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

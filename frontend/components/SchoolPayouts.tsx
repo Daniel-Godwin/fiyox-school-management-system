@@ -65,9 +65,9 @@ export default function SchoolPayouts({ schools }: { schools: unknown }) {
 
         <ul className="divide-y divide-line">
           {view.schools.map((s) => (
-            <li key={s.id} className="py-3 first:pt-0 space-y-3 text-sm">
+            <li key={s.id} className="py-2 first:pt-0 space-y-3 text-sm">
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                <div className="min-w-0 grow basis-64">
+                <div className="min-w-0 flex-1">
                   <p className="font-medium">{s.name}</p>
                   <p className="text-xs text-ink-soft break-words">
                     {s.account ? <>{accountLine(s.account)}. {s.account.bearer === "subaccount" ? "The school" : "Kyshlox"} pays Paystack&apos;s fee. Online payment is {s.enabled ? "on" : "off"}.</>

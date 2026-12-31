@@ -865,7 +865,7 @@ export default function FeesPage() {
                     </td>
                     <td className="px-3 py-2 tabular whitespace-nowrap">{inv.invoice_number}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.amount)}
-                      {inv.discount > 0 && <span className="block text-xs text-ink-soft">{inv.scholarship ? "scholarship" : "less"} {ngn(inv.discount)}</span>}</td>
+                      {inv.discount > 0 && <span className="block whitespace-nowrap text-xs text-ink-soft">{inv.scholarship ? "scholarship" : "less"} {ngn(inv.discount)}</span>}</td>
                     <td className="px-3 py-2 text-right tabular">{ngn(inv.paid)}</td>
                     <td className={`px-3 py-2 text-right tabular font-medium ${inv.balance > 0 ? "text-sanction" : "text-ledger"}`}>
                       {inv.balance < 0 ? <>{ngn(-inv.balance)}<span className="block text-xs font-normal">in credit</span></> : ngn(inv.balance)}
@@ -878,12 +878,12 @@ export default function FeesPage() {
                         {inv.status.replace("_", " ")}
                       </span>
                       {(inv.overdue ?? 0) > 0
-                        ? <span className="mt-1 block text-xs text-sanction min-w-[8rem]"><b className="tabular">{ngn(inv.overdue!)}</b> overdue by {inv.days_overdue} day{inv.days_overdue === 1 ? "" : "s"}</span>
-                        : inv.next_due && <span className="mt-1 block text-xs text-ink-soft min-w-[8rem]"><span className="tabular">{ngn(inv.next_amount!)}</span> due by {nice(inv.next_due)}</span>}
+                        ? <span className="block text-xs text-sanction min-w-[13rem]"><b className="tabular">{ngn(inv.overdue!)}</b> overdue by {inv.days_overdue} day{inv.days_overdue === 1 ? "" : "s"}</span>
+                        : inv.next_due && <span className="block text-xs text-ink-soft min-w-[13rem]"><span className="tabular">{ngn(inv.next_amount!)}</span> due by {nice(inv.next_due)}</span>}
                       {inv.dates_from === "agreement" && inv.balance > 0 && <span className="block text-xs text-brass-ink">Extra time given</span>}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <div className="flex flex-col items-end gap-0.5">
+                      <div className="ml-auto flex w-max max-w-[14rem] flex-wrap justify-end gap-x-3">
                       {canEdit && inv.balance > 0 && (
                         <button onClick={() => openPay(inv)} disabled={busy !== null}
                                 className="text-ink underline underline-offset-2 hover:text-ink-soft disabled:opacity-50">

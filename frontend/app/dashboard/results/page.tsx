@@ -490,14 +490,14 @@ export default function ResultsPage() {
                     {!r.computed ? (
                     <tr className={i % 2 ? "bg-paper" : "bg-card"}>
                       <td className="px-3 py-2 text-ink-soft">—</td>
-                      <td className="px-3 py-2 sm:whitespace-nowrap">
+                      <td className="px-3 py-2 min-w-[8.5rem] sm:whitespace-nowrap">
                         <span className="tabular text-ink-soft block text-xs sm:inline sm:text-sm sm:mr-2">{r.admission_number}</span>
                         {r.name}
                       </td>
                       <td className="px-3 py-2 text-right text-ink-soft hidden sm:table-cell">—</td>
                       <td className="px-3 py-2 text-right text-ink-soft hidden sm:table-cell">—</td>
                       <td className="px-3 py-2 text-right text-ink-soft">—</td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 whitespace-nowrap">
                         <Badge tone="warning">Not computed</Badge>
                       </td>
                       <td className="px-3 py-2 text-right text-ink-soft text-xs">—</td>
@@ -506,18 +506,18 @@ export default function ResultsPage() {
                     ) : (
                     <>
                     <tr className={i % 2 ? "bg-paper" : "bg-card"}>
-                      <td className="px-3 py-2 tabular font-medium">
+                      <td className="px-3 py-2 tabular font-medium whitespace-nowrap">
                         {ordinal(r.position)}
                         <span className="text-ink-soft font-normal"> / {r.class_size}</span>
                       </td>
-                      <td className="px-3 py-2 sm:whitespace-nowrap">
+                      <td className="px-3 py-2 min-w-[8.5rem] sm:whitespace-nowrap">
                         <span className="tabular text-ink-soft block text-xs sm:inline sm:text-sm sm:mr-2">{r.admission_number}</span>
                         {r.name}
                       </td>
                       <td className="px-3 py-2 text-right tabular hidden sm:table-cell">{r.subjects_count}</td>
                       <td className="px-3 py-2 text-right tabular hidden sm:table-cell">{r.grand_total}</td>
                       <td className="px-3 py-2 text-right tabular">{r.average}%</td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 whitespace-nowrap">
                         {r.is_published ? (
                           <Badge tone="success">Published</Badge>
                         ) : r.approval_status === "approved" ? (

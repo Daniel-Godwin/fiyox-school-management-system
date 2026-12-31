@@ -153,7 +153,7 @@ export default function PayrollPage() {
                 const ded = e ? Number(e.deduction) || 0 : s.deduction;
                 return (
                   <tr key={s.staff_user_id} className={i % 2 ? "bg-paper/50" : ""}>
-                    <td className="px-3 py-2">{s.name} <span className="text-ink-soft text-xs">· {ROLE_LABEL[s.role] ?? s.role}</span></td>
+                    <td className="px-3 py-2 whitespace-nowrap">{s.name} <span className="text-ink-soft text-xs">· {ROLE_LABEL[s.role] ?? s.role}</span></td>
                     <td className="px-3 py-2">{canEdit ? <input type="number" className={`${field} w-28`} value={e ? e.gross : String(s.gross)} onChange={ev => edit(s.staff_user_id, "gross", ev.target.value)} /> : Number(s.gross).toLocaleString("en-NG")}</td>
                     <td className="px-3 py-2">{canEdit ? <input type="number" className={`${field} w-24`} value={e ? e.deduction : String(s.deduction)} onChange={ev => edit(s.staff_user_id, "deduction", ev.target.value)} /> : Number(s.deduction).toLocaleString("en-NG")}</td>
                     <td className="px-3 py-2 text-right tabular font-medium">{naira(gross - ded)}</td>
