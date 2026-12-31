@@ -45,8 +45,8 @@ class ExamIn(BaseModel):
     source: str = "manual"
     pool_size: int = Field(0, ge=0, le=200)
     difficulty_ratio: dict = Field(default_factory=dict)
-    # anti-cheat
-    proctored: bool = False
+    # anti-cheat: on for a test that counts, unless the teacher turns it off
+    proctored: bool | None = None
     max_violations: int = Field(3, ge=1, le=20)
 
 
@@ -168,9 +168,15 @@ class BankSummary(BaseModel):
     total: int = 0
 
 
-class ViolationIn(BaseModel):
-    kind: str = "tab_switch"     # tab_switch | blur | fullscreen_exit | ...
-    detail: str = ""
+class WatchEvent(BaseModel):
+    id: str = Field(min_length=8, max_length=36)       # made on the device
+    kind: str = Field(max_length=24)
+    detail: str = Field("", max_length=120)
+    ago: float = Field(0, ge=0, le=86400, allow_inf_nan=False)   # seconds since it happened
+
+
+class EventsIn(BaseModel):
+    events: list[WatchEvent] = Field(min_length=1, max_length=100)
 
 
 class ExtendIn(BaseModel):

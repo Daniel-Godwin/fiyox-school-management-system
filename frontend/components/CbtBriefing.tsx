@@ -7,7 +7,7 @@ export type Briefing = {
   id: string; title: string; subject_name: string | null; instructions: string; question_count: number; total_marks: number;
   duration_minutes: number; minutes_now: number; attempts_left: number; max_attempts: number; proctored: boolean; max_violations: number;
   shows_score: boolean; opens_at: string | null; closes_at: string | null; cannot_start: "not_yet" | "closed" | "used" | null;
-  in_progress: string | null; last_attempt_id: string | null;
+  in_progress: string | null; elsewhere: boolean; last_attempt_id: string | null;
 };
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 
@@ -24,6 +24,9 @@ export default function CbtBriefing({ b, busy, onStart }: { b: Briefing; busy: b
           <h1 className="display text-xl sm:text-2xl font-bold break-words">{b.title}</h1>
           {b.subject_name && <p className="text-ink-soft">{b.subject_name}</p>}
         </header>
+        {b.elsewhere && !stop && (
+          <p className="rounded-lg border border-sanction/40 bg-sanction/5 p-3 text-sm"><b>This test is open on another device.</b> Go on writing there. Trying to open it here is recorded as a warning. If that device has stopped working, tell your teacher first.</p>
+        )}
         <dl className="grid grid-cols-3 divide-x divide-line rounded-lg border border-line text-center">
           {facts.map(([n, what]) => (
             <div key={what} className="flex flex-col-reverse py-3"><dt className="text-sm text-ink-soft">{what}</dt><dd className="text-xl font-bold tabular">{n}</dd></div>
@@ -38,8 +41,10 @@ export default function CbtBriefing({ b, busy, onStart }: { b: Briefing; busy: b
           {b.max_attempts > 1 && !b.in_progress && <li>You can take this test {b.attempts_left} more time{b.attempts_left === 1 ? "" : "s"}.</li>}
           {!b.shows_score && <li>Your score appears after it is approved.</li>}
           {b.proctored && <>
-            <li>The test opens in full screen. Copying, pasting and right-clicking are off, and your name and the time are shown across the page.</li>
-            <li>Leaving the test and taking screenshots are recorded. At {b.max_violations} warning{b.max_violations === 1 ? "" : "s"} the test is submitted.</li>
+            <li><b>This test is watched.</b> It opens in full screen, with your name and the time across the page.</li>
+            <li>Do not copy, paste, right-click, print or take screenshots. After {b.max_violations - 1} warnings, the next one submits your test.</li>
+            <li>Do not open another tab or app. After {b.max_violations - 1} warnings, the next one locks your test until your teacher unlocks it.</li>
+            <li>Use one device only. Switch off notifications and calls if you can.</li>
           </>}
         </ul>
         {stop ? <p className="rounded-lg border border-line bg-paper p-3 text-sm font-medium">{stop}</p> : (

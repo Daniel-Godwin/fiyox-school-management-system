@@ -23,7 +23,7 @@ from app.models.results import AssessmentComponent
 from app.models.school import Role, User
 from app.models.student import Student
 from app.schemas import ApproveScoresIn, KeyIn, LateIn, MarkIn, ReturnScoresIn, SendScoresIn
-from app.services import cbt_scores as rules
+from app.services import cbt_scores as rules, cbt_watch as watch
 from app.services.analytics import PASS_MARK
 
 router = APIRouter(prefix="/api/cbt", tags=["cbt"])
@@ -159,6 +159,27 @@ async def exam_results(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
             "can_reopen": ex.scores_status == SCORES_APPROVED and user.role in APPROVERS,
             "shown_at_once": rules.score_open(ex) and ex.scores_status != SCORES_APPROVED,
         },
+    }
+
+
+@router.get("/exams/{exam_id}/worth-a-look")
+async def worth_a_look(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
+    """Papers that are too alike, too fast, or written on one device. Reasons to
+    look and to ask, never a verdict."""
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    if user.role == Role.TEACHER:
+        await _assert_can_manage(db, user, school_id, ex)
+    attempts = [a for a in await _attempts(db, ex) if a.status == ATTEMPT_SUBMITTED]
+    best = rules.best_of(attempts)
+    papers = {sid: await rules.paper_of(db, ex, a) for sid, a in best.items()}
+    names = {s.id: f"{s.first_name} {s.last_name}".strip() for s in (await db.execute(
+        select(Student).where(Student.id.in_(list(best))))).scalars()}
+    return {
+        "alike": [{**x, "students": [names.get(i, "—") for i in x["students"]]}
+                  for x in watch.alike(papers, best)],
+        "fast": [{**x, "student": names.get(x["student"], "—")} for x in watch.too_fast(best)],
+        "one_device": [sorted(names.get(i, "—") for i in s) for s in watch.one_device(attempts)],
     }
 
 

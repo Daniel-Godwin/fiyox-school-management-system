@@ -8,6 +8,7 @@ import { failure } from "@/lib/approvals";
 import { classWith, num, type Results, type Row } from "@/lib/cbt";
 import CbtPaper from "@/components/CbtPaper";
 import CbtRelease from "@/components/CbtRelease";
+import CbtWorthALook from "@/components/CbtWorthALook";
 import { LoadingPage } from "@/components/Loading";
 import { Kpi } from "@/components/Panels";
 import { Badge, EmptyState, PageHeader } from "@/components/ui";
@@ -60,6 +61,8 @@ export default function CBTResults() {
         </div>
 
         <CbtRelease data={data} onChanged={load} />
+
+        <CbtWorthALook examId={id} />
 
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
           {data.rows.map((r) => {

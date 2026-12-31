@@ -6,11 +6,13 @@ import { api, ApiError, currentUserId } from "@/lib/api";
 export type Option = { id: string; text: string };
 export type Question = { id: string; type: string; text: string; marks: number; options: Option[] };
 export type Started = {
-  attempt_id: string;
+  attempt_id: string; student: string;
   exam: { id: string; title: string; instructions: string; duration_minutes: number; total_marks: number; proctored?: boolean; max_violations?: number };
-  deadline_at: string; server_now: string; violation_count?: number;
+  deadline_at: string; server_now: string; watch: Standing | null;
   saved_answers: Record<string, unknown>; questions: Question[];
 };
+/** What the server has counted in a watched sitting. */
+export type Standing = { copies: number; leaves: number; devices: number; limit: number; locked: boolean; ended: boolean };
 /** What a student may know about a finished sitting. */
 export type Seen = {
   state: "writing" | "waiting" | "withheld" | "shown"; late_waiting?: boolean;
@@ -19,24 +21,31 @@ export type Seen = {
 type Answers = Record<string, unknown>;
 /** Changes on every tap, so it is kept apart from the questions, which do not. */
 type Work = { answers: Answers; unsent: string[]; flagged: string[]; at: number };
+type Event = { id: string; kind: string; detail: string; at: number };
 type Clock = { deadline: number; server: number; mono: number; ahead: number };
 export type Net = "saved" | "saving" | "offline" | "signin";
 
 // each person's own, on a computer that a whole class may share
-const key = (exam: string, part: "paper" | "work") => `fiyox_cbt_${currentUserId()}_${exam}_${part}`;
-function read<T>(exam: string, part: "paper" | "work"): T | null {
+type Part = "paper" | "work" | "watch";
+const key = (exam: string, part: Part) => `fiyox_cbt_${currentUserId()}_${exam}_${part}`;
+function read<T>(exam: string, part: Part): T | null {
   try { return JSON.parse(localStorage.getItem(key(exam, part)) ?? "null") as T | null; } catch { return null; }
 }
-function write(exam: string, part: "paper" | "work", value: unknown) {
+function write(exam: string, part: Part, value: unknown) {
   try { localStorage.setItem(key(exam, part), JSON.stringify(value)); } catch { /* full or switched off: the server still gets every answer */ }
 }
-export function forget(exam: string) {
-  try { localStorage.removeItem(key(exam, "paper")); localStorage.removeItem(key(exam, "work")); } catch { /* nothing was kept */ }
-}
+function drop(exam: string, part: Part) { try { localStorage.removeItem(key(exam, part)); } catch { /* nothing was kept */ } }
+/** Done with this test here. What was seen goes separately; see sendEvents. */
+export function forget(exam: string) { drop(exam, "paper"); drop(exam, "work"); }
 
 /** The test as it was left on this device, for when there is no internet. */
 export type Kept = { started: Started; ahead: number | null };     // null: fresh from the server
 export const kept = (exam: string) => read<Kept>(exam, "paper");
+/** The newest count, so a refresh without internet does not forgive a warning. */
+export function keepStanding(exam: string, watch: Standing) {
+  const p = kept(exam);
+  if (p) write(exam, "paper", { ...p, started: { ...p.started, watch } } satisfies Kept);
+}
 
 export function answered(v: unknown): boolean {
   return Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined && String(v).trim() !== "";
@@ -44,12 +53,58 @@ export function answered(v: unknown): boolean {
 
 /** A slow network must not hold a test for minutes. */
 const patience = () => typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(20_000) : undefined;
-const post = <T,>(url: string, body: object) => api<T>(url, { method: "POST", body: JSON.stringify(body), signal: patience() });
+let device = "";
+/** A random name this browser gives itself, so one test stays on one device. */
+function deviceName(): string {
+  if (device) return device;
+  try { device = localStorage.getItem("fiyox_device") ?? ""; } catch { /* storage is off: a name for this visit */ }
+  if (!device) {
+    device = newId();
+    try { localStorage.setItem("fiyox_device", device); } catch { /* as above */ }
+  }
+  return device;
+}
+const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID()
+  : Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10).padEnd(8, "0")).join("");
+/** Any call a student's test makes, with the device's name on it. */
+export const cbt = <T,>(url: string, init: RequestInit = {}) => api<T>(url, { ...init, headers: { "X-Fiyox-Device": deviceName() } });
+const post = <T,>(url: string, body: object, init: RequestInit = {}) =>
+  cbt<T>(url, { method: "POST", body: JSON.stringify(body), signal: patience(), ...init });
+
+/** What the device saw in a watched test, kept until the server has it, so
+ *  turning the internet off hides nothing. */
+type Watched = { attempt: string; events: Event[] };
+const watched = (exam: string) => read<Watched>(exam, "watch");
+export const waiting = (exam: string, attempt: string) => { const w = watched(exam); return w?.attempt === attempt ? w.events : []; };
+export function keepEvent(exam: string, attempt: string, kind: string, detail = "") {
+  write(exam, "watch", { attempt, events: [...waiting(exam, attempt), { id: newId(), kind, detail, at: Date.now() }].slice(-300) } satisfies Watched);
+}
+/** Send them. Null when there was nothing to send or no answer. */
+export async function sendEvents(exam: string, leaving = false): Promise<Standing | null> {
+  const w = watched(exam);
+  if (!w?.events.length) return null;
+  const batch = w.events.slice(0, 100);
+  try {
+    const r = await post<Standing>(`/api/cbt/attempts/${w.attempt}/events`, {
+      events: batch.map((e) => ({ id: e.id, kind: e.kind, detail: e.detail, ago: Math.min(86_400, Math.max(0, (Date.now() - e.at) / 1000)) })),
+    }, leaving ? { keepalive: true, signal: undefined } : {});
+    const now = watched(exam);
+    if (now) {
+      const events = now.events.filter((e) => !batch.some((b) => b.id === e.id));
+      if (events.length) write(exam, "watch", { ...now, events }); else drop(exam, "watch");
+    }
+    return r;
+  } catch (e) {
+    if (e instanceof ApiError && [403, 404, 409, 422].includes(e.status)) drop(exam, "watch");      // it will never be taken
+    return null;
+  }
+}
 
 /** Send answers left on this device for a test that has ended meanwhile. The
  *  server counts them, holds them for the teacher, or refuses them. Null when
  *  nothing was left or there is no internet. */
 export async function sendLeftOver(exam: string): Promise<(Seen & { attempt_id: string }) | null> {
+  await sendEvents(exam);
   const paper = kept(exam), work = read<Work>(exam, "work");
   if (!paper) return null;
   const url = `/api/cbt/attempts/${paper.started.attempt_id}`;
@@ -63,9 +118,9 @@ export async function sendLeftOver(exam: string): Promise<(Seen & { attempt_id: 
   }
 }
 
-type Beat = { late: boolean; deadline_at: string; server_now: string };
+type Beat = { late: boolean; deadline_at: string; server_now: string; watch: Standing | null };
 
-export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (minutes: number) => void) {
+export function useSitting(first: Kept, on: { done: (r: Seen) => void; moreTime: (minutes: number) => void; standing: (s: Standing) => void; moved: () => void }) {
   const { started } = first;
   const exam = started.exam.id, attempt = started.attempt_id;
   const url = `/api/cbt/attempts/${attempt}`;
@@ -87,8 +142,8 @@ export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (
   const [sending, setSending] = useState<null | "time" | "student">(null);
 
   // the newest values, for timers and requests that outlive a render
-  const now = useRef({ work, sending, onDone, onMoreTime });
-  useEffect(() => { now.current.onDone = onDone; now.current.onMoreTime = onMoreTime; });
+  const now = useRef({ work, sending, on });
+  useEffect(() => { now.current.on = on; });
   const clock = useRef<Clock>({ deadline: 0, server: 0, mono: 0, ahead: 0 });
   const busy = useRef(false), over = useRef(false), tries = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -107,8 +162,8 @@ export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (
   const setClock = useCallback((deadline: string, server: string) => {
     const d = Date.parse(deadline), s = Date.parse(server), had = clock.current.deadline;
     clock.current = { deadline: d, server: s, mono: performance.now(), ahead: Date.now() - s };
-    write(exam, "paper", { started: { ...started, deadline_at: deadline }, ahead: clock.current.ahead } satisfies Kept);
-    if (had && d > had + 1000) now.current.onMoreTime(Math.round((d - had) / 60_000));
+    write(exam, "paper", { started: { ...started, deadline_at: deadline, watch: kept(exam)?.started.watch ?? started.watch }, ahead: clock.current.ahead } satisfies Kept);
+    if (had && d > had + 1000) now.current.on.moreTime(Math.round((d - had) / 60_000));
   }, [exam, started]);
 
   const done = useCallback((r: Seen) => {
@@ -116,11 +171,14 @@ export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (
     over.current = true;
     clearTimeout(later.current);
     forget(exam);
-    now.current.onDone(r);
+    now.current.on.done(r);
   }, [exam]);
   /** The sitting was ended by the teacher, by the clock or on another device. */
   const endedElsewhere = useCallback(async () => {
-    try { done(await api<Seen>(url, { signal: patience() })); } catch {
+    try {
+      const r = await cbt<Seen>(url, { signal: patience() });
+      if (r.state !== "writing") done(r);
+    } catch {
       clearTimeout(later.current);
       later.current = setTimeout(() => { if (!over.current) endedRef.current(); }, 5000);
     }
@@ -130,6 +188,12 @@ export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (
 
   const failed = useCallback((e: unknown, again: () => void) => {
     if (over.current) return;
+    if (e instanceof ApiError && e.code === "other_device") {
+      over.current = true;
+      clearTimeout(later.current);
+      now.current.on.moved();
+      return;
+    }
     if (e instanceof ApiError && e.status === 409) { endedElsewhere(); return; }
     setNet(e instanceof ApiError && e.status === 401 ? "signin" : "offline");
     clearTimeout(later.current);
@@ -149,6 +213,7 @@ export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (
       tries.current = 0;
       if (r.late) { await endedElsewhere(); return; }
       setClock(r.deadline_at, r.server_now);
+      if (r.watch) now.current.on.standing(r.watch);
       change((w) => ({ ...w, unsent: w.unsent.filter((id) => !(id in sent) || (w.answers[id] ?? null) !== sent[id]) }));
       const more = now.current.work.unsent.length > 0;
       setNet(more ? "saving" : "saved");
@@ -223,6 +288,15 @@ export function useSitting(first: Kept, onDone: (r: Seen) => void, onMoreTime: (
     submit: () => hand("student"),
     /** Changed their mind while the answers could not be sent. */
     goOn() { if (sending === "student") { now.current.sending = null; setSending(null); clearTimeout(later.current); saveRef.current(); } },
+    save: () => { if (!over.current) saveRef.current(); },
+    /** Give answers on their way a moment to arrive, before something that
+     *  may end the test. */
+    async catchUp() {
+      for (let i = 0; i < 10 && !over.current && now.current.work.unsent.length; i++) {
+        saveRef.current();
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    },
     end: () => { if (!over.current) endedElsewhere(); },
   };
 }

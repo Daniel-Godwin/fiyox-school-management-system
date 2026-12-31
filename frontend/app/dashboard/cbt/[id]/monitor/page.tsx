@@ -1,23 +1,26 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { ask } from "@/components/Ask";
 import { LoadingPage } from "@/components/Loading";
+import Panel from "@/components/Panel";
+import { PageHeader, Badge } from "@/components/ui";
+import { isWarning, kindLabel } from "@/lib/watchWords";
 
 type Row = {
   student_id: string; name: string; attempt_id: string | null;
   status: "not_started" | "in_progress" | "submitted";
   answered: number; total: number; remaining: number | null;
-  violations: number; flagged: boolean;
+  violations: number; flagged: boolean; copies?: number; leaves?: number; devices?: number; locked?: boolean; device_blocked?: boolean;
 };
 type Monitor = {
-  exam: { id: string; title: string; duration_minutes: number; proctored: boolean };
+  exam: { id: string; title: string; duration_minutes: number; proctored: boolean; max_violations: number };
   server_now: string;
-  counts: { total: number; in_progress: number; submitted: number; not_started: number; flagged: number };
+  counts: { total: number; in_progress: number; submitted: number; not_started: number; flagged: number; locked: number };
   students: Row[];
 };
 
@@ -27,20 +30,11 @@ function clock(sec: number | null) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-const STATUS: Record<string, { label: string; cls: string }> = {
-  not_started: { label: "Not started", cls: "bg-line text-ink-soft" },
-  in_progress: { label: "In progress", cls: "bg-brass/15 text-brass-ink" },
-  submitted: { label: "Submitted", cls: "bg-ledger/10 text-ledger" },
-};
+const STATUS = {
+  not_started: ["Not started", "neutral"], in_progress: ["Writing", "warning"], submitted: ["Submitted", "success"],
+} as const;
 
 type Violation = { kind: string; detail: string; at: string };
-const KIND: Record<string, string> = {
-  tab_switch: "Left the test (tab / app switch)",
-  blur: "Window lost focus",
-  screenshot: "Screenshot attempt",
-  fullscreen_exit: "Exited full screen",
-};
-function kindLabel(k: string) { return KIND[k] ?? k.replace(/_/g, " "); }
 function when(iso: string) {
   try { return new Date(iso).toLocaleTimeString(); } catch { return iso; }
 }
@@ -73,8 +67,8 @@ export default function ProctorMonitor() {
   const [mon, setMon] = useState<Monitor | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [openLog, setOpenLog] = useState<string | null>(null);
-  const [logs, setLogs] = useState<Record<string, Violation[]>>({});
+  const [openLog, setOpenLog] = useState<Row | null>(null);
+  const [log, setLog] = useState<Violation[] | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async () => {
@@ -115,13 +109,23 @@ export default function ProctorMonitor() {
     finally { setBusy(null); }
   }
 
-  async function toggleLog(attemptId: string) {
-    if (openLog === attemptId) { setOpenLog(null); return; }
-    setOpenLog(attemptId);
+  async function openLogOf(r: Row) {
+    setOpenLog(r);
+    setLog(null);
     try {
-      const r = await api<{ violations: Violation[] }>(`/api/cbt/attempts/${attemptId}/violations`);
-      setLogs((m) => ({ ...m, [attemptId]: r.violations }));
-    } catch (e) { err(e instanceof ApiError ? e.message : "Could not load the log"); }
+      setLog((await api<{ violations: Violation[] }>(`/api/cbt/attempts/${r.attempt_id}/violations`)).violations);
+    } catch (e) { err(e instanceof ApiError ? e.message : "Could not load the record"); setOpenLog(null); }
+  }
+
+  async function open(r: Row, what: "unlock" | "allow-device") {
+    if (what === "allow-device" && !await ask(`Let ${r.name} use another device?\n\nThe next device they open the test on takes over, with the answers saved so far. The first device stops.`, { yes: "Allow" })) return;
+    setBusy(r.attempt_id);
+    try {
+      await api(`/api/cbt/attempts/${r.attempt_id}/${what}`, { method: "POST" });
+      ok(what === "unlock" ? `${r.name} can go on writing` : `${r.name} can now open the test on another device`);
+      await load();
+    } catch (e) { err(e instanceof ApiError ? e.message : "Could not do that. Try again."); }
+    finally { setBusy(null); }
   }
 
   async function forceSubmit(attemptId: string, name: string) {
@@ -145,123 +149,69 @@ export default function ProctorMonitor() {
   }
   if (!mon) return <LoadingPage />;
 
-  const stat = (n: number, l: string, c: string) => (
-    <div className="rounded-lg border border-line bg-card px-4 py-3 text-center">
-      <div className="text-2xl font-bold" style={{ color: c }}>{n}</div>
-      <div className="text-xs text-ink-soft">{l}</div>
-    </div>
-  );
-
+  const c = mon.counts;
+  const needs = (r: Row) => r.locked || r.device_blocked ? 0 : r.status === "in_progress" ? 1 : r.status === "submitted" ? 2 : 3;
+  const rows = [...mon.students].sort((a, b) => needs(a) - needs(b));       // who needs the teacher comes first
+  const link = "text-sm font-medium underline underline-offset-2 disabled:opacity-50";
   return (
     <div className="max-w-4xl space-y-5">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold break-words">{mon.exam.title}</h1>
-          <p className="text-ink-soft text-sm mt-1">
-            Live monitor · refreshes automatically
-            {mon.exam.proctored && <span className="text-sanction"> · proctored</span>}
-          </p>
-        </div>
-        <div className="shrink-0 self-start flex items-center gap-2">
-          <button onClick={exportLog} disabled={busy === "export"}
-                  className="btn-secondary">
-            {busy === "export" ? "Exporting…" : "Export log (CSV)"}
-          </button>
-          <Link href={`/dashboard/cbt/${id}/results`}
-                className="rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-ink">
-            Results
-          </Link>
-        </div>
-      </header>
+      <Link href="/dashboard/cbt" className="text-sm text-ink-soft hover:underline">← All tests</Link>
+      <PageHeader title={mon.exam.title} subtitle={mon.exam.proctored ? "Watched test. This page follows it by itself." : "This page follows the test by itself. This test is not watched for cheating."}
+        actions={<>
+          <button onClick={exportLog} disabled={busy === "export"} className="btn-secondary btn-sm">{busy === "export" ? "Saving…" : "Save the record"}</button>
+          <Link href={`/dashboard/cbt/${id}/results`} className="btn-secondary btn-sm">Results</Link>
+        </>} />
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {stat(mon.counts.total, "Students", "#0b1f3a")}
-        {stat(mon.counts.in_progress, "In progress", "#c8a24b")}
-        {stat(mon.counts.submitted, "Submitted", "#1e7a4f")}
-        {stat(mon.counts.not_started, "Not started", "#274264")}
-        {stat(mon.counts.flagged, "Flagged", "#b4232a")}
-      </div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 text-sm">
+        {([["Writing", c.in_progress], ["Submitted", c.submitted], ["Not started", c.not_started], ["With warnings", c.flagged], ["Locked", c.locked]] as const).map(([l, n]) => (
+          <div key={l} className="flex items-baseline gap-1.5"><dd className={`text-lg font-bold tabular ${l === "Locked" && n > 0 ? "text-sanction" : ""}`}>{n}</dd><dt className="text-ink-soft">{l}</dt></div>
+        ))}
+      </dl>
 
-      <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="table-premium w-full text-sm">
-          <thead className="bg-paper text-ink-soft text-left">
-            <tr>
-              <th className="px-3 py-2 font-medium">Student</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium text-right">Progress</th>
-              <th className="px-3 py-2 font-medium text-right">Time left</th>
-              <th className="px-3 py-2 font-medium text-right">Flags</th>
-              <th className="px-3 py-2 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {mon.students.map((r) => (
-              <React.Fragment key={r.student_id}>
-              <tr className={`border-t border-line ${r.flagged ? "bg-sanction/5" : ""}`}>
-                <td className="px-3 py-2 font-medium">{r.name}</td>
-                <td className="px-3 py-2">
-                  <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS[r.status].cls}`}>
-                    {STATUS[r.status].label}
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-right tabular">
-                  {r.status === "not_started" ? "—" : `${r.answered}/${r.total}`}
-                </td>
-                <td className={`px-3 py-2 text-right tabular ${r.remaining !== null && r.remaining <= 60 ? "text-sanction font-semibold" : ""}`}>
-                  {clock(r.remaining)}
-                </td>
-                <td className="px-3 py-2 text-right">
-                  {r.violations > 0 && r.attempt_id
-                    ? <button onClick={() => toggleLog(r.attempt_id!)}
-                              className="text-sanction font-semibold underline underline-offset-2">
-                        {r.violations} {openLog === r.attempt_id ? "▴" : "▾"}
-                      </button>
-                    : <span className="text-ink-soft">0</span>}
-                </td>
-                <td className="px-3 py-2 text-right whitespace-nowrap">
-                  {r.status === "in_progress" && r.attempt_id ? (
-                    <>
-                      <button onClick={() => extend(r.attempt_id!)} disabled={busy === r.attempt_id}
-                              className="text-ink underline underline-offset-2 text-xs mr-3 disabled:opacity-50">
-                        +5 min
-                      </button>
-                      <button onClick={() => forceSubmit(r.attempt_id!, r.name)} disabled={busy === r.attempt_id}
-                              className="text-sanction underline underline-offset-2 text-xs disabled:opacity-50">
-                        Submit now
-                      </button>
-                    </>
-                  ) : <span className="text-ink-soft text-xs">—</span>}
-                </td>
-              </tr>
-              {openLog === r.attempt_id && (
-                <tr className="bg-sanction/5 border-t border-line">
-                  <td colSpan={6} className="px-3 py-2">
-                    {!logs[r.attempt_id!] ? (
-                      <p className="text-xs text-ink-soft">Loading log…</p>
-                    ) : logs[r.attempt_id!].length === 0 ? (
-                      <p className="text-xs text-ink-soft">No detailed events recorded.</p>
-                    ) : (
-                      <ul className="text-xs text-ink-soft space-y-1">
-                        {logs[r.attempt_id!].map((v, i) => (
-                          <li key={i} className="flex items-center gap-2">
-                            <span className="text-sanction">●</span>
-                            <span className="font-medium text-ink">{kindLabel(v.kind)}</span>
-                            <span>· {when(v.at)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                </tr>
-              )}
-              </React.Fragment>
-            ))}
-            {mon.students.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-6 text-center text-ink-soft">No students in this class.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {rows.length === 0 ? <p className="text-sm text-ink-soft">No students in this class.</p> : (
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+          {rows.map((r) => {
+            const [label, tone] = STATUS[r.status], working = busy === r.attempt_id, writing = r.status === "in_progress";
+            return (
+              <li key={r.student_id} className={`px-4 py-2.5 text-sm ${r.locked || r.device_blocked ? "bg-sanction/5" : ""}`}>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <p className="min-w-0 grow basis-40 font-medium break-words">{r.name}</p>
+                  {writing && <p className="tabular text-ink-soft">{r.answered}/{r.total} answered</p>}
+                  {writing && <p className={`w-14 text-right font-semibold tabular ${r.remaining !== null && r.remaining <= 60 ? "text-sanction" : ""}`}>{clock(r.remaining)}</p>}
+                  {r.locked ? <Badge tone="danger">Locked</Badge> : <Badge tone={tone}>{label}</Badge>}
+                </div>
+                {r.violations > 0 && (
+                  <p className="mt-0.5 text-sanction">{[r.copies ? `Copying ${r.copies}` : "", r.leaves ? `Leaving ${r.leaves}` : "", r.devices ? `Second device ${r.devices}` : ""].filter(Boolean).join(", ") || `${r.violations} warning${r.violations === 1 ? "" : "s"}`}{" "}
+                    <button onClick={() => openLogOf(r)} className={`${link} ml-2 text-ink`}>See the record</button></p>
+                )}
+                {writing && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {r.locked && <button onClick={() => open(r, "unlock")} disabled={working} className="btn-primary btn-sm">Unlock</button>}
+                    {!!r.devices && <button onClick={() => open(r, "allow-device")} disabled={working} className={r.device_blocked ? "btn-primary btn-sm" : link}>Allow another device</button>}
+                    <button onClick={() => extend(r.attempt_id!)} disabled={working} className={link}>+5 minutes</button>
+                    <button onClick={() => forceSubmit(r.attempt_id!, r.name)} disabled={working} className={`${link} text-sanction`}>End test</button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {openLog && (
+        <Panel title={openLog.name} sub="Newest first" onClose={() => setOpenLog(null)}>
+          {!log ? <p className="text-sm text-ink-soft">Loading…</p> : (
+            <ul className="divide-y divide-line text-sm">
+              {log.map((v, i) => (
+                <li key={i} className="flex items-baseline justify-between gap-4 py-2">
+                  <span className={`min-w-0 break-words ${isWarning(v.kind) ? "font-medium text-sanction" : "text-ink-soft"}`}>{kindLabel(v.kind)}{v.detail && `. ${v.detail}`}</span>
+                  <time className="shrink-0 tabular text-ink-soft">{when(v.at)}</time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
     </div>
   );
 }
