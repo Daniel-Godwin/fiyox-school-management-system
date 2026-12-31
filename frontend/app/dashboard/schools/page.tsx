@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import SchoolPayouts from "@/components/SchoolPayouts";
+import SchoolTracker, { type Tracked } from "@/components/SchoolTracker";
+import Tabs, { useTab } from "@/components/Tabs";
 import { openSchoolAsAdmin } from "@/lib/session";
 import { useNotice, missing } from "@/components/Toast";
 import { ask, askText } from "@/components/Ask";
@@ -31,11 +33,6 @@ const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB",
 const erasureLetter = (s: ErasedSchool) =>
   `Fiyox confirms that all records of ${s.name} were permanently deleted from the live Fiyox system on ${longDate(s.erased_at)} (${s.records.toLocaleString("en-GB")} records). Backup copies made before that date are deleted automatically within 30 days of it. Reference: ${s.id}`;
 
-type DemoReq = {
-  id: string; school_name: string; contact_name: string; email: string;
-  phone: string | null; message: string | null; handled: boolean; created_at: string;
-};
-
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 }
@@ -59,21 +56,14 @@ export default function SchoolsConsole() {
   const [acctForm, setAcctForm] = useState({ role: "proprietor", first_name: "", last_name: "", email: "" });
 
   const [departed, setDeparted] = useState<{ closed: ClosedSchool[]; erased: ErasedSchool[] } | null>(null);
-  const [demoReqs, setDemoReqs] = useState<DemoReq[] | null>(null);
+  const [tracked, setTracked] = useState<Tracked[] | null>(null);
+  const [tab, setTab] = useTab(["schools", "requests"] as const);
 
   const loadDemos = useCallback(async () => {
-    try { setDemoReqs(await api<DemoReq[]>("/api/demo-requests")); }
-    catch { /* non-fatal */ }
-  }, []);
+    try { setTracked(await api<Tracked[]>("/api/demo-requests")); }
+    catch { setNotice({ kind: "err", text: "Could not load the requests." }); }
+  }, [setNotice]);
   useEffect(() => { loadDemos(); }, [loadDemos]);
-
-  async function toggleHandled(r: DemoReq) {
-    setBusy(true);
-    try {
-      await api(`/api/demo-requests/${r.id}?handled=${!r.handled}`, { method: "PATCH" });
-      await loadDemos();
-    } catch { /* non-fatal */ } finally { setBusy(false); }
-  }
 
   const load = useCallback(async () => {
     try { setSchools(await api<SchoolRow[]>("/api/schools")); }
@@ -243,6 +233,8 @@ export default function SchoolsConsole() {
     } finally { setBusy(false); }
   }
 
+  const waiting = tracked?.filter((r) => r.stage === "new").length ?? 0;
+
   return (
     <div className="max-w-6xl space-y-6">
       <header>
@@ -253,7 +245,14 @@ export default function SchoolsConsole() {
         </p>
       </header>
 
+      <Tabs label="Parts of Schools" value={tab} onChange={setTab} tabs={[
+        ["schools", "Schools"],
+        ["requests", waiting ? `Requests and onboarding (${waiting} new)` : "Requests and onboarding"],
+      ]} />
 
+      {tab === "requests" && <SchoolTracker rows={tracked} accounts={schools ?? []} reload={loadDemos} />}
+
+      {tab === "schools" && <>
       {/* create a school */}
       <section className="rounded-lg border border-line bg-card p-4 space-y-3">
         <p className="text-sm font-medium">Onboard a new school</p>
@@ -435,39 +434,7 @@ export default function SchoolsConsole() {
         </section>
       )}
 
-      {/* demo requests from the landing page */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
-          Demo requests {demoReqs ? `(${demoReqs.filter((d) => !d.handled).length} new)` : ""}
-        </h2>
-        {demoReqs && demoReqs.length === 0 && (
-          <p className="text-sm text-ink-soft">No demo requests yet.</p>
-        )}
-        {demoReqs && demoReqs.length > 0 && (
-          <div className="space-y-2">
-            {demoReqs.map((r) => (
-              <div key={r.id}
-                   className={`rounded-lg border p-3 ${r.handled ? "border-line bg-paper/50 opacity-70" : "border-brass/40 bg-brass/5"}`}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="font-medium">
-                    {r.school_name}
-                    <span className="ml-2 text-xs font-normal text-ink-soft">{r.created_at}</span>
-                  </div>
-                  <button onClick={() => toggleHandled(r)} disabled={busy}
-                          className="text-xs underline underline-offset-2 text-ink-soft hover:text-ink disabled:opacity-50">
-                    {r.handled ? "Mark as new" : "Mark handled"}
-                  </button>
-                </div>
-                <div className="mt-1 text-sm">
-                  {r.contact_name} · <a href={`mailto:${r.email}`} className="text-ink underline underline-offset-2">{r.email}</a>
-                  {r.phone ? ` · ${r.phone}` : ""}
-                </div>
-                {r.message && <p className="mt-1 text-sm text-ink-soft">{r.message}</p>}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      </>}
 
       {/* add an account (principal / admin / bursar) to a school */}
       {accountFor && (

@@ -16,7 +16,7 @@ from app.services.erasure import school_owned_tables
 from tests.conftest import headers
 
 # tables that belong to the platform, not to a school
-PLATFORM_TABLES = {"schools", "demo_requests", "gateway_checks"}
+PLATFORM_TABLES = {"schools", "gateway_checks"}
 
 
 async def _fill_every_table(ids):
