@@ -2,7 +2,7 @@ import { api, me } from "@/lib/api";
 
 /** Who last chose "Remember me" on this device: what the sign-in page greets
  *  them with. Never a password or a token. */
-export type Remembered = { fullName: string; email: string; schoolName?: string };
+export type Remembered = { fullName: string; email: string; schoolName?: string; photo?: string };
 const KEY = "fiyox-remembered";
 
 let last: string | null = null;
@@ -36,7 +36,18 @@ export async function remember() {
     const u = await me();
     // parents and students have no access to the school's settings, so no name for them
     const school = u.school_id ? await api<{ name: string }>("/api/schools/me").catch(() => null) : null;
-    const r: Remembered = { fullName: `${u.first_name} ${u.last_name}`.trim(), email: u.email, schoolName: school?.name };
-    localStorage.setItem(KEY, JSON.stringify(r));
+    const photo = await api<{ image: string | null }>("/api/auth/me/photo").catch(() => null);
+    keep({ fullName: `${u.first_name} ${u.last_name}`.trim(), email: u.email, schoolName: school?.name, photo: photo?.image ?? undefined });
   } catch { /* no greeting next time */ }
+}
+
+function keep(r: Remembered) {
+  try { localStorage.setItem(KEY, JSON.stringify(r)); } catch { /* storage full or unavailable */ }
+}
+
+/** The picture was changed: the greeting follows, if this device keeps one for this person. */
+export function rememberPhoto(image: string | null) {
+  const r = remembered();
+  if (!r) return;
+  void me().then((u) => { if (u.email === r.email) keep({ ...r, photo: image ?? undefined }); }).catch(() => {});
 }

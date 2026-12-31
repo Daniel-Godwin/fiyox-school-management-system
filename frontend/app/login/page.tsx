@@ -114,13 +114,14 @@ export default function LoginPage() {
       <div className="space-y-1.5">
         <Secure />
         {/* one place for both, so ticking the box moves nothing */}
-        <p>{keep && !known ? "Next time your name and email show here, never your password. Not for shared computers."
+        <p>{keep && !known ? "Next time your name, email and picture show here, never your password. Not for shared computers."
           : "Your school admin creates accounts. Use “Forgot password?” to reset yours by email."}</p>
       </div>}>
       <form ref={form} noValidate onSubmit={onSubmit} className="flex flex-col gap-[var(--gap)]">
         {/* one height for both greetings, so the boxes below stay where they are */}
         <div className="greet min-h-[8.75rem] text-center">
-          {known ? <Medal tone="ink">{initials}</Medal> : <Medal><Icon name="user" className="h-6 w-6" /></Medal>}
+          {known?.photo ? <img src={known.photo} alt="" className="mx-auto h-12 w-12 rounded-full object-cover ring-2 ring-white shadow" />
+            : known ? <Medal tone="ink">{initials}</Medal> : <Medal><Icon name="user" className="h-6 w-6" /></Medal>}
           <h1 className="display mt-2 text-[1.375rem] leading-7 font-bold text-ink break-words">{known ? `Welcome back, ${known.fullName.split(" ")[0]}` : "Sign in"}</h1>
           <p className="mt-0.5 text-sm text-slate-600">{known ? known.schoolName ?? "Sign in to your school." : "Welcome back — sign in to your school."}</p>
           {known && (
