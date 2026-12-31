@@ -382,11 +382,11 @@ export default function SchoolsConsole() {
       {/* schools that have left: delete their records, keep the proof */}
       {departed && (departed.closed.length > 0 || departed.erased.length > 0) && (
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
-            Closed schools ({departed.closed.length})
-          </h2>
           {departed.closed.length > 0 && (
             <>
+              <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
+                Closed schools ({departed.closed.length})
+              </h2>
               <p className="text-sm text-ink-soft">
                 Nobody can sign in to these schools, but their records are still stored. You can reopen a school until its records are deleted.
               </p>
@@ -416,20 +416,29 @@ export default function SchoolsConsole() {
             </>
           )}
           {departed.erased.length > 0 && (
-            <>
-              <h3 className="pt-2 text-sm font-medium">Deletion confirmations</h3>
-              <ul className="space-y-2">
+            <details>
+              <summary className="w-fit cursor-pointer py-1 text-sm text-ink-soft hover:text-ink">
+                Deletion confirmations ({departed.erased.length})
+              </summary>
+              <ul className="mt-2 rounded-lg border border-line bg-card divide-y divide-line">
                 {departed.erased.map((s) => (
-                  <li key={s.id} className="rounded-lg border border-line bg-paper/50 p-3">
-                    <p className="text-sm">{erasureLetter(s)}</p>
-                    <button onClick={() => copyLetter(s)}
-                            className="mt-2 text-xs underline underline-offset-2 text-ink-soft hover:text-ink">
-                      Copy for the school
-                    </button>
+                  <li key={s.id}>
+                    <details>
+                      <summary className="cursor-pointer px-4 py-2.5 text-sm break-words">
+                        {s.name} <span className="text-ink-soft">· records deleted {longDate(s.erased_at)}</span>
+                      </summary>
+                      <div className="px-4 pb-3">
+                        <p className="text-sm text-ink-soft break-words">{erasureLetter(s)}</p>
+                        <button type="button" onClick={() => copyLetter(s)}
+                                className="mt-2 text-xs underline underline-offset-2 text-ink-soft hover:text-ink">
+                          Copy for the school
+                        </button>
+                      </div>
+                    </details>
                   </li>
                 ))}
               </ul>
-            </>
+            </details>
           )}
         </section>
       )}
