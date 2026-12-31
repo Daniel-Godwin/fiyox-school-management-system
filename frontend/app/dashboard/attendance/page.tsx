@@ -312,8 +312,8 @@ function StudentRow({ student, mode, mark, onBoth, onSplit }: {
   const showSplit = mode === "split" || split || override;
 
   return (
-    <div className="px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-sm whitespace-nowrap">
           <span className="tabular-nums text-ink-soft mr-2">{student.admission_number}</span>
           {student.first_name} {student.last_name}
@@ -323,8 +323,8 @@ function StudentRow({ student, mode, mark, onBoth, onSplit }: {
         </span>
 
         {mode === "full_day" && !showSplit && (
-          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${student.first_name} attendance`}>
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+            <div className="contents" role="radiogroup" aria-label={`${student.first_name} attendance`}>
               {STATUSES.map((st) => (
                 <Pill key={st.value} active={am === st.value && pm === st.value}
                       on={st.on} onClick={() => onBoth(st.value)}>{st.label}</Pill>
@@ -373,7 +373,7 @@ function Pill({ active, on, onClick, compact, children }: {
   return (
     <button role="radio" aria-checked={active} onClick={onClick}
             className={`shrink-0 whitespace-nowrap rounded-full border font-medium transition-colors ${
-              compact ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-xs"} ${
+              compact ? "px-2 py-0.5 text-xs" : "px-2.5 py-0.5 text-xs sm:px-3"} ${
               active ? on : "border-line bg-white text-ink-soft hover:border-ink"}`}>
       {children}
     </button>

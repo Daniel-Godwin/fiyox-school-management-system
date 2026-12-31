@@ -455,18 +455,17 @@ export default function UsersPage() {
       {foundUsers.length === 0 && <p className="rounded-lg border border-dashed border-line p-6 text-sm text-ink-soft">{find ? "No account matches that search." : "No accounts of this kind yet."}</p>}
 
       {/* ---- phones: one card per account ---- */}
-      <ul className="md:hidden space-y-2">
+      <ul className="md:hidden divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
         {people.shown.map((u) => (
-          <li key={u.id} className="rounded-xl border border-line bg-card p-3">
+          <li key={u.id} className="px-3 pt-2">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="font-medium">{u.first_name} {u.last_name}{phoneBadge(u)}</p>
-                <p className="text-xs text-ink-soft break-all mt-0.5">{u.email}{emailBadge(u)}</p>
-                <p className="text-xs text-ink-soft mt-0.5">{ROLE_LABEL[u.role] ?? u.role}</p>
+                <p className="text-sm font-medium leading-snug">{u.first_name} {u.last_name} <span className="text-xs font-normal text-ink-soft">· {ROLE_LABEL[u.role] ?? u.role}</span>{phoneBadge(u)}</p>
+                <p className="text-xs text-ink-soft break-all">{u.email}{emailBadge(u)}</p>
               </div>
               <span className="shrink-0">{statusBadge(u)}</span>
             </div>
-            <div className="mt-2 pt-2 border-t border-line flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 text-[0.8125rem]">
               {rowActions(u)}
             </div>
           </li>
@@ -491,11 +490,11 @@ export default function UsersPage() {
                 <td className="px-3 py-2 whitespace-nowrap">
                   {u.first_name} {u.last_name}{phoneBadge(u)}
                 </td>
-                <td className="px-3 py-2">{u.email}{emailBadge(u)}</td>
+                <td className="px-3 py-2 xl:whitespace-nowrap">{u.email}{emailBadge(u)}</td>
                 <td className="px-3 py-2">{ROLE_LABEL[u.role] ?? u.role}</td>
                 <td className="px-3 py-2">{statusBadge(u)}</td>
                 <td className="px-3 py-2 text-right">
-                  <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+                  <div className="flex flex-wrap justify-end gap-x-3 xl:flex-nowrap xl:whitespace-nowrap">
                     {rowActions(u)}
                   </div>
                 </td>

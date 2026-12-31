@@ -70,7 +70,7 @@ function Line({ g }: { g: Group }) {
   const [open, setOpen] = useState(false);
   const e = g.entries[0], many = g.entries.length > 1;
   return (
-    <li className="flex gap-3 px-3 sm:px-4 py-3">
+    <li className="flex gap-3 px-3 sm:px-4 py-2">
       <span className="w-11 shrink-0 pt-0.5 text-xs tabular text-ink-soft">{time(e.at)}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm leading-snug break-words">

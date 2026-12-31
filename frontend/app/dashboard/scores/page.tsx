@@ -373,25 +373,25 @@ export default function ScoreEntryPage() {
           </div>
 
           {/* phone: one card per student so the name and its score boxes stay together */}
-          <div className="md:hidden space-y-3">
+          <div className="md:hidden divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
             {students.map((s) => (
-              <div key={s.id} className="rounded-lg border border-line bg-card p-3">
-                <div className="flex items-baseline justify-between gap-2 mb-3">
-                  <p className="font-medium leading-tight">
-                    {s.first_name} {s.last_name}
-                    <span className="block tabular text-xs text-ink-soft">{s.admission_number}</span>
+              <div key={s.id} className="px-3 py-2">
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <p className="text-sm font-medium leading-snug">
+                    {s.first_name} {s.last_name}{" "}
+                    <span className="tabular whitespace-nowrap text-xs font-normal text-ink-soft">{s.admission_number}</span>
                   </p>
                   <p className="text-sm text-ink-soft shrink-0">
                     Total <span className="tabular font-semibold text-ink">{totalFor(s.id)}</span>
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(4.7rem,1fr))] items-end gap-1.5">
                   {components.map((c) => {
                     const raw = cells[k(s.id, c.id)] ?? "";
                     const bad = isInvalid(c.id, raw);
                     return (
                       <label key={c.id} className="block">
-                        <span className="block text-xs text-ink-soft mb-1">
+                        <span className="mb-0.5 block text-[0.72rem] leading-tight text-ink-soft">
                           {c.name} <span className="opacity-60">/{c.max_score}</span>
                         </span>
                         <input

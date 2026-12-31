@@ -376,9 +376,9 @@ export default function StudentsPage() {
         )}
 
         {view === "left" && (
-          <ul className="mt-4 space-y-2">
+          <ul className="mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
             {list.shown.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-card p-3">
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2">
                 <div className="min-w-0 grow basis-56">
                   <p className="font-medium break-words">{s.first_name} {s.last_name}</p>
                   <p className="text-xs text-ink-soft mt-0.5">
@@ -412,15 +412,13 @@ export default function StudentsPage() {
 
         {view === "in" && <>
         {/* ---- phones: one tappable card per student (no sideways scroll) ---- */}
-        <ul className="md:hidden mt-4 space-y-2">
+        <ul className="md:hidden mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
           {list.shown.map((s) => {
             const on = selected.includes(s.id);
             return (
               <li
                 key={s.id}
-                className={`flex items-center gap-3 rounded-xl border bg-card p-3 ${
-                  on ? "border-brass bg-brass/5" : "border-line"
-                }`}
+                className={`flex items-center gap-3 px-3 py-1.5 ${on ? "bg-brass/10" : ""}`}
               >
                 <input
                   type="checkbox"
@@ -430,8 +428,8 @@ export default function StudentsPage() {
                   className="h-5 w-5 shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium leading-snug break-words">{s.first_name} {s.last_name}</p>
-                  <p className="text-xs text-ink-soft mt-0.5">
+                  <p className="text-sm font-medium leading-snug break-words">{s.first_name} {s.last_name}</p>
+                  <p className="text-xs text-ink-soft">
                     <span className="tabular">{s.admission_number}</span>
                     <span className="capitalize"> · {s.gender}</span>
                   </p>
@@ -443,7 +441,7 @@ export default function StudentsPage() {
             );
           })}
           {shown.length === 0 && (
-            <li className="rounded-xl border border-dashed border-line bg-card px-4 py-8 text-center text-ink-soft text-sm">
+            <li className="px-4 py-8 text-center text-ink-soft text-sm">
               {q ? "No student matches that search." : (role === "school_admin" ? "No students yet. Import a class list above to begin." : "No students yet.")}
             </li>
           )}

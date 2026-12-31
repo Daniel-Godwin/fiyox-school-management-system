@@ -431,6 +431,12 @@ html:has(.dash-canvas) :is(input:not([type="checkbox"], [type="radio"], [type="r
 html:has(.dash-canvas) :is(input, select, textarea).border-line { border-color: #cdd4de; }
 @layer base { input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea { background-color: #fff; } }
 html:has(.dash-canvas) :is(td, th) :is(input:not([type="checkbox"], [type="radio"]), select) { padding-inline: 0.45rem; }
+/* lists of names: close rows, so more people fit on the screen. Boxes keep
+   their full height under a finger (the touch rule below). */
+html:has(.dash-canvas) tbody > tr > td:not([colspan]) { padding-block: 0.3125rem; }
+@media (pointer: fine) {
+  html:has(.dash-canvas) tbody td :is(input:not([type="checkbox"], [type="radio"]), select) { min-height: 2rem; padding-block: 0.2rem; }
+}
 html:has(.dash-canvas) :is(input, select).rounded-r-none { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 html:has(.dash-canvas) :is(input, select).rounded-l-none { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 /* touch: 44px to press, and never under 16px or an iPhone zooms the page */

@@ -105,9 +105,9 @@ export default function AnnualReportsPage() {
           ) : (
             <>
               {/* phone: a card per student */}
-              <div className="md:hidden space-y-2">
+              <div className="md:hidden divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
                 {data.rows.map((r) => (
-                  <div key={r.student_id} className="rounded-xl border border-line bg-card p-3">
+                  <div key={r.student_id} className="px-3 py-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-medium truncate">
@@ -120,7 +120,7 @@ export default function AnnualReportsPage() {
                         <p className="text-xs text-ink-soft">{r.computed ? `${r.position} of ${data.class_size}` : "—"}</p>
                       </div>
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <p className="text-xs text-ink-soft tabular">
                         {data.terms.map((t, i) => `${t[0]}: ${pct(r.per_term[i])}`).join("  ·  ")}
                       </p>

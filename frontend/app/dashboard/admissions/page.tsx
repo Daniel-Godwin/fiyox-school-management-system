@@ -301,31 +301,29 @@ export default function AdmissionsPage() {
           {filter === "pending" ? "No decisions are awaiting approval." : "No applications here yet."}
         </p>
       ) : (
-        <div className="space-y-2">
-          {data.applicants.map((a) => {
-            return (
-            <div key={a.id} className="rounded-xl border border-line bg-card overflow-hidden">
-              <div className="flex items-center gap-2 px-3 py-3">
-                <input type="checkbox" aria-label={`Select ${a.name}`} checked={sel.has(a.id)}
-                       onChange={() => toggle(a.id)} className="h-4 w-4 shrink-0" />
-                <button onClick={() => { setOpenId(a.id); setAdmNo(""); setAdmArm(""); }}
-                        className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-x-3 gap-y-1.5 text-left">
-                  <div className="min-w-0">
-                    <p className="font-medium leading-snug break-words">{a.name} <span className="text-ink-soft text-xs">· {a.applying_class}</span></p>
-                    <p className="text-xs text-ink-soft"><span className="whitespace-nowrap">{a.application_number}</span> · <span className="whitespace-nowrap">{a.created_at}</span></p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {a.entrance_percent !== null && (
-                      <span className={`text-xs tabular font-medium ${a.entrance_percent >= 50 ? "text-ledger" : "text-sanction"}`}>{a.entrance_percent}%</span>
-                    )}
-                    {a.proposed_status ? <ProposedBadge s={a.proposed_status} /> : <Badge s={a.status} />}
-                  </div>
-                </button>
-              </div>
-
-            </div>
-          );})}
-        </div>
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-card">
+          {data.applicants.map((a) => (
+            <li key={a.id} className="flex items-center gap-2.5 px-3 hover:bg-paper/60">
+              <input type="checkbox" aria-label={`Select ${a.name}`} checked={sel.has(a.id)}
+                     onChange={() => toggle(a.id)} className="h-4 w-4 shrink-0" />
+              <button type="button" onClick={() => { setOpenId(a.id); setAdmNo(""); setAdmArm(""); }}
+                      className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 py-1.5 text-left sm:flex-nowrap sm:py-2">
+                <span className="min-w-0 flex-1 text-sm font-medium leading-snug break-words">
+                  {a.name} <span className="text-xs font-normal text-ink-soft">· {a.applying_class}</span>
+                </span>
+                <span className="order-last basis-full text-xs text-ink-soft sm:order-none sm:shrink-0 sm:basis-auto">
+                  <span className="whitespace-nowrap">{a.application_number}</span> · <span className="whitespace-nowrap">{a.created_at}</span>
+                </span>
+                <span className="flex shrink-0 items-center justify-end gap-2 sm:w-40">
+                  {a.entrance_percent !== null && (
+                    <span className={`text-xs tabular font-medium ${a.entrance_percent >= 50 ? "text-ledger" : "text-sanction"}`}>{a.entrance_percent}%</span>
+                  )}
+                  {a.proposed_status ? <ProposedBadge s={a.proposed_status} /> : <Badge s={a.status} />}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
 
       {autoOpen && (
