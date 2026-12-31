@@ -15,18 +15,21 @@ DATES = ("contacted_on", "training_on", "training_done_on", "pilot_started_on",
 
 
 def upgrade() -> None:
-    for name in DATES:
-        op.add_column("demo_requests", sa.Column(name, sa.Date()))
-    op.add_column("demo_requests", sa.Column("notes", sa.Text()))
-    op.add_column("demo_requests", sa.Column("checklist", sa.JSON()))
-    op.add_column("demo_requests", sa.Column("school_id", sa.String(36)))
-    op.create_foreign_key("fk_demo_requests_school_id", "demo_requests", "schools",
-                          ["school_id"], ["id"], ondelete="SET NULL")
-    op.create_unique_constraint("uq_demo_requests_school_id", "demo_requests", ["school_id"])
+    # batch: SQLite cannot add a constraint to a table; PostgreSQL alters it in place
+    with op.batch_alter_table("demo_requests") as t:
+        for name in DATES:
+            t.add_column(sa.Column(name, sa.Date()))
+        t.add_column(sa.Column("notes", sa.Text()))
+        t.add_column(sa.Column("checklist", sa.JSON()))
+        t.add_column(sa.Column("school_id", sa.String(36)))
+        t.create_foreign_key("fk_demo_requests_school_id", "schools",
+                             ["school_id"], ["id"], ondelete="SET NULL")
+        t.create_unique_constraint("uq_demo_requests_school_id", ["school_id"])
 
 
 def downgrade() -> None:
-    op.drop_constraint("uq_demo_requests_school_id", "demo_requests", type_="unique")
-    op.drop_constraint("fk_demo_requests_school_id", "demo_requests", type_="foreignkey")
-    for name in ("school_id", "checklist", "notes", *reversed(DATES)):
-        op.drop_column("demo_requests", name)
+    with op.batch_alter_table("demo_requests") as t:
+        t.drop_constraint("uq_demo_requests_school_id", type_="unique")
+        t.drop_constraint("fk_demo_requests_school_id", type_="foreignkey")
+        for name in ("school_id", "checklist", "notes", *reversed(DATES)):
+            t.drop_column(name)
