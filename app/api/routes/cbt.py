@@ -852,6 +852,51 @@ def _sitting_view(q, option_orders: dict) -> dict:
     return v
 
 
+def _allowed_until(ex: CBTExam, start: datetime) -> datetime:
+    """When a sitting begun now would end: its full length, or the closing time."""
+    end = start + timedelta(minutes=ex.duration_minutes)
+    return min(end, _utc(ex.closes_at)) if ex.closes_at else end
+
+
+@router.get("/exams/{exam_id}/briefing")
+async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]):
+    """What a student reads before the clock starts. Looking at it starts nothing."""
+    school_id = tenant_scope(user)
+    st = await _my_student(db, user, school_id)
+    ex = await _exam(db, school_id, exam_id)
+    await rules.settle(db, school_id, ex.id, st.id)
+    attempts = (await db.execute(select(CBTAttempt).where(
+        CBTAttempt.exam_id == ex.id, CBTAttempt.student_id == st.id)
+        .order_by(CBTAttempt.attempt_no))).scalars().all()
+    # another class's test is not this student's to read about
+    if (ex.arm_id != st.current_arm_id or ex.status == EXAM_DRAFT) and not attempts:
+        raise HTTPException(404, "Exam not found")
+    now = _now()
+    writing = next((a for a in attempts if a.status == ATTEMPT_IN_PROGRESS), None)
+    left = ex.max_attempts - len(attempts)
+    why = None
+    if writing is None:
+        if ex.opens_at and now < _utc(ex.opens_at) and ex.status == EXAM_PUBLISHED:
+            why = "not_yet"
+        elif not _open_now(ex, now) or ex.arm_id != st.current_arm_id:
+            why = "closed"
+        elif left <= 0:
+            why = "used"
+    subject = await db.get(Subject, ex.subject_id)
+    return {
+        "id": ex.id, "title": ex.title, "subject_name": subject.name if subject else None,
+        "instructions": ex.instructions, "question_count": ex.question_count,
+        "total_marks": ex.total_marks, "duration_minutes": ex.duration_minutes,
+        "minutes_now": max(1, round((_allowed_until(ex, now) - now).total_seconds() / 60)),
+        "attempts_left": max(0, left), "max_attempts": ex.max_attempts,
+        "proctored": ex.proctored, "max_violations": ex.max_violations,
+        "shows_score": rules.score_open(ex), "opens_at": _utc(ex.opens_at),
+        "closes_at": _utc(ex.closes_at), "server_now": now, "cannot_start": why,
+        "in_progress": writing.id if writing else None,
+        "last_attempt_id": attempts[-1].id if attempts else None,
+    }
+
+
 @router.post("/exams/{exam_id}/start")
 async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]):
     school_id = tenant_scope(user)
@@ -892,9 +937,7 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
         question_order, option_orders = _build_attempt_order(ex, chosen)
         by_id = {q.id: q for q in chosen}
 
-        deadline = now + timedelta(minutes=ex.duration_minutes)
-        if ex.closes_at and _utc(ex.closes_at) < deadline:
-            deadline = _utc(ex.closes_at)
+        deadline = _allowed_until(ex, now)
         attempt = CBTAttempt(
             school_id=school_id, exam_id=ex.id, student_id=st.id,
             attempt_no=len(attempts) + 1, started_at=now, deadline_at=deadline,
@@ -921,8 +964,8 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
                  "duration_minutes": ex.duration_minutes,
                  "total_marks": attempt.max_score or ex.total_marks,
                  "proctored": ex.proctored, "max_violations": ex.max_violations},
-        "deadline_at": attempt.deadline_at,
-        "server_now": now,
+        "deadline_at": _utc(attempt.deadline_at),
+        "server_now": _now(),
         "violation_count": attempt.violation_count or 0,
         "saved_answers": attempt.answers or {},
         "questions": view,
@@ -1004,6 +1047,12 @@ async def submit_attempt(attempt_id: str, payload: SubmitIn, db: DbDep,
     answers = rules.clean_answers(await rules.paper_of(db, ex, a), payload.answers)
     if not await _time_ended(db, ex, a, answers):
         a.answers = {**(a.answers or {}), **answers}
+        # the phone says time is up, but the teacher has just given more (or the
+        # phone's clock runs fast): keep the answers and let the student go on
+        if payload.auto and _utc(a.deadline_at) > _now() + timedelta(seconds=5):
+            await db.commit()
+            return {"attempt_id": a.id, "status": a.status, "state": "writing",
+                    "deadline_at": _utc(a.deadline_at), "server_now": _now()}
         await rules.finish(db, ex, a, BY_TIME if payload.auto else BY_STUDENT)
     await db.commit()
     return {"attempt_id": a.id, "status": a.status, **await _what_student_sees(db, ex, a)}

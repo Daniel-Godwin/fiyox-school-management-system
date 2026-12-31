@@ -168,4 +168,13 @@ self.addEventListener("sync", (event) => {
 // lets an open tab ask the worker to try a drain (e.g. a manual "Sync now")
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "fiyox-drain") event.waitUntil(drainOutbox());
+  // a student has started a test: keep that page, so a refresh works offline.
+  // Moving inside the app does not load a page, so it would not be saved.
+  if (event.data && event.data.type === "fiyox-keep-page") {
+    const url = new URL(event.data.url, self.location.origin);
+    if (url.origin !== self.location.origin || !url.pathname.startsWith("/dashboard/cbt/take/")) return;
+    event.waitUntil(fetch(url).then(async (res) => {
+      if (res.ok) await (await caches.open(VERSION)).put(url, res);
+    }).catch(() => {}));
+  }
 });

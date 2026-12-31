@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { api, ApiError, me } from "@/lib/api";
+import { api, me } from "@/lib/api";
+import { sendLeftOver } from "@/lib/sitting";
 import { num, type ScoresStatus } from "@/lib/cbt";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
@@ -41,23 +42,11 @@ function Badge({ status }: { status: string }) {
   );
 }
 
-/** Answers still on this phone for a test that ended while it was offline. The
+/** Answers still on this device for a test that ended while it was offline. The
  *  teacher decides on them, so they must not be lost. */
-async function sendLeftOver(list: AvailExam[]): Promise<boolean> {
+async function sendAllLeftOver(list: AvailExam[]): Promise<boolean> {
   let sent = false;
-  for (const e of list) {
-    if (!e.last_attempt_id || e.last_status !== "submitted") continue;
-    const key = `cbt_ans_${e.last_attempt_id}`;
-    try {
-      const kept = localStorage.getItem(key);
-      if (!kept) continue;
-      await api(`/api/cbt/attempts/${e.last_attempt_id}/submit`, { method: "POST", body: JSON.stringify({ answers: JSON.parse(kept) }) });
-      localStorage.removeItem(key);
-      sent = true;
-    } catch (x) {
-      if (x instanceof ApiError && x.status === 409) try { localStorage.removeItem(key); } catch { /* storage is off */ }
-    }
-  }
+  for (const e of list) if (!e.in_progress_attempt && await sendLeftOver(e.id)) sent = true;
   return sent;
 }
 
@@ -100,7 +89,7 @@ export default function CBTLanding() {
       setUser(u);
       if (u.role === "student") {
         const look = () => api<AvailExam[]>("/api/cbt/available");
-        look().then(async (list) => { setAvail(list); if (await sendLeftOver(list)) setAvail(await look()); })
+        look().then(async (list) => { setAvail(list); if (await sendAllLeftOver(list)) setAvail(await look()); })
           .catch(() => setAvail((a) => a ?? []));
       } else {
         api<StaffExam[]>("/api/cbt/exams").then(setExams).catch(() => setExams([]));
@@ -122,7 +111,7 @@ export default function CBTLanding() {
       <div className="max-w-3xl space-y-6">
         <PageHeader icon={<NavIcon name="cbt" className="h-5 w-5" />}
           title="My tests"
-          subtitle="Computer-based tests set for your class. Each one is timed — once you start, the clock keeps running." />
+          subtitle="Computer-based tests set for your class. You read the instructions before the clock starts." />
 
         {avail && avail.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-3 fiyox-rise">
@@ -166,7 +155,7 @@ export default function CBTLanding() {
                       ) : e.can_start ? (
                         <Link href={`/dashboard/cbt/take/${e.id}`}
                               className="btn-primary">
-                          Start test
+                          Open test
                         </Link>
                       ) : done && e.result?.state === "shown" ? (
                         <Link href={`/dashboard/cbt/take/${e.id}?review=${e.result.attempt_id}`}

@@ -519,3 +519,59 @@ async def test_another_school_reaches_none_of_it(ctx):
     sh = await headers(client, "student0@gss.ng", "study123")
     for how, url, body in calls:
         assert (await client.request(how.upper(), url, headers=sh, json=body)).status_code == 403
+
+
+# -------------------------------------------- release 2: the student's screen
+async def test_reading_the_instructions_starts_no_clock(ctx):
+    client, ids = ctx
+    th = await _teacher(client)
+    exam, _ = await _live(client, ids, th, instructions="Answer all questions.")
+    sh = await _student_login(client, ids)
+    b = (await client.get(f"/api/cbt/exams/{exam}/briefing", headers=sh)).json()
+    assert b["instructions"] == "Answer all questions." and b["question_count"] == 4
+    assert b["cannot_start"] is None and b["in_progress"] is None and b["minutes_now"] == 20
+    assert not {"questions", "correct"} & set(b)
+    async with ids["session_factory"]() as db:
+        assert (await db.execute(select(func.count()).select_from(CBTAttempt))).scalar() == 0
+    a = await _start(client, sh, exam)
+    b = (await client.get(f"/api/cbt/exams/{exam}/briefing", headers=sh)).json()
+    assert b["in_progress"] == a
+    await client.post(f"/api/cbt/attempts/{a}/submit", headers=sh, json={"answers": {}})
+    b = (await client.get(f"/api/cbt/exams/{exam}/briefing", headers=sh)).json()
+    assert b["cannot_start"] == "used" and b["last_attempt_id"] == a
+
+
+async def test_the_briefing_says_why_a_test_cannot_start(ctx):
+    client, ids = ctx
+    th = await _teacher(client)
+    sh = await _student_login(client, ids)
+    draft = await _make_exam(client, ids, th)
+    assert (await client.get(f"/api/cbt/exams/{draft}/briefing", headers=sh)).status_code == 404
+    exam, _ = await _live(client, ids, th)
+    url = f"/api/cbt/exams/{exam}/briefing"
+    await _set(ids, CBTExam, exam, opens_at=ago(hours=-2))
+    assert (await client.get(url, headers=sh)).json()["cannot_start"] == "not_yet"
+    await _set(ids, CBTExam, exam, opens_at=None, closes_at=ago(minutes=-7))
+    assert (await client.get(url, headers=sh)).json()["minutes_now"] == 7      # not the full 20
+    await _set(ids, CBTExam, exam, closes_at=ago(minutes=1))
+    assert (await client.get(url, headers=sh)).json()["cannot_start"] == "closed"
+
+
+async def test_extra_time_given_at_the_last_second_is_not_lost(ctx):
+    client, ids = ctx
+    th = await _teacher(client)
+    exam, q = await _live(client, ids, th)
+    sh = await _student_login(client, ids)
+    a = await _start(client, sh, exam)
+    beat = (await client.post(f"/api/cbt/attempts/{a}/answer", headers=sh, json={"answers": {}})).json()
+    await client.post(f"/api/cbt/attempts/{a}/extend", headers=th, json={"minutes": 10})
+    after = (await client.post(f"/api/cbt/attempts/{a}/answer", headers=sh, json={"answers": {}})).json()
+    assert datetime.fromisoformat(after["deadline_at"]) - datetime.fromisoformat(
+        beat["deadline_at"]) == timedelta(minutes=10)
+    # a phone that has not heard yet hands in on its own: the sitting goes on
+    r = (await client.post(f"/api/cbt/attempts/{a}/submit", headers=sh,
+                           json={"answers": {q["single"]: "b"}, "auto": True})).json()
+    assert r["state"] == "writing" and r["deadline_at"] == after["deadline_at"]
+    assert (await _get(ids, CBTAttempt, a)).answers == {q["single"]: "b"}
+    r = (await client.post(f"/api/cbt/attempts/{a}/submit", headers=sh, json={"answers": {}})).json()
+    assert r["state"] == "shown" and r["score"] == 2
