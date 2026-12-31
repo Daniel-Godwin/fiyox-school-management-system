@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { badEmail, BOX, EMAIL, FormAlert, Icon, showWrong, SubmitButton, TextField } from "@/components/public/ui";
+import { Arrow } from "@/components/public/Arrow";
 
 const ROLES = ["Proprietor", "Principal", "School admin", "Bursar", "Teacher", "Other"];
 /** 080…, 081…, 070…, 090… (11 numbers), or +234 and 10 numbers. */
@@ -39,7 +40,7 @@ export default function PilotForm() {
     } finally { setBusy(false); }
   }
 
-  const frame = "scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm outline-none sm:p-7";
+  const frame = "scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-5 shadow-lg shadow-ink/5 outline-none sm:p-6";
   if (sent) {
     return (
       <div id="pilot-form" ref={card} tabIndex={-1} role="status" className={`${frame} fiyox-swap`}>
@@ -55,22 +56,24 @@ export default function PilotForm() {
     );
   }
   return (
-    <form id="pilot-form" ref={form} noValidate onSubmit={submit} className={`${frame} space-y-4`}>
+    <form id="pilot-form" ref={form} noValidate onSubmit={submit} className={`${frame} space-y-3`}>
       <h3 className="display text-lg font-bold text-ink">Request your free pilot</h3>
       <FormAlert>{problem?.text}</FormAlert>
       <TextField id="pilot-school" label="School name" value={f.school} onChange={set("school")} autoComplete="organization" placeholder="e.g. Greenfield College" maxLength={200} wrong={problem?.at === "pilot-school"} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-3">
         <TextField id="pilot-name" label="Your name" value={f.name} onChange={set("name")} autoComplete="name" maxLength={120} wrong={problem?.at === "pilot-name"} />
         <div>
-          <label htmlFor="pilot-role" className="mb-1.5 block text-sm font-medium text-slate-900">Your role</label>
+          <label htmlFor="pilot-role" className="mb-1 block text-sm font-medium text-slate-900">Your role</label>
           <select id="pilot-role" value={f.role} onChange={set("role")} aria-invalid={problem?.at === "pilot-role" || undefined} className={`${BOX} px-3`}>
             <option value="">Choose…</option>{ROLES.map((r) => <option key={r}>{r}</option>)}
           </select>
         </div>
       </div>
-      <TextField id="pilot-phone" label="Phone / WhatsApp number" icon="phone" type="tel" inputMode="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} placeholder="0803 123 4567" maxLength={40} wrong={problem?.at === "pilot-phone"} />
+      <div className="grid gap-3 sm:grid-cols-2">
+      <TextField id="pilot-phone" label="Phone / WhatsApp" icon="phone" type="tel" inputMode="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} placeholder="0803 123 4567" maxLength={40} wrong={problem?.at === "pilot-phone"} />
       <TextField id="pilot-email" label="School email" icon="mail" {...EMAIL} value={f.email} onChange={set("email")} placeholder="you@school.ng" wrong={problem?.at === "pilot-email"} />
-      <SubmitButton busy={busy} busyLabel="Sending...">Request Free Pilot →</SubmitButton>
+      </div>
+      <SubmitButton busy={busy} busyLabel="Sending...">Request Free Pilot<Arrow /></SubmitButton>
       <p className="text-center text-xs text-slate-500">We use your details only to contact you about Fiyox.</p>
     </form>
   );

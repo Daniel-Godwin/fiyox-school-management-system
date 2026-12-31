@@ -496,13 +496,52 @@ html:has(.public) .text-xs { font-size: 0.8125rem !important; line-height: 1.15r
 .public :is(input:not([type="checkbox"]), select):focus { border-color: #0f294a !important; box-shadow: 0 0 0 2px rgba(15, 41, 74, 0.2); }
 .public :is(a, button, [tabindex]):focus-visible { outline: 2px solid #0f294a; outline-offset: 2px; }
 .public .bg-ink :is(a, button):focus-visible { outline-color: #fff; }
-/* squared-paper lines that fade out, drawn by the browser: nothing to download */
-.public-grid {
-  background-image: linear-gradient(rgba(15, 41, 74, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(15, 41, 74, 0.05) 1px, transparent 1px);
-  background-size: 32px 32px;
-  -webkit-mask-image: radial-gradient(80% 90% at 70% 10%, #000, transparent); mask-image: radial-gradient(80% 90% at 70% 10%, #000, transparent);
+/* rich grounds: gradients only, so there is nothing to download */
+.hero-navy, .panel-navy {
+  background: radial-gradient(46rem 30rem at 88% -10%, rgba(56, 118, 190, 0.45), transparent 65%),
+    radial-gradient(36rem 26rem at -5% 110%, rgba(16, 150, 110, 0.28), transparent 65%), linear-gradient(160deg, #143763 0%, #0f294a 45%, #0a1d36 100%);
 }
-.public-grid--dark { background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px); }
+.tint-roles { background: radial-gradient(40rem 24rem at 100% 0%, rgba(16, 185, 129, 0.13), transparent 70%), radial-gradient(44rem 28rem at 0% 100%, rgba(56, 118, 190, 0.14), transparent 70%), #f6f9fd; }
+.tint-pilot { background: radial-gradient(38rem 26rem at 95% 10%, rgba(211, 174, 87, 0.2), transparent 70%), linear-gradient(180deg, #dce8f6, #edf3fb); }
+
+.navy-veil { background: linear-gradient(100deg, rgba(13, 37, 68, 0.94) 0%, rgba(13, 37, 68, 0.78) 45%, rgba(13, 37, 68, 0.35) 100%); }
+@media (max-width: 1023px) { .navy-veil { background: linear-gradient(180deg, rgba(13, 37, 68, 0.8), rgba(13, 37, 68, 0.72)); } }
+
+/* movement: short, and only position, colour and opacity, which cost a phone nothing */
+.arrow { display: inline-block; margin-left: 0.4em; transition: transform 0.18s ease; }
+.arrow--back { margin: 0 0.45em 0 0; }
+:is(a, button):hover > .arrow, :is(a, button):hover > span > .arrow { transform: translateX(4px); }
+:is(a, button):hover > .arrow--back { transform: translateX(-4px); }
+.cta { transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease; }
+.cta:hover { transform: translateY(-1px); }
+.public .cta:active { transform: scale(0.97); }
+.nav-line { position: relative; }
+.nav-line::after { content: ""; position: absolute; left: 0.75rem; right: 0.75rem; bottom: 0.3rem; height: 2px; border-radius: 2px; background: #d3ae57; transform: scaleX(0); transform-origin: left; transition: transform 0.2s ease; }
+footer .nav-line::after { left: 0; right: 0; bottom: 0.55rem; }
+.nav-line:hover::after { transform: scaleX(1); }
+.lift { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+@media (hover: hover) { .lift:hover { transform: translateY(-4px); box-shadow: 0 14px 28px -14px rgba(15, 41, 74, 0.35); border-color: rgba(15, 41, 74, 0.25); } }
+@keyframes public-rise { from { opacity: 0; translate: 0 18px; } }
+.reveal-wait { opacity: 0; translate: 0 18px; }
+.reveal-go { animation: public-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.hero-in { animation: public-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.hero-in--2 { animation-delay: 0.1s; }
+
+/* the request form: slim boxes with a mouse, 44px where fingers press */
+@media (pointer: fine) {
+  #pilot-form :is(input, select) { height: 2.5rem; }
+  #pilot-form button[type="submit"] { height: 2.625rem; }
+}
+
+/* sign-in and password pages: the whole page in one screen, however short */
+.fit { --gap: 1rem; }
+@media (max-height: 700px) { .fit { --gap: 0.65rem; } }
+/* a message takes the place of the small print, so it does not push the button away */
+@media (max-height: 700px) { .fit:has([role="alert"]) .fit-extra { display: none; } .fit:has([role="alert"]) .greet { min-height: 0; } }
+@media (max-height: 610px) { .fit { --gap: 0.4rem; } .fit .fit-extra { display: none; } }
 .photo-row { scrollbar-width: none; background: none !important; }
 .photo-row::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: reduce) { html:has(.landing) { scroll-behavior: auto; } }
+/* 32px to look at, 44px to press: the extra is around it, not in the layout */
+.public .switch { position: relative; height: 2rem; min-height: 2rem; padding-block: 0; }
+.public .switch::before { content: ""; position: absolute; inset: -6px 0; }
