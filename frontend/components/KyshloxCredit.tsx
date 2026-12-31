@@ -1,5 +1,5 @@
-/** Temporary address until Kyshlox has its own domain. Change it here only. */
-const KYSHLOX_URL = "https://kyshlox-web.netlify.app";
+/** The Kyshlox website. Change it here only. */
+const KYSHLOX_URL = "https://kyshlox.com";
 
 /**
  * "A product of Kyshlox" credit line. Fiyox stays the lead brand, so this is
