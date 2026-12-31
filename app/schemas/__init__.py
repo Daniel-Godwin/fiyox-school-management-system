@@ -28,7 +28,7 @@ from app.schemas.users import (
 )
 from app.schemas.cbt import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
-    BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, ViolationIn,
+    BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, EventsIn,
     ExtendIn, ImportItem, BankImportIn, FromBankIn, MarkIn, KeyIn, LateIn,
     SendScoresIn, ApproveScoresIn, ReturnScoresIn,
 )

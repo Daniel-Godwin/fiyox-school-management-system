@@ -237,15 +237,30 @@ class CBTAttempt(Base, UUIDMixin, TimestampMixin, TenantMixin):
     late_answers: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     late_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     late_accepted: Mapped[bool | None] = mapped_column(Boolean)
-    # count of anti-cheat violations during this sitting (tab switch / blur)
+    # what the warnings are counted from; see services/cbt_watch
+    copy_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    leave_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    device_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_id: Mapped[str | None] = mapped_column(String(64))   # the one device allowed
+    last_ip: Mapped[str | None] = mapped_column(String(64))
+    # every warning of this sitting, also after the teacher has unlocked it
     violation_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class CBTViolation(Base, UUIDMixin, TimestampMixin, TenantMixin):
     """An anti-cheat event captured during a sitting, for the proctor log."""
     __tablename__ = "cbt_violations"
+    __table_args__ = (
+        # an event the device sends twice is kept once
+        Index("uq_cbt_violation_client", "attempt_id", "client_id", unique=True,
+              postgresql_where=text("client_id IS NOT NULL"),
+              sqlite_where=text("client_id IS NOT NULL")),
+    )
 
     attempt_id: Mapped[str] = mapped_column(
         ForeignKey("cbt_attempts.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(24), default="tab_switch")
     detail: Mapped[str] = mapped_column(String(255), default="")
+    client_id: Mapped[str | None] = mapped_column(String(36))
+    happened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

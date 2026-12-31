@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { num } from "@/lib/cbt";
-import { kept, sendLeftOver, type Kept, type Seen, type Started } from "@/lib/sitting";
+import { cbt, forget, kept, sendLeftOver, type Kept, type Seen, type Started } from "@/lib/sitting";
 import CbtBriefing, { type Briefing } from "@/components/CbtBriefing";
 import CbtSitting from "@/components/CbtSitting";
 import { LoadingPage } from "@/components/Loading";
@@ -66,13 +66,19 @@ function Take({ id }: { id: string }) {
   const [done, setDone] = useState<{ r: Seen; byRules: boolean } | null>(null);
   const [error, setError] = useState<{ text: string; retry: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const moved = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    forget(id);
+    setSitting(null);
+    setError({ text: "Your teacher allowed another device, and your test has moved there. You can close this page.", retry: false });
+  }, [id]);
 
   const start = useCallback(async (fullScreen: boolean) => {
     setBusy(true);
     // the browser allows this only as part of the tap itself
     if (fullScreen) try { await document.documentElement.requestFullscreen(); } catch { /* not every phone can */ }
     try {
-      setSitting({ started: await api<Started>(`/api/cbt/exams/${id}/start`, { method: "POST" }), ahead: null });
+      setSitting({ started: await cbt<Started>(`/api/cbt/exams/${id}/start`, { method: "POST" }), ahead: null });
     } catch (e) {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       toast.err(e instanceof ApiError ? e.message : "No internet. The clock has not started. Try again when it is back.");
@@ -83,7 +89,7 @@ function Take({ id }: { id: string }) {
   const look = useCallback(async () => {
     setError(null);
     try {
-      const b = await api<Briefing>(`/api/cbt/exams/${id}/briefing`);
+      const b = await cbt<Briefing>(`/api/cbt/exams/${id}/briefing`);
       if (!b.in_progress && kept(id)) {
         // it ended while this device was away: what is left here still counts for the teacher
         const r = await sendLeftOver(id);
@@ -116,7 +122,7 @@ function Take({ id }: { id: string }) {
       <Back />
     </div>
   );
-  if (sitting) return <CbtSitting first={sitting} onDone={finished} />;
+  if (sitting) return <CbtSitting first={sitting} onDone={finished} onMoved={moved} />;
   if (error) return (
     <div className="max-w-xl space-y-4">
       <p className="rounded-lg border border-sanction/30 bg-sanction/5 p-4 text-sm">{error.text}</p>

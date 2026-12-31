@@ -1,4 +1,5 @@
 """CBT Phase 4 — live proctor dashboard (monitor, extend, force-submit)."""
+from tests.test_cbt_anti_cheat import saw
 from tests.test_cbt import _teacher, _student_login, _make_exam, _add_questions
 
 
@@ -61,8 +62,7 @@ async def test_violation_log_lists_each_event(ctx):
     shdr = await _student_login(client, ids, 0)
     aid = (await client.post(f"/api/cbt/exams/{exam}/start", headers=shdr)).json()["attempt_id"]
     for kind in ("tab_switch", "screenshot"):
-        await client.post(f"/api/cbt/attempts/{aid}/violation", headers=shdr,
-                          json={"kind": kind})
+        await saw(client, shdr, aid, kind)
 
     log = (await client.get(f"/api/cbt/attempts/{aid}/violations", headers=thdr)).json()
     assert log["count"] == 2
@@ -85,8 +85,7 @@ async def test_exam_wide_violation_export(ctx):
     shdr = await _student_login(client, ids, 0)
     aid = (await client.post(f"/api/cbt/exams/{exam}/start", headers=shdr)).json()["attempt_id"]
     for kind in ("tab_switch", "screenshot", "blur"):
-        await client.post(f"/api/cbt/attempts/{aid}/violation", headers=shdr,
-                          json={"kind": kind})
+        await saw(client, shdr, aid, kind)
 
     exp = (await client.get(f"/api/cbt/exams/{exam}/violations", headers=thdr)).json()
     assert exp["count"] == 3

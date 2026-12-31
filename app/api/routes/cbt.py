@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from random import shuffle
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 
@@ -30,16 +30,16 @@ from app.models.cbt import (
     CBTExam, CBTQuestion, CBTAttempt, CBTBankQuestion, CBTViolation,
     EXAM_DRAFT, EXAM_PUBLISHED, EXAM_CLOSED,
     Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, QUESTION_TYPES,
-    ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_RULES, BY_STUDENT, BY_TEACHER, BY_TIME,
+    ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_STUDENT, BY_TEACHER, BY_TIME,
     SCORES_APPROVED, SCORES_SENT,
     DIFFICULTIES, EXAM_SOURCES, SOURCE_POOL,
 )
 from app.schemas import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
-    BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, ViolationIn,
+    BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, EventsIn,
     ExtendIn, BankImportIn, FromBankIn,
 )
-from app.services import cbt_scores as rules
+from app.services import cbt_scores as rules, cbt_watch as watch
 from app.services.cbt_import import MAX_UPLOAD_BYTES, parse_document
 from app.services.cbt import (
     student_view, bank_can_fill, select_balanced,
@@ -52,6 +52,8 @@ router = APIRouter(prefix="/api/cbt", tags=["cbt"])
 AuthorRoles = Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN))
 ViewRoles = Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN, Role.PRINCIPAL))
 StudentRole = Depends(require_roles(Role.STUDENT))
+# a random name each device gives itself, so one sitting stays on one device
+Device = Annotated[str | None, Header(alias="X-Fiyox-Device", max_length=64)]
 
 
 _utc, _now = rules.utc, rules.now
@@ -59,6 +61,12 @@ _utc, _now = rules.utc, rules.now
 
 def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
+
+
+def _address(request: Request) -> str | None:
+    """Where the student is, past the host's own proxy. Only ever a note."""
+    seen = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return seen or _ip(request)
 
 
 async def _log(db, request: Request, user: User, ex: CBTExam, action: str,
@@ -251,7 +259,8 @@ async def create_exam(payload: ExamIn, request: Request, db: DbDep,
 
     ex = CBTExam(school_id=school_id, status=EXAM_DRAFT,
                  created_by=user.id, updated_by=user.id,
-                 **payload.model_dump())
+                 **{**payload.model_dump(), "proctored": bool(payload.component_id)
+                    if payload.proctored is None else payload.proctored})
     db.add(ex)
     try:
         await db.flush()
@@ -859,7 +868,8 @@ def _allowed_until(ex: CBTExam, start: datetime) -> datetime:
 
 
 @router.get("/exams/{exam_id}/briefing")
-async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]):
+async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole],
+                   device: Device = None):
     """What a student reads before the clock starts. Looking at it starts nothing."""
     school_id = tenant_scope(user)
     st = await _my_student(db, user, school_id)
@@ -893,12 +903,14 @@ async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]):
         "shows_score": rules.score_open(ex), "opens_at": _utc(ex.opens_at),
         "closes_at": _utc(ex.closes_at), "server_now": now, "cannot_start": why,
         "in_progress": writing.id if writing else None,
+        "elsewhere": bool(writing) and watch.other_device(ex, writing, device),
         "last_attempt_id": attempts[-1].id if attempts else None,
     }
 
 
 @router.post("/exams/{exam_id}/start")
-async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]):
+async def start_exam(exam_id: str, request: Request, db: DbDep,
+                     user: Annotated[User, StudentRole], device: Device = None):
     school_id = tenant_scope(user)
     st = await _my_student(db, user, school_id)
     ex = await _exam(db, school_id, exam_id)
@@ -955,18 +967,32 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
             if attempt is None:
                 raise HTTPException(409, "This test could not be opened. Please try again.")
 
+    if ex.proctored:
+        # hold the row: two devices may ask at the same moment
+        attempt = (await db.execute(select(CBTAttempt).where(CBTAttempt.id == attempt.id)
+                   .with_for_update().execution_options(populate_existing=True))).scalar_one()
+        if watch.other_device(ex, attempt, device):
+            words = watch.refuse_device(db, ex, attempt)
+            await db.commit()
+            raise HTTPException(409, {"message": words, "code": "other_device"})
+        attempt.device_id = attempt.device_id or device
+        watch.saw_address(db, attempt, _address(request))
+        await db.commit()
+
     # render from the frozen paper — stable across refresh/resume
     questions = await rules.paper_of(db, ex, attempt)
     view = [_sitting_view(q, attempt.option_orders) for q in questions]
     return {
         "attempt_id": attempt.id,
+        # written across a watched test, so a photo of it names its owner
+        "student": f"{st.first_name} {st.last_name} {st.admission_number or ''}".strip(),
         "exam": {"id": ex.id, "title": ex.title, "instructions": ex.instructions,
                  "duration_minutes": ex.duration_minutes,
                  "total_marks": attempt.max_score or ex.total_marks,
                  "proctored": ex.proctored, "max_violations": ex.max_violations},
         "deadline_at": _utc(attempt.deadline_at),
         "server_now": _now(),
-        "violation_count": attempt.violation_count or 0,
+        "watch": watch.standing(ex, attempt) if ex.proctored else None,
         "saved_answers": attempt.answers or {},
         "questions": view,
     }
@@ -984,6 +1010,12 @@ async def _my_sitting(db, school_id: str, user: User, attempt_id: str) -> CBTAtt
     return a
 
 
+def _assert_device(ex: CBTExam, a: CBTAttempt, device: str | None) -> None:
+    if watch.other_device(ex, a, device):
+        raise HTTPException(409, {"message": "This test has moved to another device.",
+                                  "code": "other_device"})
+
+
 async def _time_ended(db, ex: CBTExam, a: CBTAttempt, answers: dict) -> bool:
     """Is it past this sitting's time? If so end it on what was saved, and hold
     these answers for the teacher."""
@@ -998,52 +1030,48 @@ async def _time_ended(db, ex: CBTExam, a: CBTAttempt, answers: dict) -> bool:
 
 
 @router.post("/attempts/{attempt_id}/answer")
-async def save_answers(attempt_id: str, payload: SubmitIn, db: DbDep,
-                       user: Annotated[User, StudentRole]):
+async def save_answers(attempt_id: str, payload: SubmitIn, request: Request, db: DbDep,
+                       user: Annotated[User, StudentRole], device: Device = None):
     """Autosave partial answers so a dropped connection never loses work."""
     school_id = tenant_scope(user)
     a = await _my_sitting(db, school_id, user, attempt_id)
     ex = await _exam(db, school_id, a.exam_id)
     answers = rules.clean_answers(await rules.paper_of(db, ex, a), payload.answers)
+    _assert_device(ex, a, device)
     late = await _time_ended(db, ex, a, answers)
+    if ex.proctored and not late:
+        watch.saw_address(db, a, _address(request))
     if not late:
         merged = {**(a.answers or {}), **answers}
         if merged != a.answers:
             a.answers = merged
     await db.commit()
     return {"saved": not late, "late": late, "deadline_at": _utc(a.deadline_at),
-            "server_now": _now()}
+            "server_now": _now(), "watch": watch.standing(ex, a) if ex.proctored else None}
 
 
-@router.post("/attempts/{attempt_id}/violation")
-async def log_violation(attempt_id: str, payload: ViolationIn, db: DbDep,
-                        user: Annotated[User, StudentRole]):
-    """Record an anti-cheat event. On reaching the exam's limit, the server
-    itself ends the sitting — the client is never trusted to enforce it."""
+@router.post("/attempts/{attempt_id}/events")
+async def watch_events(attempt_id: str, payload: EventsIn, db: DbDep,
+                       user: Annotated[User, StudentRole], device: Device = None):
+    """What a proctored sitting's device saw: copying, leaving, and notes. The
+    server counts and decides; the screen only shows it."""
     school_id = tenant_scope(user)
     a = await _my_sitting(db, school_id, user, attempt_id)
-    if a.status != ATTEMPT_IN_PROGRESS:
-        return {"count": a.violation_count or 0, "max": 0, "auto_submit": False}
-
     ex = await _exam(db, school_id, a.exam_id)
-    a.violation_count = (a.violation_count or 0) + 1
-    db.add(CBTViolation(school_id=school_id, attempt_id=a.id,
-                        kind=(payload.kind or "tab_switch")[:24],
-                        detail=(payload.detail or "")[:255]))
-    limit = ex.max_violations or 3
-    auto = a.violation_count >= limit
-    if auto:
-        await rules.finish(db, ex, a, BY_RULES)
-    await db.commit()
-    return {"count": a.violation_count, "max": limit, "auto_submit": auto}
+    _assert_device(ex, a, device)
+    if ex.proctored:
+        await watch.take_events(db, ex, a, payload.events)
+        await db.commit()
+    return watch.standing(ex, a)
 
 
 @router.post("/attempts/{attempt_id}/submit")
 async def submit_attempt(attempt_id: str, payload: SubmitIn, db: DbDep,
-                         user: Annotated[User, StudentRole]):
+                         user: Annotated[User, StudentRole], device: Device = None):
     school_id = tenant_scope(user)
     a = await _my_sitting(db, school_id, user, attempt_id)
     ex = await _exam(db, school_id, a.exam_id)
+    _assert_device(ex, a, device)
     answers = rules.clean_answers(await rules.paper_of(db, ex, a), payload.answers)
     if not await _time_ended(db, ex, a, answers):
         a.answers = {**(a.answers or {}), **answers}
@@ -1128,13 +1156,17 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
             "student_id": st.id, "name": name, "attempt_id": a.id,
             "status": a.status, "answered": answered, "total": total,
             "remaining": remaining, "violations": a.violation_count or 0,
+            "copies": a.copy_count, "leaves": a.leave_count, "devices": a.device_count,
+            "locked": a.locked_at is not None and a.status == ATTEMPT_IN_PROGRESS,
+            "device_blocked": (a.status == ATTEMPT_IN_PROGRESS
+                               and a.device_count >= watch.limit(ex)),
             "flagged": (a.violation_count or 0) > 0,
         })
 
     return {
         "exam": {"id": ex.id, "title": ex.title,
                  "duration_minutes": ex.duration_minutes,
-                 "proctored": ex.proctored},
+                 "proctored": ex.proctored, "max_violations": watch.limit(ex)},
         "server_now": now,
         "counts": {
             "total": len(students),
@@ -1142,6 +1174,7 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
             "submitted": sum(1 for r in rows if r["status"] == "submitted"),
             "not_started": sum(1 for r in rows if r["status"] == "not_started"),
             "flagged": sum(1 for r in rows if r["flagged"]),
+            "locked": sum(1 for r in rows if r.get("locked") or r.get("device_blocked")),
         },
         "students": rows,
     }
@@ -1179,12 +1212,12 @@ async def exam_violations(exam_id: str, db: DbDep,
         .where(CBTAttempt.exam_id == ex.id,
                CBTViolation.school_id == school_id,
                CBTViolation.deleted_at.is_(None))
-        .order_by(CBTViolation.created_at))).all()
+        .order_by(func.coalesce(CBTViolation.happened_at, CBTViolation.created_at)))).all()
     out = [{
         "student": f"{st.first_name} {st.last_name}".strip(),
         "admission_number": st.admission_number or "",
         "attempt_no": a.attempt_no,
-        "kind": v.kind, "detail": v.detail, "at": v.created_at,
+        "kind": v.kind, "detail": v.detail, "at": _utc(v.happened_at or v.created_at),
     } for v, a, st in rows]
     return {"exam_id": ex.id, "exam_title": ex.title, "count": len(out),
             "violations": out}
@@ -1201,9 +1234,11 @@ async def attempt_violations(attempt_id: str, db: DbDep,
         CBTViolation.attempt_id == a.id,
         CBTViolation.school_id == school_id,
         CBTViolation.deleted_at.is_(None),
-    ).order_by(CBTViolation.created_at.desc()))).scalars().all()
+    ).order_by(func.coalesce(CBTViolation.happened_at, CBTViolation.created_at).desc())
+    )).scalars().all()
     return {"attempt_id": a.id, "count": len(rows),
-            "violations": [{"kind": v.kind, "detail": v.detail, "at": v.created_at}
+            "violations": [{"kind": v.kind, "detail": v.detail,
+                            "at": _utc(v.happened_at or v.created_at)}
                            for v in rows]}
 
 
@@ -1220,6 +1255,34 @@ async def extend_attempt(attempt_id: str, payload: ExtendIn, request: Request, d
     await _log(db, request, user, ex, "extend", {"minutes": payload.minutes}, a)
     await db.commit()
     return {"deadline_at": a.deadline_at}
+
+
+@router.post("/attempts/{attempt_id}/unlock")
+async def unlock_attempt(attempt_id: str, request: Request, db: DbDep,
+                         user: Annotated[User, AuthorRoles]):
+    """Let a student who left the test too often go on. The count starts again;
+    the record of what happened stays."""
+    a, ex = await _managed_attempt(db, tenant_scope(user), user, attempt_id, hold=True)
+    if a.status != ATTEMPT_IN_PROGRESS or a.locked_at is None:
+        raise HTTPException(409, "This test is not locked")
+    a.locked_at, a.leave_count, a.updated_by = None, 0, user.id
+    await _log(db, request, user, ex, "update", {"unlocked": {"old": "locked", "new": "open"}}, a)
+    await db.commit()
+    return {"locked": False}
+
+
+@router.post("/attempts/{attempt_id}/allow-device")
+async def allow_device(attempt_id: str, request: Request, db: DbDep,
+                       user: Annotated[User, AuthorRoles]):
+    """The next device this student opens the test on takes the sitting over,
+    for when the first one has stopped working."""
+    a, ex = await _managed_attempt(db, tenant_scope(user), user, attempt_id, hold=True)
+    if a.status != ATTEMPT_IN_PROGRESS:
+        raise HTTPException(409, "This sitting is already finished")
+    a.device_id, a.device_count, a.updated_by = None, 0, user.id
+    await _log(db, request, user, ex, "update", {"another_device": {"old": "blocked", "new": "allowed"}}, a)
+    await db.commit()
+    return {"allowed": True}
 
 
 @router.post("/attempts/{attempt_id}/force-submit")

@@ -14,7 +14,7 @@ type Question = {
   correct: unknown; marks: number; sequence: number;
 };
 type Exam = {
-  id: string; title: string; instructions: string; status: string; scores_status: string;
+  id: string; title: string; instructions: string; status: string; scores_status: string; proctored: boolean;
   subject_id: string; subject_name: string | null; class_label: string | null;
   duration_minutes: number; max_attempts: number;
   shuffle_questions: boolean; show_results_immediately: boolean;
@@ -386,6 +386,18 @@ export default function CBTBuilder() {
           <span className="font-medium text-ink">Instructions: </span>{exam.instructions}
         </p>
       )}
+
+      <label className="flex items-start gap-2.5 rounded-lg border border-line bg-card p-4 text-sm">
+        <input type="checkbox" className="mt-1" checked={exam.proctored} disabled={!isDraft} onChange={async (e) => {
+          try {
+            await api(`/api/cbt/exams/${id}`, { method: "PATCH", body: JSON.stringify({ proctored: e.target.checked }) });
+            load();
+          } catch (x) { err(x instanceof ApiError ? x.message : "Could not update"); }
+        }} />
+        <span className="min-w-0"><b className="font-medium">Watch for cheating</b>
+          <span className="block text-ink-soft">{isDraft ? "Full screen, one device, no copying or leaving. Two warnings, then copying submits the test and leaving locks it until you unlock it."
+            : exam.proctored ? "On. Unlock students and see what happened on the Monitor page." : "Off for this test."}</span></span>
+      </label>
 
       {/* result-sheet mapping */}
       <div className={`rounded-lg border p-4 ${!exam.component_id && !isDraft ? "border-sanction/40 bg-sanction/5" : "border-line bg-card"}`}>
