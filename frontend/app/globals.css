@@ -446,6 +446,14 @@ html:has(.dash-canvas) :is(input, select).rounded-l-none { border-top-left-radiu
   }
 }
 
+/* a tick box with its words: the whole line is what a finger presses, so the
+   box itself stays small and level with the first line */
+@media (pointer: coarse) {
+  html:has(.dash-canvas) label:has(> :is(input[type="checkbox"], input[type="radio"])) { min-height: 44px; }
+  html:has(.dash-canvas) label > :is(input[type="checkbox"], input[type="radio"]) { min-height: 0; width: 1.1rem; height: 1.1rem; flex-shrink: 0; }
+  html:has(.dash-canvas) label > :is(input[type="checkbox"], input[type="radio"]) + * { min-height: 0; }
+}
+
 /* one button, two sizes */
 html:has(.dash-canvas) :is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-danger-outline, .btn-brass, .btn-ledger) {
   min-height: 2.5rem; padding: 0.45rem 0.95rem; border-radius: 0.5rem; font-size: 0.9375rem;

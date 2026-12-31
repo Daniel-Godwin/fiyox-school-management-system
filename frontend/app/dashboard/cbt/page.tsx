@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api, me } from "@/lib/api";
+import { when } from "@/lib/when";
 import { sendLeftOver } from "@/lib/sitting";
 import { num, type ScoresStatus } from "@/lib/cbt";
 import { Kpi, BRAND as C } from "@/components/Panels";
@@ -15,7 +16,7 @@ type Me = { role: string };
 type StaffExam = {
   id: string; title: string; subject_name: string | null; class_label: string | null;
   status: string; total_marks: number; question_count: number;
-  duration_minutes: number; scores_status: ScoresStatus;
+  duration_minutes: number; scores_status: ScoresStatus; opens_at: string | null; closes_at: string | null;
 };
 
 type AvailExam = {
@@ -23,7 +24,7 @@ type AvailExam = {
   duration_minutes: number; question_count: number; total_marks: number;
   open_now: boolean; can_start: boolean; attempts_used: number; max_attempts: number;
   in_progress_attempt: string | null; last_attempt_id: string | null;
-  last_status: string | null; closed: boolean;
+  last_status: string | null; closed: boolean; start_until: string | null;
   result: { state: "writing" | "waiting" | "withheld" | "shown"; attempt_id: string; score?: number; max_score?: number; percent?: number } | null;
   opens_at: string | null; closes_at: string | null;
 };
@@ -56,6 +57,12 @@ function Outcome({ r }: { r: NonNullable<AvailExam["result"]> }) {
   return <span className="text-sm text-ink-soft">{r.state === "withheld"
     ? "Withheld for unpaid fees. Please see the bursar."
     : "Submitted. Your score will appear after it is approved."}</span>;
+}
+
+function Dates({ e }: { e: AvailExam }) {
+  const text = e.start_until ? `You may start until ${when(e.start_until)}` : !e.open_now && e.opens_at && !e.closed && !e.can_start && Date.parse(e.opens_at) > Date.now() ? `Opens ${when(e.opens_at)}`
+    : e.closes_at ? `${Date.parse(e.closes_at) > Date.now() ? "Closes" : "Closed"} ${when(e.closes_at)}` : "";
+  return text ? <p className="mt-1 text-sm font-medium">{text}</p> : null;
 }
 
 const SCORES: Partial<Record<ScoresStatus, [string, string]>> = {
@@ -144,6 +151,7 @@ export default function CBTLanding() {
                       <p className="text-xs text-ink-soft mt-1">
                         Attempt {Math.min(e.attempts_used + (done ? 0 : 1), e.max_attempts)} of {e.max_attempts}
                       </p>
+                      {!done && !e.in_progress_attempt && <Dates e={e} />}
                       {done && e.result && <p className="mt-1.5"><Outcome r={e.result} /></p>}
                     </div>
                     <div className="shrink-0">
@@ -235,6 +243,7 @@ export default function CBTLanding() {
                   <td className="px-4 py-3">
                     <div className="font-medium">{e.title}</div>
                     <div className="text-xs text-ink-soft">{e.subject_name ?? "—"} · {e.duration_minutes} min</div>
+                    {e.status !== "closed" && (e.opens_at || e.closes_at) && <div className="text-xs text-ink-soft">{e.opens_at && `Opens ${when(e.opens_at)}`}{e.opens_at && e.closes_at && ". "}{e.closes_at && `Closes ${when(e.closes_at)}`}</div>}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">{e.class_label ?? "—"}</td>
                   <td className="px-3 py-3 text-center tabular">{e.question_count}</td>

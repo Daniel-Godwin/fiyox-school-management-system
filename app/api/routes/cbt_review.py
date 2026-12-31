@@ -17,7 +17,7 @@ from app.core.deps import DbDep, require_roles, tenant_scope
 from app.models.cbt import (
     ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, EXAM_CLOSED, SCORES_APPROVED,
     SCORES_OPEN, SCORES_RETURNED, SCORES_SENT, SOURCE_POOL, CBTAttempt,
-    CBTBankQuestion, CBTExam, CBTQuestion,
+    CBTAllowance, CBTBankQuestion, CBTExam, CBTQuestion,
 )
 from app.models.results import AssessmentComponent
 from app.models.school import Role, User
@@ -329,6 +329,13 @@ async def send_scores(exam_id: str, payload: SendScoresIn, request: Request, db:
         raise HTTPException(409, "Close the test first, so that no more students can start.")
     if not attempts:
         raise HTTPException(409, "No student has sat this test yet.")
+    waiting = [x for x in (await db.execute(select(CBTAllowance).where(
+        CBTAllowance.exam_id == ex.id, CBTAllowance.start_until > rules.now()))).scalars()
+        if x.student_id not in {a.student_id for a in attempts}]
+    if waiting:
+        st = await db.get(Student, waiting[0].student_id)
+        raise HTTPException(409, f"{st.first_name} {st.last_name} may still start this test "
+                                 "later. Wait, or take back the later start first.")
     if any(_late_waiting(a) for a in attempts):
         raise HTTPException(409, "Some late answers are waiting. Accept or refuse them first.")
     extra, why = round(payload.extra_marks, 2), payload.extra_reason.strip()

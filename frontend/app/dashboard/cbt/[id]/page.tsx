@@ -5,21 +5,23 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { ask } from "@/components/Ask";
-import { useToast } from "@/components/Toast";
+import { missing, useToast } from "@/components/Toast";
 import { LoadingPage } from "@/components/Loading";
+import CbtExtraTime from "@/components/CbtExtraTime";
+import CbtSettings, { type Settings } from "@/components/CbtSettings";
+import CbtTimes, { goodPin, timesFrom } from "@/components/CbtTimes";
+import Panel from "@/components/Panel";
+import { fromBox, when } from "@/lib/when";
 
 type Option = { id: string; text: string };
 type Question = {
   id: string; type: string; text: string; options: Option[];
   correct: unknown; marks: number; sequence: number;
 };
-type Exam = {
-  id: string; title: string; instructions: string; status: string; scores_status: string; proctored: boolean;
+type Exam = Settings & {
   subject_id: string; subject_name: string | null; class_label: string | null;
-  duration_minutes: number; max_attempts: number;
-  shuffle_questions: boolean; show_results_immediately: boolean;
   total_marks: number; question_count: number; questions: Question[];
-  component_id: string | null; component_name: string | null;
+  component_name: string | null;
   source: string; pool_size: number; difficulty_ratio: Record<string, number>;
 };
 type Component = { id: string; name: string; max_score: number };
@@ -234,6 +236,7 @@ export default function CBTBuilder() {
   const router = useRouter();
   const { ok, err } = useToast();
   const [exam, setExam] = useState<Exam | null>(null);
+  const [now] = useState(() => Date.now());
   const [components, setComponents] = useState<Component[]>([]);
   const [bank, setBank] = useState<BankSummary | null>(null);
   const [adding, setAdding] = useState(false);
@@ -242,6 +245,7 @@ export default function CBTBuilder() {
   const [pullCount, setPullCount] = useState(20);
   const [pulling, setPulling] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [reopening, setReopening] = useState(false);
 
   const load = useCallback(() => {
     api<Exam>(`/api/cbt/exams/${id}`).then(setExam)
@@ -295,7 +299,7 @@ export default function CBTBuilder() {
     setBusy(true);
     try {
       await api(`/api/cbt/exams/${id}/publish`, { method: "POST" });
-      ok("Test published — students in this class can now sit it.");
+      ok(exam?.opens_at && Date.parse(exam.opens_at) > Date.now() ? `Test published. It opens ${when(exam.opens_at)}.` : "Test published. Students in this class can start it now.");
       load();
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not publish"); }
     setBusy(false);
@@ -308,6 +312,14 @@ export default function CBTBuilder() {
       ok("Test closed. Look at the marking on the Results page, then send the scores for approval.");
       load();
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not close"); }
+    setBusy(false);
+  }
+  async function backToDraft() {
+    if (!await ask("Take this test back to draft?\n\nStudents stop seeing it. You can change its questions and publish it again.", { yes: "Back to draft" })) return;
+    setBusy(true);
+    try { await api(`/api/cbt/exams/${id}/unpublish`, { method: "POST" }); ok("Back to draft."); }
+    catch (e) { err(e instanceof ApiError ? e.message : "Could not do that. Try again."); }
+    load();
     setBusy(false);
   }
   async function removeQuestion(qid: string) {
@@ -368,36 +380,28 @@ export default function CBTBuilder() {
               Close test
             </button>
           ) : (
-            <span className="rounded-full border border-line px-3 py-1 text-xs text-ink-soft">Closed</span>
+            <>
+              <span className="rounded-full border border-line px-3 py-1 text-xs text-ink-soft">Closed</span>
+              {(exam.scores_status === "open" || exam.scores_status === "returned") && <button onClick={() => setReopening(true)} className="btn-secondary">Open again</button>}
+            </>
           )}
+          {!isDraft && !exam.has_sittings && <button onClick={backToDraft} disabled={busy} className="btn-secondary">Back to draft</button>}
         </div>
       </header>
 
       {!isDraft && (
         <p className="text-sm rounded-lg border border-ledger/30 bg-ledger/5 text-ink-soft p-3">
-          This test is <b className="text-ledger">{exam.status}</b>. Questions are locked.
+          {exam.status === "published" && exam.opens_at && Date.parse(exam.opens_at) > now ? <>This test is published and opens <b className="text-ledger">{when(exam.opens_at)}</b>. </>
+            : exam.status === "published" && exam.closes_at && Date.parse(exam.closes_at) < now ? <>The closing time has passed, so nobody else can start. </>
+            : <>This test is <b className="text-ledger">{exam.status === "published" ? "open" : exam.status}</b>. </>}
+          {exam.has_sittings ? "Its questions are fixed." : "No student has started. To change its questions, take it back to draft."}
           {exam.status === "published" ? " Close it when the class has finished."
             : " If an answer is wrong, correct it on the Results page and every paper is marked again."}
         </p>
       )}
 
-      {exam.instructions && (
-        <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-3">
-          <span className="font-medium text-ink">Instructions: </span>{exam.instructions}
-        </p>
-      )}
-
-      <label className="flex items-start gap-2.5 rounded-lg border border-line bg-card p-4 text-sm">
-        <input type="checkbox" className="mt-1" checked={exam.proctored} disabled={!isDraft} onChange={async (e) => {
-          try {
-            await api(`/api/cbt/exams/${id}`, { method: "PATCH", body: JSON.stringify({ proctored: e.target.checked }) });
-            load();
-          } catch (x) { err(x instanceof ApiError ? x.message : "Could not update"); }
-        }} />
-        <span className="min-w-0"><b className="font-medium">Watch for cheating</b>
-          <span className="block text-ink-soft">{isDraft ? "Full screen, one device, no copying or leaving. Two warnings, then copying submits the test and leaving locks it until you unlock it."
-            : exam.proctored ? "On. Unlock students and see what happened on the Monitor page." : "Off for this test."}</span></span>
-      </label>
+      <CbtSettings exam={exam} onSaved={load} />
+      {!isDraft && <CbtExtraTime examId={id} canEdit={exam.scores_status === "open" || exam.scores_status === "returned"} />}
 
       {/* result-sheet mapping */}
       <div className={`rounded-lg border p-4 ${!exam.component_id && !isDraft ? "border-sanction/40 bg-sanction/5" : "border-line bg-card"}`}>
@@ -566,6 +570,33 @@ export default function CBTBuilder() {
         ))}
       </section>
       )}
+      {reopening && <OpenAgain exam={exam} onClose={() => setReopening(false)} onDone={() => { setReopening(false); load(); }} />}
     </div>
+  );
+}
+
+/* ---------- open a closed test again ---------- */
+function OpenAgain({ exam, onClose, onDone }: { exam: Exam; onClose: () => void; onDone: () => void }) {
+  const { ok, err } = useToast();
+  const [times, setTimes] = useState({ ...timesFrom(exam), closes: "" });
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (missing([[!!times.closes && Date.parse(fromBox(times.closes)!) <= Date.now(), "closes", "This time has already passed."], [!goodPin(times.pin), "pin", "Use 4 to 6 numbers."]])) return;
+    setBusy(true);
+    try {
+      await api(`/api/cbt/exams/${exam.id}`, { method: "PATCH", body: JSON.stringify({ closes_at: fromBox(times.closes), pin: times.pin || null }) });
+      await api(`/api/cbt/exams/${exam.id}/publish`, { method: "POST" });
+      ok("The test is open again.");
+      onDone();
+    } catch (e) { err(e instanceof ApiError ? e.message : "Could not open it. Try again."); setBusy(false); }
+  }
+  return (
+    <Panel title="Open this test again?" sub="Students who have not used their attempts can start it. Scores already marked stay." onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-ink-soft">For one or two students only, use “Give extra time” instead, so the rest of the class cannot start.</p>
+        <CbtTimes value={times} onChange={setTimes} started={exam.has_sittings} />
+        <button onClick={go} disabled={busy} className="btn-primary w-full sm:w-auto">{busy ? "Opening…" : "Open again"}</button>
+      </div>
+    </Panel>
   );
 }
