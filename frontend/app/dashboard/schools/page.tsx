@@ -33,6 +33,8 @@ const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB",
 const erasureLetter = (s: ErasedSchool) =>
   `Fiyox confirms that all records of ${s.name} were permanently deleted from the live Fiyox system on ${longDate(s.erased_at)} (${s.records.toLocaleString("en-GB")} records). Backup copies made before that date are deleted automatically within 30 days of it. Reference: ${s.id}`;
 
+const BOX = "w-full rounded border border-line px-2 py-1.5 text-sm";
+
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 }
@@ -44,6 +46,7 @@ export default function SchoolsConsole() {
   const [schools, setSchools] = useState<SchoolRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const setNotice = useNotice();
+  const [onboarding, setOnboarding] = useState(false);
   const [slugTouched, setSlugTouched] = useState(false);
   const [form, setForm] = useState({
     name: "", slug: "", state: "", phone: "",
@@ -227,6 +230,7 @@ export default function SchoolsConsole() {
       setForm({ name: "", slug: "", state: "", phone: "",
                 admin_first_name: "", admin_last_name: "", admin_email: "", admin_password: "" });
       setSlugTouched(false);
+      setOnboarding(false);
       await load();
     } catch (e) {
       setNotice({ kind: "err", text: e instanceof ApiError ? e.message : "Could not create the school." });
@@ -253,60 +257,17 @@ export default function SchoolsConsole() {
       {tab === "requests" && <SchoolTracker rows={tracked} accounts={schools ?? []} reload={loadDemos} />}
 
       {tab === "schools" && <>
-      {/* create a school */}
-      <section className="rounded-lg border border-line bg-card p-4 space-y-3">
-        <p className="text-sm font-medium">Onboard a new school</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input data-field="school-name" value={form.name} placeholder="School name"
-                 onChange={(e) => setName(e.target.value)}
-                 className="rounded border border-line px-2 py-1.5 text-sm sm:col-span-2" />
-          <input data-field="school-slug" value={form.slug} placeholder="Web name (automatic)"
-                 onChange={(e) => { setSlugTouched(true); setForm({ ...form, slug: e.target.value }); }}
-                 className="rounded border border-line px-2 py-1.5 text-sm font-mono" />
-          <input value={form.state} placeholder="State (e.g. Adamawa)"
-                 onChange={(e) => setForm({ ...form, state: e.target.value })}
-                 className="rounded border border-line px-2 py-1.5 text-sm" />
-          <input value={form.phone} placeholder="School phone (optional)"
-                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                 className="rounded border border-line px-2 py-1.5 text-sm sm:col-span-2" />
-        </div>
-
-        <p className="text-xs font-medium text-ink-soft pt-1">The school&apos;s first admin</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input data-field="admin-first" value={form.admin_first_name} placeholder="First name"
-                 onChange={(e) => setForm({ ...form, admin_first_name: e.target.value })}
-                 className="rounded border border-line px-2 py-1.5 text-sm" />
-          <input data-field="admin-last" value={form.admin_last_name} placeholder="Last name"
-                 onChange={(e) => setForm({ ...form, admin_last_name: e.target.value })}
-                 className="rounded border border-line px-2 py-1.5 text-sm" />
-          <input data-field="admin-email" value={form.admin_email} placeholder="Admin email" type="email"
-                 onChange={(e) => setForm({ ...form, admin_email: e.target.value })}
-                 className="rounded border border-line px-2 py-1.5 text-sm" />
-          <div className="flex flex-wrap gap-2">
-            <input data-field="admin-password" value={form.admin_password} placeholder="Temporary password"
-                   onChange={(e) => setForm({ ...form, admin_password: e.target.value })}
-                   className="flex-1 basis-52 rounded border border-line px-2 py-1.5 text-sm font-mono" />
-            <button onClick={generatePassword}
-                    className="rounded-md border border-line px-3 py-1.5 text-xs hover:border-ink">
-              Generate
-            </button>
-          </div>
-        </div>
-
-        <button onClick={createSchool} disabled={busy}
-                className="btn-primary">
-          {busy ? "Creating…" : "Create school + admin"}
-        </button>
-      </section>
-
       {/* the estate */}
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
-          All schools {schools ? `(${schools.length})` : ""}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-ink-soft uppercase tracking-wide">
+            All schools {schools ? `(${schools.length})` : ""}
+          </h2>
+          <button type="button" onClick={() => setOnboarding(true)} className="btn-primary btn-sm">Onboard a new school</button>
+        </div>
         {schools === null && <LoadingRows rows={3} />}
         {schools && schools.length === 0 && (
-          <p className="text-sm text-ink-soft">No schools yet — create the first above.</p>
+          <p className="text-sm text-ink-soft">No schools yet. Press “Onboard a new school” to create the first.</p>
         )}
         {schools && schools.length > 0 && (
           <div className="overflow-x-auto rounded-lg border border-line bg-card">
@@ -444,6 +405,43 @@ export default function SchoolsConsole() {
       )}
 
       </>}
+
+      {/* create a school */}
+      {onboarding && (
+        <Panel title="Onboard a new school" sub="Creates the school and its first admin." onClose={() => setOnboarding(false)}>
+          <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) createSchool(); }}>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
+              <label className="col-span-2 block sm:col-span-1"><span className="mb-1 block text-sm">School name</span>
+                <input data-field="school-name" value={form.name} onChange={(e) => setName(e.target.value)} className={BOX} /></label>
+              <label className="col-span-2 block sm:col-span-1"><span className="mb-1 block text-sm">Web name (automatic)</span>
+                <input data-field="school-slug" value={form.slug} autoCapitalize="none"
+                       onChange={(e) => { setSlugTouched(true); setForm({ ...form, slug: e.target.value }); }} className={`${BOX} font-mono`} /></label>
+              <label className="block"><span className="mb-1 block text-sm">State</span>
+                <input value={form.state} placeholder="Adamawa" onChange={(e) => setForm({ ...form, state: e.target.value })} className={BOX} /></label>
+              <label className="block"><span className="mb-1 block text-sm">Phone (optional)</span>
+                <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={BOX} /></label>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-t border-line pt-4 sm:grid-cols-2">
+              <p className="text-sm font-semibold col-span-2">The school&apos;s first admin</p>
+              <label className="block"><span className="mb-1 block text-sm">First name</span>
+                <input data-field="admin-first" value={form.admin_first_name} onChange={(e) => setForm({ ...form, admin_first_name: e.target.value })} className={BOX} /></label>
+              <label className="block"><span className="mb-1 block text-sm">Last name</span>
+                <input data-field="admin-last" value={form.admin_last_name} onChange={(e) => setForm({ ...form, admin_last_name: e.target.value })} className={BOX} /></label>
+              <label className="col-span-2 block"><span className="mb-1 block text-sm">Email</span>
+                <input data-field="admin-email" type="email" value={form.admin_email} onChange={(e) => setForm({ ...form, admin_email: e.target.value })} className={BOX} /></label>
+              <div className="col-span-2">
+                <label htmlFor="admin-password" className="mb-1 block text-sm">Temporary password</label>
+                <div className="flex gap-2">
+                  <input id="admin-password" data-field="admin-password" value={form.admin_password} autoComplete="off" autoCapitalize="none"
+                         onChange={(e) => setForm({ ...form, admin_password: e.target.value })} className={`${BOX} min-w-0 flex-1 font-mono`} />
+                  <button type="button" onClick={generatePassword} className="btn-secondary btn-sm">Generate</button>
+                </div>
+              </div>
+            </div>
+            <button type="submit" disabled={busy} className="btn-primary w-full sm:w-auto">{busy ? "Creating…" : "Create school + admin"}</button>
+          </form>
+        </Panel>
+      )}
 
       {/* add an account (principal / admin / bursar) to a school */}
       {accountFor && (
