@@ -5,42 +5,46 @@ Three audiences share this router:
 * **Authors** (teacher of the subject+arm, or school admin) create an exam,
   add questions, then publish it. Once published, questions are frozen.
 * **Students** in the exam's arm sit it within its open window. A sitting is
-  graded automatically on submit.
+  graded automatically on submit; the score waits for approval (see
+  `cbt_review` for that road and `services/cbt_scores` for its rules).
 * **Oversight** (school admin, principal) read exams and their result tables
   but never author or sit them.
 
 Teachers are held to the same assignment rule as score entry: they may only
 author/manage a CBT for a (subject, arm) pair they actually teach.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from random import shuffle
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 
-from app.core.deps import DbDep, CurrentUser, require_roles, tenant_scope
+from app.core.deps import DbDep, require_roles, tenant_scope
 from app.models.school import User, Role
 from app.models.student import Student
-from app.models.academics import ClassArm, SchoolClass, Subject
-from app.models.results import AssessmentComponent, ScoreEntry
+from app.models.academics import ClassArm, SchoolClass, Subject, Term
+from app.models.results import AssessmentComponent
 from app.models.cbt import (
     CBTExam, CBTQuestion, CBTAttempt, CBTBankQuestion, CBTViolation,
     EXAM_DRAFT, EXAM_PUBLISHED, EXAM_CLOSED,
     Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, QUESTION_TYPES,
-    ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED,
-    DIFFICULTIES, EXAM_SOURCES, SOURCE_MANUAL, SOURCE_POOL,
+    ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_RULES, BY_STUDENT, BY_TEACHER, BY_TIME,
+    SCORES_APPROVED, SCORES_SENT,
+    DIFFICULTIES, EXAM_SOURCES, SOURCE_POOL,
 )
 from app.schemas import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
     BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, ViolationIn,
     ExtendIn, BankImportIn, FromBankIn,
 )
-from app.services.cbt_import import parse_document
+from app.services import cbt_scores as rules
+from app.services.cbt_import import MAX_UPLOAD_BYTES, parse_document
 from app.services.cbt import (
-    grade, student_view, bank_can_fill, difficulty_counts, select_balanced,
+    student_view, bank_can_fill, select_balanced,
 )
-from app.services.teaching import teaches, assert_teaches_subject
+from app.services.teaching import assert_teaches_subject, assignments_for, teaches
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/api/cbt", tags=["cbt"])
@@ -50,15 +54,52 @@ ViewRoles = Depends(require_roles(Role.TEACHER, Role.SCHOOL_ADMIN, Role.PRINCIPA
 StudentRole = Depends(require_roles(Role.STUDENT))
 
 
-def _utc(dt: datetime | None) -> datetime | None:
-    """Coerce a possibly-naive DB datetime to an aware UTC one for comparison."""
-    if dt is None:
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+_utc, _now = rules.utc, rules.now
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+def _ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+async def _log(db, request: Request, user: User, ex: CBTExam, action: str,
+               changes: dict, attempt: CBTAttempt | None = None) -> None:
+    await record_audit(db, school_id=ex.school_id, user_id=user.id, action=action,
+                       table_name="cbt_attempts" if attempt else "cbt_exams",
+                       record_id=attempt.id if attempt else ex.id,
+                       changes=changes, ip_address=_ip(request))
+
+
+async def _has_sittings(db, exam_id: str) -> bool:
+    return (await db.execute(select(CBTAttempt.id).where(
+        CBTAttempt.exam_id == exam_id).limit(1))).first() is not None
+
+
+async def _assert_paper_open(db, ex: CBTExam) -> None:
+    """Questions are fixed once the test is live, and for good once one student
+    has sat it: everyone must be marked on the same paper."""
+    if ex.status == EXAM_PUBLISHED:
+        raise HTTPException(409, "This test is live — close it before changing questions")
+    if await _has_sittings(db, ex.id):
+        raise HTTPException(409, "Students have already sat this test, so its questions are "
+                                 "fixed. If an answer is wrong, correct the marking on the "
+                                 "Results page.")
+
+
+def _assert_times(ex) -> None:
+    if ex.opens_at and ex.closes_at and _utc(ex.closes_at) <= _utc(ex.opens_at):
+        raise HTTPException(422, "The closing time must be after the opening time")
+
+
+async def _save(db, component_id: str | None) -> None:
+    """Commit; two people linking a test to the same column at the same moment
+    are stopped by the database."""
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if not component_id:
+            raise
+        raise HTTPException(409, "Another test already records into that column for this class.")
 
 
 async def _exam(db, school_id: str, exam_id: str) -> CBTExam:
@@ -91,8 +132,10 @@ def _validate_question(p: QuestionIn) -> None:
         raise HTTPException(422, f"Unknown question type '{p.type}'")
     if not (p.text or "").strip():
         raise HTTPException(422, "A question needs some text")
-    if p.marks <= 0:
+    if not p.marks > 0:
         raise HTTPException(422, "Marks must be greater than zero")
+    if p.marks > 100:
+        raise HTTPException(422, "One question can carry at most 100 marks")
 
     if p.type in (Q_SINGLE, Q_MULTIPLE):
         ids = [str(o.get("id")) for o in p.options if o.get("id") is not None]
@@ -154,11 +197,11 @@ async def _validate_component(db, school_id: str, component_id: str | None):
         raise HTTPException(422, "Unknown assessment component")
 
 
-async def _assert_component_free(db, school_id: str, subject_id: str, term_id: str,
-                                 component_id: str | None, exclude_exam_id: str | None):
-    """Only one CBT may feed a given result column for a subject in a term.
+async def _assert_component_free(db, school_id: str, subject_id: str, arm_id: str,
+                                 term_id: str, component_id: str | None, exclude_exam_id: str | None):
+    """Only one CBT may feed a given result column for a class's subject in a term.
 
-    Two tests both writing into, say, Maths "Test 1" this term would overwrite
+    Two tests both writing into, say, JSS1 A Maths "Test 1" this term would overwrite
     each other's marks, so the second mapping is refused with a message naming
     the test that already holds the column. Null (practice) never clashes.
     """
@@ -167,6 +210,7 @@ async def _assert_component_free(db, school_id: str, subject_id: str, term_id: s
     clash = (await db.execute(select(CBTExam).where(
         CBTExam.school_id == school_id,
         CBTExam.subject_id == subject_id,
+        CBTExam.arm_id == arm_id,
         CBTExam.term_id == term_id,
         CBTExam.component_id == component_id,
         CBTExam.deleted_at.is_(None)))).scalars().first()
@@ -175,7 +219,7 @@ async def _assert_component_free(db, school_id: str, subject_id: str, term_id: s
         col = comp.name if comp else "that column"
         raise HTTPException(
             409,
-            f"“{clash.title}” already records into {col} for this subject this "
+            f"“{clash.title}” already records into {col} for this class this "
             f"term. Pick a different column, or set that test to “practice only” "
             f"first.")
 
@@ -189,7 +233,8 @@ async def create_exam(payload: ExamIn, request: Request, db: DbDep,
     school_id = tenant_scope(user)
     # validate the subject/arm/term belong to this school
     for model, _id, label in ((Subject, payload.subject_id, "subject"),
-                              (ClassArm, payload.arm_id, "class"),):
+                              (ClassArm, payload.arm_id, "class"),
+                              (Term, payload.term_id, "term")):
         row = await db.get(model, _id)
         if row is None or row.school_id != school_id:
             raise HTTPException(422, f"Unknown {label}")
@@ -199,18 +244,21 @@ async def create_exam(payload: ExamIn, request: Request, db: DbDep,
         raise HTTPException(403, "You can only create tests for classes you teach")
     await _validate_component(db, school_id, payload.component_id)
     await _assert_component_free(db, school_id, payload.subject_id,
-                                 payload.term_id, payload.component_id, None)
+                                 payload.arm_id, payload.term_id, payload.component_id, None)
     if payload.source not in EXAM_SOURCES:
         raise HTTPException(422, "Question source must be 'manual' or 'pool'")
+    _assert_times(payload)
 
     ex = CBTExam(school_id=school_id, status=EXAM_DRAFT,
                  created_by=user.id, updated_by=user.id,
                  **payload.model_dump())
     db.add(ex)
-    await record_audit(db, school_id=school_id, user_id=user.id, action="create",
-                       table_name="cbt_exams", record_id=None,
-                       changes={"title": payload.title},
-                       ip_address=request.client.host if request.client else None)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "Another test already records into that column for this class.")
+    await _log(db, request, user, ex, "create", {"title": payload.title})
     await db.commit()
     await db.refresh(ex)
     subjects, arm_label, components = await _label_maps(db, school_id)
@@ -233,7 +281,6 @@ async def list_exams(db: DbDep, user: Annotated[User, ViewRoles]):
         CBTExam.deleted_at.is_(None)).order_by(CBTExam.created_at.desc()))).scalars().all()
 
     if user.role == Role.TEACHER:
-        from app.services.teaching import assignments_for
         pairs = {(a.subject_id, a.arm_id)
                  for a in await assignments_for(db, school_id, user.id)}
         rows = [e for e in rows
@@ -259,39 +306,65 @@ async def get_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
 
 
 @router.patch("/exams/{exam_id}", response_model=ExamOut)
-async def update_exam(exam_id: str, payload: ExamPatch, db: DbDep,
+async def update_exam(exam_id: str, payload: ExamPatch, request: Request, db: DbDep,
                       user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
-    data = payload.model_dump(exclude_unset=True)
+    data = {k: v for k, v in payload.model_dump(exclude_unset=True).items()
+            if v is not None or k in ("opens_at", "closes_at", "component_id")}
     # A published/closed test is locked, EXCEPT the result column it counts
-    # towards — that's a results-side mapping, not exam integrity, and teachers
-    # must be able to link or correct it after students have sat (then re-sync).
-    if ex.status in (EXAM_PUBLISHED, EXAM_CLOSED) and set(data) - {"component_id"}:
+    # towards and whether a practice test shows its score: neither changes what
+    # students sit, and a teacher may see the need only after they have sat.
+    if (ex.status in (EXAM_PUBLISHED, EXAM_CLOSED)
+            and set(data) - {"component_id", "show_results_immediately"}):
         raise HTTPException(409, "Close or unpublish the test before editing its settings")
-    if "component_id" in data:
+    if "component_id" in data and data["component_id"] != ex.component_id:
+        if ex.scores_status in (SCORES_SENT, SCORES_APPROVED):
+            raise HTTPException(409, "These scores are with the principal or already approved. "
+                                     "Ask for them to be returned before changing the column.")
         await _validate_component(db, school_id, data["component_id"])
-        await _assert_component_free(db, school_id, ex.subject_id, ex.term_id,
-                                     data["component_id"], exclude_exam_id=ex.id)
+        await _assert_component_free(db, school_id, ex.subject_id, ex.arm_id,
+                                     ex.term_id, data["component_id"], exclude_exam_id=ex.id)
     if data.get("source") and data["source"] not in EXAM_SOURCES:
         raise HTTPException(422, "Question source must be 'manual' or 'pool'")
+    before = {k: getattr(ex, k) for k in data}
     for k, v in data.items():
         setattr(ex, k, v)
+    _assert_times(ex)
     ex.updated_by = user.id
-    await db.commit()
+    changed = {k: {"old": before[k], "new": v} for k, v in data.items() if before[k] != v}
+    if "component_id" in changed:
+        cols = (await _label_maps(db, school_id))[2]
+        was = changed.pop("component_id")
+        changed["counts_towards"] = {k: cols.get(v, "practice only") for k, v in was.items()}
+    if changed:
+        await _log(db, request, user, ex, "update", {
+            k: {w: x.isoformat() if isinstance(x, datetime) else x for w, x in v.items()}
+            for k, v in changed.items()})
+    await _save(db, ex.component_id)
     await db.refresh(ex)
     subjects, arm_label, components = await _label_maps(db, school_id)
     return _exam_out(ex, subjects, arm_label, components)
 
 
 @router.delete("/exams/{exam_id}", status_code=204)
-async def delete_exam(exam_id: str, db: DbDep, user: Annotated[User, AuthorRoles]):
+async def delete_exam(exam_id: str, request: Request, db: DbDep,
+                      user: Annotated[User, AuthorRoles]):
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
+    if ex.scores_status in (SCORES_SENT, SCORES_APPROVED):
+        raise HTTPException(409, "These scores are with the principal or already approved, "
+                                 "so the test cannot be deleted.")
+    await rules.settle(db, school_id, ex.id)
+    if (await db.execute(select(CBTAttempt.id).where(
+            CBTAttempt.exam_id == ex.id,
+            CBTAttempt.status == ATTEMPT_IN_PROGRESS).limit(1))).first():
+        raise HTTPException(409, "A student is writing this test now. Close it first.")
     ex.deleted_at = _now()
     ex.updated_by = user.id
+    await _log(db, request, user, ex, "delete", {"title": ex.title, "status": ex.status})
     await db.commit()
 
 
@@ -302,8 +375,7 @@ async def add_question(exam_id: str, payload: QuestionIn, request: Request, db: 
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
-    if ex.status == EXAM_PUBLISHED:
-        raise HTTPException(409, "This test is live — close it before changing questions")
+    await _assert_paper_open(db, ex)
     _validate_question(payload)
     # default the sequence to the end of the paper
     seq = payload.sequence
@@ -324,7 +396,7 @@ async def add_question(exam_id: str, payload: QuestionIn, request: Request, db: 
         changes={"text": {"old": None, "new": q.text},
                  "correct": {"old": None, "new": q.correct},
                  "marks": {"old": None, "new": q.marks}},
-        ip_address=request.client.host if request.client else None)
+        ip_address=_ip(request))
     await db.commit()
     await db.refresh(q)
     return q
@@ -337,8 +409,7 @@ async def update_question(exam_id: str, qid: str, payload: QuestionIn,
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
-    if ex.status == EXAM_PUBLISHED:
-        raise HTTPException(409, "This test is live — close it before changing questions")
+    await _assert_paper_open(db, ex)
     q = await db.get(CBTQuestion, qid)
     if q is None or q.exam_id != exam_id or q.school_id != school_id or q.deleted_at:
         raise HTTPException(404, "Question not found")
@@ -356,7 +427,7 @@ async def update_question(exam_id: str, qid: str, payload: QuestionIn,
         changes={"text": {"old": before["text"], "new": q.text},
                  "correct": {"old": before["correct"], "new": q.correct},
                  "marks": {"old": before["marks"], "new": q.marks}},
-        ip_address=request.client.host if request.client else None)
+        ip_address=_ip(request))
     await db.commit()
     await db.refresh(q)
     return q
@@ -368,8 +439,7 @@ async def delete_question(exam_id: str, qid: str, request: Request, db: DbDep,
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
-    if ex.status == EXAM_PUBLISHED:
-        raise HTTPException(409, "This test is live — close it before changing questions")
+    await _assert_paper_open(db, ex)
     q = await db.get(CBTQuestion, qid)
     if q is None or q.exam_id != exam_id or q.school_id != school_id or q.deleted_at:
         raise HTTPException(404, "Question not found")
@@ -378,7 +448,7 @@ async def delete_question(exam_id: str, qid: str, request: Request, db: DbDep,
         db, school_id=school_id, user_id=user.id, action="delete",
         table_name="cbt_questions", record_id=q.id,
         changes={"deleted": {"old": False, "new": True}},
-        ip_address=request.client.host if request.client else None)
+        ip_address=_ip(request))
     await db.commit()
 
 
@@ -394,6 +464,7 @@ async def add_questions_from_bank(exam_id: str, payload: FromBankIn, db: DbDep,
     await _assert_can_manage(db, user, school_id, ex)
     if ex.status != EXAM_DRAFT:
         raise HTTPException(409, "Only a draft test can be filled from the bank")
+    await _assert_paper_open(db, ex)
     if payload.count <= 0:
         raise HTTPException(422, "Choose how many questions to add")
     bank = (await db.execute(select(CBTBankQuestion).where(
@@ -445,6 +516,12 @@ async def publish_exam(exam_id: str, request: Request, db: DbDep,
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
+    if ex.scores_status in (SCORES_SENT, SCORES_APPROVED):
+        raise HTTPException(409, "These scores are with the principal or already approved, "
+                                 "so the test cannot be opened again.")
+    if ex.closes_at and _utc(ex.closes_at) <= _now():
+        raise HTTPException(409, "The closing time has already passed, so no student could "
+                                 "start. Change the closing time first.")
 
     if ex.source == SOURCE_POOL:
         counts = await _bank_counts(db, school_id, ex.subject_id)
@@ -467,7 +544,7 @@ async def publish_exam(exam_id: str, request: Request, db: DbDep,
     await record_audit(db, school_id=school_id, user_id=user.id, action="publish",
                        table_name="cbt_exams", record_id=ex.id,
                        changes=audit_changes,
-                       ip_address=request.client.host if request.client else None)
+                       ip_address=_ip(request))
     await db.commit()
     await db.refresh(ex)
     subjects, arm_label, components = await _label_maps(db, school_id)
@@ -475,10 +552,20 @@ async def publish_exam(exam_id: str, request: Request, db: DbDep,
 
 
 @router.post("/exams/{exam_id}/close", response_model=ExamOut)
-async def close_exam(exam_id: str, db: DbDep, user: Annotated[User, AuthorRoles]):
+async def close_exam(exam_id: str, request: Request, db: DbDep,
+                     user: Annotated[User, AuthorRoles]):
+    """Close the test. Anyone still writing is ended and marked on what is saved."""
     school_id = tenant_scope(user)
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
+    await rules.settle(db, school_id, ex.id)
+    writing = (await db.execute(select(CBTAttempt).where(
+        CBTAttempt.exam_id == ex.id, CBTAttempt.status == ATTEMPT_IN_PROGRESS)
+        .with_for_update().execution_options(populate_existing=True))).scalars().all()
+    for a in writing:
+        await rules.finish(db, ex, a, BY_TEACHER)
+    await _log(db, request, user, ex, "end", {
+        "status": {"old": ex.status, "new": EXAM_CLOSED}, "ended_while_writing": len(writing)})
     ex.status = EXAM_CLOSED
     ex.updated_by = user.id
     await db.commit()
@@ -524,7 +611,7 @@ async def parse_bank_upload(db: DbDep, user: Annotated[User, AuthorRoles],
     """Extract questions from an uploaded Word/PDF for review before importing.
     Nothing is saved here — the client previews/edits, then calls /bank/import."""
     tenant_scope(user)
-    data = await file.read()
+    data = await file.read(MAX_UPLOAD_BYTES + 1)     # one byte more is already too much
     try:
         parsed = parse_document(file.filename or "", data)
     except ValueError as e:
@@ -548,6 +635,7 @@ async def import_bank_questions(payload: BankImportIn, db: DbDep,
     reason so the teacher can fix them, rather than failing the whole upload."""
     school_id = tenant_scope(user)
     await _assert_subject(db, school_id, payload.subject_id)
+    await assert_teaches_subject(db, user, school_id, payload.subject_id)
     created, errors = 0, []
     for i, item in enumerate(payload.questions):
         if item.difficulty not in DIFFICULTIES:
@@ -579,8 +667,14 @@ async def list_bank_questions(
     stmt = select(CBTBankQuestion).where(
         CBTBankQuestion.school_id == school_id,
         CBTBankQuestion.deleted_at.is_(None))
+    # the bank holds the answers: a teacher sees only the subjects they teach
     if subject_id:
+        await assert_teaches_subject(db, user, school_id, subject_id)
         stmt = stmt.where(CBTBankQuestion.subject_id == subject_id)
+    elif user.role == Role.TEACHER:
+        stmt = stmt.where(CBTBankQuestion.subject_id.in_(
+            {a.subject_id for a in await assignments_for(db, school_id, user.id)
+             if a.subject_id}))
     if difficulty:
         stmt = stmt.where(CBTBankQuestion.difficulty == difficulty)
     if topic:
@@ -601,6 +695,7 @@ async def bank_summary(subject_id: str, db: DbDep,
     """Difficulty counts for a subject — drives the balancing UI."""
     school_id = tenant_scope(user)
     await _assert_subject(db, school_id, subject_id)
+    await assert_teaches_subject(db, user, school_id, subject_id)
     counts = await _bank_counts(db, school_id, subject_id)
     return BankSummary(
         subject_id=subject_id,
@@ -637,82 +732,6 @@ async def delete_bank_question(qid: str, db: DbDep,
     await db.commit()
 
 
-@router.get("/exams/{exam_id}/results")
-async def exam_results(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
-    """Every sitting of this exam, with student name and score. Oversight view."""
-    school_id = tenant_scope(user)
-    ex = await _exam(db, school_id, exam_id)
-    if user.role == Role.TEACHER:
-        await _assert_can_manage(db, user, school_id, ex)
-    attempts = (await db.execute(select(CBTAttempt).where(
-        CBTAttempt.school_id == school_id,
-        CBTAttempt.exam_id == exam_id).order_by(CBTAttempt.started_at))).scalars().all()
-    names = {s.id: f"{s.first_name} {s.last_name}" for s in (await db.execute(
-        select(Student).where(Student.school_id == school_id))).scalars().all()}
-    rows = [{
-        "attempt_id": a.id,
-        "student_id": a.student_id,
-        "student_name": names.get(a.student_id, "—"),
-        "attempt_no": a.attempt_no,
-        "status": a.status,
-        "score": a.score,
-        "max_score": a.max_score,
-        "percent": round((a.score / a.max_score) * 100) if a.max_score else 0,
-        "submitted_at": a.submitted_at,
-        "auto_submitted": a.auto_submitted,
-    } for a in attempts]
-    submitted = [r for r in rows if r["status"] == ATTEMPT_SUBMITTED]
-    avg = round(sum(r["percent"] for r in submitted) / len(submitted), 1) if submitted else None
-    return {
-        "exam_id": ex.id, "title": ex.title, "total_marks": ex.total_marks,
-        "status": ex.status, "sittings": len(rows), "submitted": len(submitted),
-        "average_percent": avg, "rows": rows,
-        "component_id": ex.component_id,
-    }
-
-
-@router.post("/exams/{exam_id}/sync-scores")
-async def sync_exam_scores(exam_id: str, db: DbDep,
-                           user: Annotated[User, AuthorRoles]):
-    """Push every already-submitted sitting of this test into the result sheet.
-
-    Scores are normally written at submit time, but only if the test is tied to
-    a result column. When a test is linked to a column *after* students have sat
-    it (or was fixed later), those earlier sittings were never recorded. This
-    re-runs the transfer for all submitted attempts so nothing is left at 0.
-    Idempotent: it upserts, so running it twice changes nothing.
-    """
-    school_id = tenant_scope(user)
-    ex = await _exam(db, school_id, exam_id)
-    await _assert_can_manage(db, user, school_id, ex)
-    if not ex.component_id:
-        raise HTTPException(409, "Link this test to a result column first "
-                                 "(set “Counts towards”), then sync.")
-    attempts = (await db.execute(select(CBTAttempt).where(
-        CBTAttempt.school_id == school_id,
-        CBTAttempt.exam_id == exam_id,
-        CBTAttempt.status == ATTEMPT_SUBMITTED))).scalars().all()
-    students = {s.id: s for s in (await db.execute(select(Student).where(
-        Student.school_id == school_id))).scalars().all()}
-    # one score per student = their BEST submitted attempt (so a retake or a
-    # 0-scoring auto-submit can't overwrite a higher earlier mark)
-    best_by_student: dict[str, CBTAttempt] = {}
-    for a in attempts:
-        cur = best_by_student.get(a.student_id)
-        if cur is None or _attempt_ratio(a) > _attempt_ratio(cur):
-            best_by_student[a.student_id] = a
-    recorded = 0
-    for sid, a in best_by_student.items():
-        st = students.get(sid)
-        if st is None:
-            continue
-        if await _record_to_scoresheet(db, ex, st, a.score, a.max_score, user.id):
-            recorded += 1
-    await db.commit()
-    return {"submitted": len(attempts), "students": len(best_by_student),
-            "recorded": recorded}
-
-
 # ==================================================================
 # Sitting (student)
 # ==================================================================
@@ -735,40 +754,74 @@ def _open_now(ex: CBTExam, now: datetime) -> bool:
     return True
 
 
+async def _what_student_sees(db, ex: CBTExam, a: CBTAttempt, owing: bool | None = None) -> dict:
+    """The score, or why there is none yet. `state` is the one thing the screen
+    needs: waiting (for approval), withheld (fees) or shown."""
+    if a.status != ATTEMPT_SUBMITTED:
+        return {"state": "writing"}
+    late = bool(a.late_answers) and a.late_accepted is None
+    if not rules.score_open(ex):
+        return {"state": "waiting", "late_waiting": late}
+    if owing is None:
+        owing = await rules.owes(db, ex.school_id, a.student_id, ex.term_id)
+    if owing:
+        return {"state": "withheld"}
+    # marks the teacher has only asked for are not the student's yet
+    final = rules.final_score(ex, a) if ex.scores_status == SCORES_APPROVED else a.score
+    return {"state": "shown", "score": final, "max_score": a.max_score,
+            "percent": round(final / a.max_score * 100) if a.max_score else 0,
+            "extra_marks": round(final - a.score, 2),
+            "corrections": rules.corrections_open(ex)}
+
+
 @router.get("/available")
 async def available_exams(db: DbDep, user: Annotated[User, StudentRole]):
-    """Published exams for the student's current arm, with their attempt status."""
+    """Tests the student can take, and the ones they have sat, newest first."""
     school_id = tenant_scope(user)
     st = await _my_student(db, user, school_id)
+    await rules.settle(db, school_id, student_id=st.id)
     now = _now()
+    mine: dict[str, list[CBTAttempt]] = {}
+    for a in (await db.execute(select(CBTAttempt).where(
+            CBTAttempt.school_id == school_id, CBTAttempt.student_id == st.id)
+            .order_by(CBTAttempt.attempt_no))).scalars():
+        mine.setdefault(a.exam_id, []).append(a)
     exams = (await db.execute(select(CBTExam).where(
-        CBTExam.school_id == school_id,
-        CBTExam.arm_id == st.current_arm_id,
-        CBTExam.status == EXAM_PUBLISHED,
-        CBTExam.deleted_at.is_(None)).order_by(CBTExam.created_at.desc()))).scalars().all()
+        CBTExam.school_id == school_id, CBTExam.deleted_at.is_(None),
+        ((CBTExam.arm_id == st.current_arm_id) & (CBTExam.status == EXAM_PUBLISHED))
+        | CBTExam.id.in_(list(mine)))
+        .order_by(CBTExam.created_at.desc()))).scalars().all()
     subjects, _arm, _comp = await _label_maps(db, school_id)
+    owing: dict[str, bool] = {}
 
     out = []
     for ex in exams:
-        attempts = (await db.execute(select(CBTAttempt).where(
-            CBTAttempt.school_id == school_id, CBTAttempt.exam_id == ex.id,
-            CBTAttempt.student_id == st.id).order_by(CBTAttempt.attempt_no))).scalars().all()
+        attempts = mine.get(ex.id, [])
         in_progress = next((a for a in attempts if a.status == ATTEMPT_IN_PROGRESS), None)
-        used = len(attempts)
-        last = attempts[-1] if attempts else None
+        used, last = len(attempts), attempts[-1] if attempts else None
+        open_now = _open_now(ex, now) and ex.arm_id == st.current_arm_id
+        can_start = in_progress is not None or (open_now and used < ex.max_attempts)
+        # nothing is worked out for a score nobody may see yet
+        result = {}
+        if last is not None:
+            if rules.score_open(ex) and ex.term_id not in owing:
+                owing[ex.term_id] = await rules.owes(db, school_id, st.id, ex.term_id)
+            best = rules.best_of(attempts).get(st.id, last)
+            result = await _what_student_sees(db, ex, best, owing.get(ex.term_id))
+            result["attempt_id"] = best.id
         out.append({
             "id": ex.id, "title": ex.title,
             "subject_name": subjects.get(ex.subject_id),
             "duration_minutes": ex.duration_minutes,
             "question_count": ex.question_count, "total_marks": ex.total_marks,
             "opens_at": ex.opens_at, "closes_at": ex.closes_at,
-            "open_now": _open_now(ex, now),
+            "open_now": open_now, "closed": ex.status == EXAM_CLOSED,
             "attempts_used": used, "max_attempts": ex.max_attempts,
-            "can_start": _open_now(ex, now) and (in_progress is not None or used < ex.max_attempts),
+            "can_start": can_start,
             "in_progress_attempt": in_progress.id if in_progress else None,
             "last_attempt_id": last.id if last else None,
             "last_status": last.status if last else None,
-            "show_results": ex.show_results_immediately,
+            "result": result or None,
         })
     return out
 
@@ -789,19 +842,6 @@ def _build_attempt_order(ex: CBTExam, questions: list) -> tuple[list, dict]:
     return question_order, option_orders
 
 
-async def _resolve_questions(db, school_id: str, ex: CBTExam, attempt: CBTAttempt) -> list:
-    """The question objects this attempt is sitting, in its frozen order, loaded
-    from the exam's own questions (manual) or the bank (pool)."""
-    order = attempt.question_order or []
-    if not order:
-        return []
-    model = CBTBankQuestion if ex.source == SOURCE_POOL else CBTQuestion
-    rows = (await db.execute(select(model).where(
-        model.school_id == school_id, model.id.in_(order)))).scalars().all()
-    by_id = {q.id: q for q in rows}
-    return [by_id[qid] for qid in order if qid in by_id]
-
-
 def _sitting_view(q, option_orders: dict) -> dict:
     """student_view with this attempt's option order applied."""
     v = student_view(q)
@@ -817,18 +857,24 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
     school_id = tenant_scope(user)
     st = await _my_student(db, user, school_id)
     ex = await _exam(db, school_id, exam_id)
+    await rules.settle(db, school_id, ex.id, st.id)
     now = _now()
-    if ex.arm_id != st.current_arm_id:
-        raise HTTPException(403, "This test is not for your class")
-    if not _open_now(ex, now):
-        raise HTTPException(409, "This test is not open right now")
 
-    attempts = (await db.execute(select(CBTAttempt).where(
-        CBTAttempt.school_id == school_id, CBTAttempt.exam_id == ex.id,
-        CBTAttempt.student_id == st.id).order_by(CBTAttempt.attempt_no))).scalars().all()
-    attempt = next((a for a in attempts if a.status == ATTEMPT_IN_PROGRESS), None)
+    async def sittings() -> tuple[list[CBTAttempt], CBTAttempt | None]:
+        rows = (await db.execute(select(CBTAttempt).where(
+            CBTAttempt.school_id == school_id, CBTAttempt.exam_id == ex.id,
+            CBTAttempt.student_id == st.id).order_by(CBTAttempt.attempt_no))).scalars().all()
+        return list(rows), next((a for a in rows if a.status == ATTEMPT_IN_PROGRESS), None)
+
+    # a sitting that has begun goes on until its own time is up, whatever the
+    # closing time says: the teacher may have given this student longer
+    attempts, attempt = await sittings()
 
     if attempt is None:
+        if ex.arm_id != st.current_arm_id:
+            raise HTTPException(403, "This test is not for your class")
+        if not _open_now(ex, now):
+            raise HTTPException(409, "This test is not open right now")
         if len(attempts) >= ex.max_attempts:
             raise HTTPException(409, "You have used all your attempts for this test")
         # draw this student's unique question set
@@ -844,6 +890,7 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
         if not chosen:
             raise HTTPException(409, "This test has no questions available")
         question_order, option_orders = _build_attempt_order(ex, chosen)
+        by_id = {q.id: q for q in chosen}
 
         deadline = now + timedelta(minutes=ex.duration_minutes)
         if ex.closes_at and _utc(ex.closes_at) < deadline:
@@ -852,13 +899,21 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
             school_id=school_id, exam_id=ex.id, student_id=st.id,
             attempt_no=len(attempts) + 1, started_at=now, deadline_at=deadline,
             status=ATTEMPT_IN_PROGRESS, answers={},
-            question_order=question_order, option_orders=option_orders)
+            question_order=question_order, option_orders=option_orders,
+            paper=rules.freeze([by_id[i] for i in question_order]))
         db.add(attempt)
-        await db.commit()
-        await db.refresh(attempt)
+        try:
+            await db.commit()
+        except IntegrityError:
+            # two taps at once: the other one opened the sitting, so use that
+            await db.rollback()
+            ex, st = await _exam(db, school_id, exam_id), await _my_student(db, user, school_id)
+            _, attempt = await sittings()
+            if attempt is None:
+                raise HTTPException(409, "This test could not be opened. Please try again.")
 
-    # render from the frozen per-attempt order — stable across refresh/resume
-    questions = await _resolve_questions(db, school_id, ex, attempt)
+    # render from the frozen paper — stable across refresh/resume
+    questions = await rules.paper_of(db, ex, attempt)
     view = [_sitting_view(q, attempt.option_orders) for q in questions]
     return {
         "attempt_id": attempt.id,
@@ -874,99 +929,47 @@ async def start_exam(exam_id: str, db: DbDep, user: Annotated[User, StudentRole]
     }
 
 
+async def _my_sitting(db, school_id: str, user: User, attempt_id: str) -> CBTAttempt:
+    """The student's own sitting, held so two requests cannot change it at once."""
+    st = await _my_student(db, user, school_id)
+    a = (await db.execute(select(CBTAttempt).where(
+        CBTAttempt.id == attempt_id, CBTAttempt.school_id == school_id,
+        CBTAttempt.student_id == st.id).with_for_update()
+        .execution_options(populate_existing=True))).scalars().first()
+    if a is None:
+        raise HTTPException(404, "Attempt not found")
+    return a
+
+
+async def _time_ended(db, ex: CBTExam, a: CBTAttempt, answers: dict) -> bool:
+    """Is it past this sitting's time? If so end it on what was saved, and hold
+    these answers for the teacher."""
+    if a.status == ATTEMPT_IN_PROGRESS:
+        if not rules.time_is_up(a, _now()):
+            return False
+        await rules.finish(db, ex, a, BY_TIME)
+    elif a.ended_by != BY_TIME:
+        raise HTTPException(409, "This attempt is already submitted")
+    rules.take_late(ex, a, answers)
+    return True
+
+
 @router.post("/attempts/{attempt_id}/answer")
 async def save_answers(attempt_id: str, payload: SubmitIn, db: DbDep,
                        user: Annotated[User, StudentRole]):
     """Autosave partial answers so a dropped connection never loses work."""
     school_id = tenant_scope(user)
-    st = await _my_student(db, user, school_id)
-    a = await db.get(CBTAttempt, attempt_id)
-    if a is None or a.school_id != school_id or a.student_id != st.id:
-        raise HTTPException(404, "Attempt not found")
-    if a.status != ATTEMPT_IN_PROGRESS:
-        raise HTTPException(409, "This attempt is already submitted")
-    merged = dict(a.answers or {})
-    merged.update(payload.answers or {})
-    a.answers = merged
+    a = await _my_sitting(db, school_id, user, attempt_id)
+    ex = await _exam(db, school_id, a.exam_id)
+    answers = rules.clean_answers(await rules.paper_of(db, ex, a), payload.answers)
+    late = await _time_ended(db, ex, a, answers)
+    if not late:
+        merged = {**(a.answers or {}), **answers}
+        if merged != a.answers:
+            a.answers = merged
     await db.commit()
-    return {"saved": True}
-
-
-def _attempt_ratio(a: CBTAttempt) -> float:
-    """Fraction scored on a sitting (0..1); a blank/zero sitting ranks lowest."""
-    return (a.score / a.max_score) if a.max_score else 0.0
-
-
-async def _record_to_scoresheet(db, ex: CBTExam, st: Student,
-                                score: float, max_score: float,
-                                actor_id: str) -> bool:
-    """Write a CBT sitting into the result sheet, if the test is tied to a column.
-
-    The CBT percentage is scaled to the component's maximum (e.g. 80% of a
-    10-mark "Test 1" -> 8) and upserted into the student's ScoreEntry for this
-    subject + term + component. Returns True if a score was recorded.
-    """
-    if not ex.component_id:
-        return False
-    comp = await db.get(AssessmentComponent, ex.component_id)
-    if comp is None or comp.school_id != ex.school_id or comp.deleted_at is not None:
-        return False
-
-    # the result is already with the principal, approved or published: the marks
-    # behind it stay as they are. "Sync scores" picks this one up once it is returned.
-    from app.services.results import locked_results
-    if await locked_results(db, ex.school_id, ex.term_id, [st.id]):
-        return False
-
-    fraction = (score / max_score) if max_score else 0.0
-    scaled = round(fraction * comp.max_score, 2)
-
-    existing = (await db.execute(select(ScoreEntry).where(
-        ScoreEntry.school_id == ex.school_id,
-        ScoreEntry.student_id == st.id,
-        ScoreEntry.subject_id == ex.subject_id,
-        ScoreEntry.term_id == ex.term_id,
-        ScoreEntry.component_id == ex.component_id))).scalars().first()
-    if existing:
-        existing.score = scaled
-        existing.arm_id = st.current_arm_id or existing.arm_id
-        existing.updated_by = actor_id
-    else:
-        db.add(ScoreEntry(
-            school_id=ex.school_id, student_id=st.id, subject_id=ex.subject_id,
-            arm_id=st.current_arm_id, term_id=ex.term_id,
-            component_id=ex.component_id, score=scaled, created_by=actor_id))
-    return True
-
-
-async def _grade_and_close(db, school_id: str, ex: CBTExam, st: Student,
-                           a: CBTAttempt, extra_answers: dict, auto: bool,
-                           actor_id: str):
-    """Grade a sitting against its frozen question set, close it, and (if the
-    test counts towards results) write the scaled score into the report card.
-    Shared by the student's own submit and the server-enforced auto-submit."""
-    qs = await _resolve_questions(db, school_id, ex, a)
-    answers = dict(a.answers or {})
-    answers.update(extra_answers or {})
-    score, max_score, breakdown = grade(qs, answers)
-    a.answers = answers
-    a.breakdown = breakdown
-    a.score = score
-    a.max_score = max_score
-    a.submitted_at = _now()
-    a.status = ATTEMPT_SUBMITTED
-    a.auto_submitted = bool(auto)
-    # Record the student's BEST submitted attempt, not just this one — a retake
-    # (or a 0-scoring auto-submit after a good sitting) must never wipe a higher
-    # earlier mark on the result sheet.
-    prior = (await db.execute(select(CBTAttempt).where(
-        CBTAttempt.school_id == school_id, CBTAttempt.exam_id == ex.id,
-        CBTAttempt.student_id == a.student_id,
-        CBTAttempt.status == ATTEMPT_SUBMITTED,
-        CBTAttempt.id != a.id))).scalars().all()
-    best = max([a, *prior], key=_attempt_ratio)
-    recorded = await _record_to_scoresheet(db, ex, st, best.score, best.max_score, actor_id)
-    return score, max_score, recorded
+    return {"saved": not late, "late": late, "deadline_at": _utc(a.deadline_at),
+            "server_now": _now()}
 
 
 @router.post("/attempts/{attempt_id}/violation")
@@ -975,10 +978,7 @@ async def log_violation(attempt_id: str, payload: ViolationIn, db: DbDep,
     """Record an anti-cheat event. On reaching the exam's limit, the server
     itself ends the sitting — the client is never trusted to enforce it."""
     school_id = tenant_scope(user)
-    st = await _my_student(db, user, school_id)
-    a = await db.get(CBTAttempt, attempt_id)
-    if a is None or a.school_id != school_id or a.student_id != st.id:
-        raise HTTPException(404, "Attempt not found")
+    a = await _my_sitting(db, school_id, user, attempt_id)
     if a.status != ATTEMPT_IN_PROGRESS:
         return {"count": a.violation_count or 0, "max": 0, "auto_submit": False}
 
@@ -990,7 +990,7 @@ async def log_violation(attempt_id: str, payload: ViolationIn, db: DbDep,
     limit = ex.max_violations or 3
     auto = a.violation_count >= limit
     if auto:
-        await _grade_and_close(db, school_id, ex, st, a, {}, True, user.id)
+        await rules.finish(db, ex, a, BY_RULES)
     await db.commit()
     return {"count": a.violation_count, "max": limit, "auto_submit": auto}
 
@@ -999,51 +999,37 @@ async def log_violation(attempt_id: str, payload: ViolationIn, db: DbDep,
 async def submit_attempt(attempt_id: str, payload: SubmitIn, db: DbDep,
                          user: Annotated[User, StudentRole]):
     school_id = tenant_scope(user)
-    st = await _my_student(db, user, school_id)
-    a = await db.get(CBTAttempt, attempt_id)
-    if a is None or a.school_id != school_id or a.student_id != st.id:
-        raise HTTPException(404, "Attempt not found")
-    if a.status != ATTEMPT_IN_PROGRESS:
-        raise HTTPException(409, "This attempt is already submitted")
-
+    a = await _my_sitting(db, school_id, user, attempt_id)
     ex = await _exam(db, school_id, a.exam_id)
-    score, max_score, recorded = await _grade_and_close(
-        db, school_id, ex, st, a, payload.answers, bool(payload.auto), user.id)
+    answers = rules.clean_answers(await rules.paper_of(db, ex, a), payload.answers)
+    if not await _time_ended(db, ex, a, answers):
+        a.answers = {**(a.answers or {}), **answers}
+        await rules.finish(db, ex, a, BY_TIME if payload.auto else BY_STUDENT)
     await db.commit()
-
-    result = {"attempt_id": a.id, "status": a.status,
-              "show_results": ex.show_results_immediately,
-              "recorded_to_results": recorded}
-    if ex.show_results_immediately:
-        result.update({"score": score, "max_score": max_score,
-                       "percent": round((score / max_score) * 100) if max_score else 0})
-    return result
+    return {"attempt_id": a.id, "status": a.status, **await _what_student_sees(db, ex, a)}
 
 
 @router.get("/attempts/{attempt_id}")
 async def my_attempt(attempt_id: str, db: DbDep, user: Annotated[User, StudentRole]):
-    """A student reviews their own finished sitting."""
+    """A student looks at their own finished sitting: the score and corrections
+    once approved, otherwise only that it was received."""
     school_id = tenant_scope(user)
     st = await _my_student(db, user, school_id)
     a = await db.get(CBTAttempt, attempt_id)
     if a is None or a.school_id != school_id or a.student_id != st.id:
         raise HTTPException(404, "Attempt not found")
     ex = await _exam(db, school_id, a.exam_id)
+    seen = await _what_student_sees(db, ex, a)
     out = {"attempt_id": a.id, "exam_title": ex.title, "status": a.status,
-           "submitted_at": a.submitted_at,
-           "show_results": ex.show_results_immediately}
-    if a.status == ATTEMPT_SUBMITTED and ex.show_results_immediately:
-        qs = {q.id: q for q in await _resolve_questions(db, school_id, ex, a)}
-        out.update({
-            "score": a.score, "max_score": a.max_score,
-            "percent": round((a.score / a.max_score) * 100) if a.max_score else 0,
-            "review": [{
-                "question": qs[qid].text if qid in qs else "",
-                "your_answer": a.answers.get(qid),
-                "correct": info.get("correct"),
-                "marks": info.get("marks"), "max": info.get("max"),
-            } for qid, info in (a.breakdown or {}).items()],
-        })
+           "submitted_at": a.submitted_at, **seen}
+    if seen.get("corrections"):
+        marks = a.breakdown or {}
+        out["review"] = [{
+            "question": q.text, "your_answer": rules.in_words(q, (a.answers or {}).get(q.id)),
+            "right_answer": rules.in_words(q, q.correct),
+            "correct": marks.get(q.id, {}).get("correct", False),
+            "marks": marks.get(q.id, {}).get("marks", 0), "max": q.marks,
+        } for q in await rules.paper_of(db, ex, a)]
     return out
 
 
@@ -1057,6 +1043,7 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
     ex = await _exam(db, school_id, exam_id)
     if user.role == Role.TEACHER:
         await _assert_can_manage(db, user, school_id, ex)
+    await rules.settle(db, school_id, ex.id)
     now = _now()
 
     students = (await db.execute(select(Student).where(
@@ -1111,10 +1098,15 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
     }
 
 
-async def _managed_attempt(db, school_id: str, user: User, attempt_id: str):
+async def _managed_attempt(db, school_id: str, user: User, attempt_id: str,
+                           hold: bool = False):
     """Load an attempt and assert the caller may manage its exam."""
-    a = await db.get(CBTAttempt, attempt_id)
-    if a is None or a.school_id != school_id:
+    stmt = select(CBTAttempt).where(
+        CBTAttempt.id == attempt_id, CBTAttempt.school_id == school_id)
+    if hold:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    a = (await db.execute(stmt)).scalars().first()
+    if a is None:
         raise HTTPException(404, "Attempt not found")
     ex = await _exam(db, school_id, a.exam_id)
     if user.role == Role.TEACHER:
@@ -1167,30 +1159,29 @@ async def attempt_violations(attempt_id: str, db: DbDep,
 
 
 @router.post("/attempts/{attempt_id}/extend")
-async def extend_attempt(attempt_id: str, payload: ExtendIn, db: DbDep,
+async def extend_attempt(attempt_id: str, payload: ExtendIn, request: Request, db: DbDep,
                          user: Annotated[User, AuthorRoles]):
     """Give one student more time by pushing out their deadline."""
     school_id = tenant_scope(user)
-    a, ex = await _managed_attempt(db, school_id, user, attempt_id)
-    if a.status != ATTEMPT_IN_PROGRESS:
+    a, ex = await _managed_attempt(db, school_id, user, attempt_id, hold=True)
+    if a.status != ATTEMPT_IN_PROGRESS or rules.time_is_up(a, _now()):
         raise HTTPException(409, "This sitting is already finished")
-    mins = max(1, int(payload.minutes))
-    base = _utc(a.deadline_at) or _now()
-    a.deadline_at = base + timedelta(minutes=mins)
+    a.deadline_at = max(_utc(a.deadline_at) or _now(), _now()) + timedelta(minutes=payload.minutes)
     a.updated_by = user.id
+    await _log(db, request, user, ex, "extend", {"minutes": payload.minutes}, a)
     await db.commit()
     return {"deadline_at": a.deadline_at}
 
 
 @router.post("/attempts/{attempt_id}/force-submit")
-async def force_submit_attempt(attempt_id: str, db: DbDep,
+async def force_submit_attempt(attempt_id: str, request: Request, db: DbDep,
                                user: Annotated[User, AuthorRoles]):
     """End a student's sitting now and grade what they have."""
     school_id = tenant_scope(user)
-    a, ex = await _managed_attempt(db, school_id, user, attempt_id)
+    a, ex = await _managed_attempt(db, school_id, user, attempt_id, hold=True)
     if a.status != ATTEMPT_IN_PROGRESS:
         raise HTTPException(409, "This sitting is already finished")
-    st = await db.get(Student, a.student_id)
-    score, max_score, _ = await _grade_and_close(db, school_id, ex, st, a, {}, True, user.id)
+    await rules.finish(db, ex, a, BY_TEACHER)
+    await _log(db, request, user, ex, "end", {"score": a.score, "out_of": a.max_score}, a)
     await db.commit()
-    return {"status": a.status, "score": score, "max_score": max_score}
+    return {"status": a.status, "score": a.score, "max_score": a.max_score}

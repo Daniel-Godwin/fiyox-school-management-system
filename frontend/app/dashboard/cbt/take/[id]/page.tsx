@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { api, ApiError, me } from "@/lib/api";
+import { num } from "@/lib/cbt";
 import { useToast } from "@/components/Toast";
 import { LoadingPage } from "@/components/Loading";
 
@@ -18,12 +19,27 @@ type StartPayload = {
   deadline_at: string | null; server_now: string; violation_count?: number;
   saved_answers: Record<string, unknown>; questions: Question[];
 };
-type Review = {
-  exam_title: string; status: string; show_results: boolean;
-  score?: number; max_score?: number; percent?: number;
-  review?: { question: string; your_answer: unknown; correct: boolean; marks: number; max: number }[];
+type Seen = {
+  state: "writing" | "waiting" | "withheld" | "shown"; late_waiting?: boolean;
+  score?: number; max_score?: number; percent?: number; extra_marks?: number; corrections?: boolean;
 };
-type SubmitResult = { status: string; show_results: boolean; score?: number; max_score?: number; percent?: number };
+type Review = Seen & {
+  exam_title: string; status: string;
+  review?: { question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number }[];
+};
+type SubmitResult = Seen & { status: string };
+
+/** The score, or in plain words why there is none to see. */
+function Score({ r }: { r: Seen }) {
+  if (r.state === "shown") return <>
+    You scored <b className="text-ink">{num(r.score!)}/{num(r.max_score!)}</b> ({r.percent}%).
+    {!!r.extra_marks && ` This includes ${num(r.extra_marks)} extra mark${r.extra_marks === 1 ? "" : "s"} given to the whole class.`}
+    {!r.corrections && " The corrections open when the test is closed."}</>;
+  if (r.state === "withheld") return <>Withheld for unpaid fees. Please see the bursar.</>;
+  if (r.state === "writing") return <>This test is not finished yet.</>;
+  return <>Submitted. Your score will appear after it is approved.
+    {r.late_waiting && " Some answers arrived after time was up. Your teacher will decide if they count."}</>;
+}
 
 function fmt(sec: number) {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -277,18 +293,16 @@ export default function TakeCBT() {
       <div className="max-w-2xl space-y-5">
         <header>
           <h1 className="text-2xl font-bold">{review.exam_title}</h1>
-          {review.show_results && review.score !== undefined ? (
-            <p className="text-ink-soft mt-1">
-              You scored <b className="text-ink">{review.score}/{review.max_score}</b> ({review.percent}%).
-            </p>
-          ) : <p className="text-ink-soft mt-1">Submitted. Your teacher will release the score.</p>}
+          <p className="text-ink-soft mt-1"><Score r={review} /></p>
         </header>
         {review.review && (
           <div className="space-y-2">
             {review.review.map((r, i) => (
               <div key={i} className={`rounded-lg border p-3 text-sm ${r.correct ? "border-ledger/30 bg-ledger/5" : "border-sanction/30 bg-sanction/5"}`}>
-                <p className="font-medium">{r.correct ? "✓" : "✗"} {r.question}</p>
-                <p className="text-xs text-ink-soft mt-1">{r.marks} / {r.max} marks</p>
+                <p className="font-medium break-words">{i + 1}. {r.question}</p>
+                <p className="mt-1 break-words">Your answer: {r.your_answer || "none"}</p>
+                {r.marks < r.max && <p className="break-words">Right answer: <b>{r.right_answer}</b></p>}
+                <p className={`mt-1 font-medium ${r.correct ? "text-ledger" : "text-sanction"}`}>{num(r.marks)} of {num(r.max)} mark{r.max === 1 ? "" : "s"}</p>
               </div>
             ))}
           </div>
@@ -323,13 +337,7 @@ export default function TakeCBT() {
         <div className="rounded-xl border border-ledger/30 bg-ledger/5 p-6 text-center">
           <p className="text-4xl mb-2">✓</p>
           <h1 className="text-xl font-bold">Test submitted</h1>
-          {result.show_results && result.score !== undefined ? (
-            <p className="text-ink-soft mt-2">
-              You scored <b className="text-ink">{result.score}/{result.max_score}</b> — {result.percent}%.
-            </p>
-          ) : (
-            <p className="text-ink-soft mt-2">Your answers are in. Your teacher will release the score.</p>
-          )}
+          <p className="text-ink-soft mt-2"><Score r={result} /></p>
         </div>
         <Link href="/dashboard/cbt" className="inline-block text-sm text-ink font-medium hover:underline">← Back to my tests</Link>
       </div>

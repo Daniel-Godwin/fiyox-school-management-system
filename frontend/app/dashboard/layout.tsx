@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { APPROVALS_CHANGED } from "@/lib/approvals";
+import { CBT_CHANGED } from "@/lib/cbt";
 import { api, me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from "@/lib/api";
 import { checkSession, endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
@@ -143,7 +144,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // how many requests wait for this person's yes or no
   const [waiting, setWaiting] = useState(0);
+  const [tests, setTests] = useState(0);     // CBT scores to approve, or returned to this teacher
   const decides = user?.role === "proprietor" || user?.role === "principal";
+  const marks = user?.role === "principal" || user?.role === "school_admin" || user?.role === "teacher";
+  useEffect(() => {
+    if (!marks) return;
+    const look = () => {
+      if (document.visibilityState === "visible")
+        api<{ count: number }>("/api/cbt/waiting").then((r) => setTests(r.count)).catch(() => {});
+    };
+    look();
+    const timer = setInterval(look, 5 * 60_000);
+    window.addEventListener(CBT_CHANGED, look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(CBT_CHANGED, look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [marks]);
   useEffect(() => {
     if (!decides) return;
     const look = () => {
@@ -262,6 +281,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="flex flex-col gap-0.5">
             {groupItems.map((n) => {
               const active = pathname === n.href;
+              const badge = n.icon === "approvals" ? waiting : n.icon === "cbt" ? tests : 0;
               return (
                 <Link
                   key={n.href}
@@ -281,9 +301,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   )}
                   <NavIcon name={n.icon} className={active ? "text-ledger" : ""} />
                   {!mini && <span className="truncate">{n.label}</span>}
-                  {n.icon === "approvals" && waiting > 0 && (
+                  {badge > 0 && (
                     <span className={`flex h-5 min-w-5 items-center justify-center rounded-full bg-brass px-1.5 text-xs font-semibold text-ink tabular ${mini ? "absolute right-1 top-0.5" : "ml-auto"}`}>
-                      {waiting > 99 ? "99+" : waiting}<span className="sr-only"> waiting for you</span>
+                      {badge > 99 ? "99+" : badge}<span className="sr-only"> waiting for you</span>
                     </span>
                   )}
                 </Link>

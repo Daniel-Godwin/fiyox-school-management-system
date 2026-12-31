@@ -1,6 +1,6 @@
 """Teacher score preview — verify marks (incl. CBT) and spot gaps before submit."""
 from tests.conftest import headers
-from tests.test_cbt import _teacher, _student_login, _make_exam
+from tests.test_cbt import _release, _teacher, _student_login, _make_exam
 
 
 async def test_preview_shows_totals_missing_and_cbt_backed(ctx):
@@ -26,6 +26,7 @@ async def test_preview_shows_totals_missing_and_cbt_backed(ctx):
     start = (await client.post(f"/api/cbt/exams/{exam}/start", headers=shdr)).json()
     await client.post(f"/api/cbt/attempts/{start['attempt_id']}/submit",
                       headers=shdr, json={"answers": {start["questions"][0]["id"]: "b"}})
+    await _release(client, thdr, exam)
 
     prev = (await client.get("/api/scores/preview", headers=ah, params={
         "arm_id": ids["arm_id"], "subject_id": ids["subject_id"],

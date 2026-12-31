@@ -2,9 +2,9 @@
 
 Regression cover for the reported "CBT shows 0 in Score Entry" issue: the
 pipeline works when the test is tied to a column, and sitting-before-linking
-is recoverable with /sync-scores (instead of being stuck at 0).
+is recoverable: link the column, then have the scores approved.
 """
-from tests.test_cbt import _teacher, _admin, _student_login, _make_exam
+from tests.test_cbt import _teacher, _admin, _release, _student_login, _make_exam
 
 
 async def _one_q_exam(client, ids, hdr, **ov):
@@ -33,7 +33,8 @@ async def test_linked_cbt_lands_in_the_right_column_and_report(ctx):
     exam = await _one_q_exam(client, ids, thdr, component_id=comp[0])  # 1st Test
 
     sub = await _sit(client, ids, exam, 0, "b")
-    assert sub["recorded_to_results"] is True
+    assert sub["state"] == "waiting"
+    await _release(client, thdr, exam)
 
     ah = await _admin(client)
     scores = (await client.get("/api/scores", headers=ah, params={
@@ -68,6 +69,7 @@ async def test_best_attempt_counts_not_the_last(ctx):
     s2 = (await client.post(f"/api/cbt/exams/{exam}/start", headers=shdr)).json()
     await client.post(f"/api/cbt/attempts/{s2['attempt_id']}/submit", headers=shdr,
                       json={"answers": {s2['questions'][0]['id']: "a"}})
+    await _release(client, thdr, exam)
 
     ah = await _admin(client)
     scores = (await client.get("/api/scores", headers=ah, params={
@@ -95,7 +97,7 @@ async def test_unlinked_sitting_is_recoverable_with_sync(ctx):
     # sat with NO column linked -> score not written (the reported 0)
     exam = await _one_q_exam(client, ids, thdr)
     sub = await _sit(client, ids, exam, 0, "b")
-    assert sub["recorded_to_results"] is False
+    assert sub["state"] == "shown"
 
     ah = await _admin(client)
     before = (await client.get("/api/scores", headers=ah, params={
@@ -107,10 +109,12 @@ async def test_unlinked_sitting_is_recoverable_with_sync(ctx):
     assert (await client.post(f"/api/cbt/exams/{exam}/sync-scores",
                               headers=thdr)).status_code == 409
 
-    # link the column, then sync -> the earlier sitting is recovered
+    # link the column and have it approved -> the earlier sitting is recovered
     await client.patch(f"/api/cbt/exams/{exam}", headers=thdr,
                        json={"component_id": comp[3]})
-    r = (await client.post(f"/api/cbt/exams/{exam}/sync-scores", headers=thdr)).json()
+    assert (await client.post(f"/api/cbt/exams/{exam}/sync-scores",
+                              headers=thdr)).status_code == 409     # not approved
+    r = await _release(client, thdr, exam)
     assert r["recorded"] == 1
 
     after = (await client.get("/api/scores", headers=ah, params={

@@ -19,7 +19,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text,
-    UniqueConstraint,
+    UniqueConstraint, false, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, UUIDMixin, TimestampMixin, TenantMixin
@@ -40,6 +40,20 @@ QUESTION_TYPES = (Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT)
 # attempt lifecycle
 ATTEMPT_IN_PROGRESS = "in_progress"
 ATTEMPT_SUBMITTED = "submitted"
+
+# how a sitting ended
+BY_STUDENT = "student"
+BY_TIME = "time"        # the clock ran out; what was saved was marked
+BY_TEACHER = "teacher"
+BY_RULES = "rules"      # too many warnings
+
+# the road from a marked test to the student and the score sheet:
+#   open --teacher sends--> sent --second person--> approved
+#                            \--> returned --teacher sends--> sent
+SCORES_OPEN = "open"
+SCORES_SENT = "sent"
+SCORES_RETURNED = "returned"
+SCORES_APPROVED = "approved"
 
 # difficulty tags for the question bank
 DIFF_EASY = "easy"
@@ -100,6 +114,31 @@ class CBTExam(Base, UUIDMixin, TimestampMixin, TenantMixin):
     question_count: Mapped[int] = mapped_column(Integer, default=0)
 
     status: Mapped[str] = mapped_column(String(12), default=EXAM_DRAFT)
+
+    # nobody outside the staff sees a score, and nothing reaches the score
+    # sheet, until a second person approves it
+    scores_status: Mapped[str] = mapped_column(
+        String(10), default=SCORES_OPEN, server_default=SCORES_OPEN)
+    # marks added to every student's score, never above full marks. The score
+    # each student earned is kept on the attempt.
+    extra_marks: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    extra_reason: Mapped[str | None] = mapped_column(String(300))
+    # put the test's score over one a teacher typed? No, unless they say so
+    replace_typed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false())
+    scores_sent_by: Mapped[str | None] = mapped_column(String(36))
+    scores_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scores_decided_by: Mapped[str | None] = mapped_column(String(36))
+    scores_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scores_note: Mapped[str | None] = mapped_column(String(300))
+
+    __table_args__ = (
+        # one live test per score column, for each class
+        Index("uq_cbt_exam_column", "school_id", "subject_id", "arm_id", "term_id",
+              "component_id", unique=True,
+              postgresql_where=text("deleted_at IS NULL AND component_id IS NOT NULL"),
+              sqlite_where=text("deleted_at IS NULL AND component_id IS NOT NULL")),
+    )
 
 
 class CBTQuestion(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -179,6 +218,10 @@ class CBTAttempt(Base, UUIDMixin, TimestampMixin, TenantMixin):
     # question ids (into cbt_questions for manual exams, cbt_bank_questions for
     # pool exams). Snapshotted at start so a refresh or device switch is stable.
     question_order: Mapped[list] = mapped_column(JSON, default=list)
+    # the questions themselves, with their answers, as they were at the start:
+    # editing or deleting one later changes no sitting. Empty on sittings from
+    # before this was kept, which read the live questions.
+    paper: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
     # per-question option display order: {question_id: [option_id, ...]}
     option_orders: Mapped[dict] = mapped_column(JSON, default=dict)
     # {question_id: answer} — answer shape mirrors a question's `correct`
@@ -189,6 +232,11 @@ class CBTAttempt(Base, UUIDMixin, TimestampMixin, TenantMixin):
     max_score: Mapped[float] = mapped_column(Float, default=0.0)
     # true when submitted because the timer ran out rather than by the student
     auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False)
+    ended_by: Mapped[str | None] = mapped_column(String(10))
+    # answers that arrived after time was up, for the teacher to accept or refuse
+    late_answers: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    late_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    late_accepted: Mapped[bool | None] = mapped_column(Boolean)
     # count of anti-cheat violations during this sitting (tab switch / blur)
     violation_count: Mapped[int] = mapped_column(Integer, default=0)
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academics import ClassArm, SchoolClass, Subject
 from app.models.audit import AuditLog
+from app.models.cbt import CBTAttempt, CBTExam
 from app.models.fees import CashClosing, FeeCategory, FeeStructure, Invoice, Payment
 from app.models.finance import (
     Expense, ExpenseCategory, IncomeEntry, PayrollRun, Payslip, SalaryStructure,
@@ -25,7 +26,8 @@ AREAS: dict[str, tuple[str, ...]] = {
               "cash_closings", "online_payments", "fee_dates",
               "scholarships"),
     "payroll": ("salary_structures", "payroll_runs", "payslips"),
-    "results": ("score_entries", "term_results", "cbt_exams", "cbt_questions"),
+    "results": ("score_entries", "term_results", "cbt_exams", "cbt_questions",
+                "cbt_attempts"),
     "people": ("students", "users", "guardians", "teaching_assignments", "applicants"),
     "school": ("schools", "school", "school_classes", "class_arms", "subjects",
                "terms", "lessons", "announcements", "attendance"),
@@ -42,7 +44,7 @@ _THING = {
     "scholarships": "scholarship",
     "salary_structures": "salary", "payroll_runs": "payroll", "payslips": "payslip",
     "score_entries": "score", "term_results": "result", "cbt_exams": "CBT test",
-    "cbt_questions": "CBT question", "students": "student", "users": "account",
+    "cbt_questions": "CBT question", "cbt_attempts": "CBT sitting", "students": "student", "users": "account",
     "guardians": "parent link", "teaching_assignments": "teaching assignment",
     "applicants": "applicant", "schools": "school settings", "school": "school data",
     "school_classes": "class", "class_arms": "class arm", "subjects": "subject",
@@ -60,6 +62,7 @@ _DID = {
     "discount_decline": "declined a discount on",
     "time_request": "asked for extra time on", "time_decline": "declined extra time on",
     "extra_time": "changed the payment dates of",
+    "send": "sent for approval", "extend": "gave more time on", "end": "ended",
     "stop": "stopped", "leave": "marked as left", "return": "brought back",
     "approve_request": "asked for approval of", "approve": "approved",
     "decline": "declined", "withdraw": "took back a request about", "refund": "refunded", "handle": "dealt with",
@@ -102,10 +105,14 @@ async def _subjects(db: AsyncSession, rows: list[AuditLog]) -> dict[tuple[str, s
                             | {i for i in get("payments") if i not in pays})
     scores = await _by_id(db, ScoreEntry, get("score_entries"))
     results = await _by_id(db, TermResult, get("term_results"))
+    sittings = await _by_id(db, CBTAttempt, get("cbt_attempts"))
+    exams = await _by_id(db, CBTExam, get("cbt_exams")
+                         | {a.exam_id for a in sittings.values()})
     students = await _by_id(db, Student, get("students") | get("scholarships")
                             | {i.student_id for i in invoices.values()}
                             | {s.student_id for s in scores.values()}
-                            | {t.student_id for t in results.values()})
+                            | {t.student_id for t in results.values()}
+                            | {a.student_id for a in sittings.values()})
     subjects = await _by_id(db, Subject, get("subjects")
                             | {s.subject_id for s in scores.values()})
     slips = await _by_id(db, Payslip, get("payslips"))
@@ -138,6 +145,10 @@ async def _subjects(db: AsyncSession, rows: list[AuditLog]) -> dict[tuple[str, s
         put("score_entries", i, student(s.student_id) + (f", {subj.name}" if subj else ""))
     for i, t in results.items():
         put("term_results", i, student(t.student_id))
+    for i, x in exams.items():
+        put("cbt_exams", i, x.title)
+    for i, a in sittings.items():
+        put("cbt_attempts", i, f"{student(a.student_id)}, {exams[a.exam_id].title}")
     for i in get("students"):
         put("students", i, student(i))
     for i in get("scholarships"):       # logged against the student
