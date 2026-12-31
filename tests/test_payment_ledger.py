@@ -170,10 +170,10 @@ async def test_paying_too_much_needs_a_yes_and_becomes_credit(money):
     assert (new["paid"], new["balance"], new["status"]) == (10000, 25000, "part_paid")
 
     # no money appeared: income is still what the parent handed over
-    today = str(date.today())
+    today = str(school_today())
     ov = (await m.c.get("/api/finance/overview", headers=m.admin, params={
-        "start": str(date.today() - timedelta(days=2)),
-        "end": str(date.today() + timedelta(days=2))})).json()
+        "start": str(school_today() - timedelta(days=2)),
+        "end": str(school_today() + timedelta(days=2))})).json()
     assert ov["fee_income"] == 45000, today
 
     # cancelling the payment brings its credit back from the later bill
@@ -206,7 +206,7 @@ async def test_one_transfer_can_pay_for_two_children(money):
 async def test_dates_cannot_hide_a_payment(money):
     m = await money.start()
     inv = await m.bill()
-    today = date.today()
+    today = school_today()
     ahead = str(today + timedelta(days=3))
     old = str(today - timedelta(days=30))
     assert (await m.pay(inv, "TLR-4", 100, paid_at=ahead)).status_code == 422
@@ -264,7 +264,7 @@ async def test_expenses_and_income_are_cancelled_not_deleted(money):
         assert listed["total"] == 0 and listed[path][0]["cancelled"]["reason"] == "Entered twice"
         assert [a for a, _ in await m.log(table)] == ["create", "cancel_request", "cancel"]
         day = "spent_on" if path == "expenses" else "received_on"
-        future = str(date.today() + timedelta(days=5))
+        future = str(school_today() + timedelta(days=5))
         assert (await m.c.post(f"/api/finance/{path}", headers=m.bursar,
                                json={**body, day: future})).status_code == 422
 

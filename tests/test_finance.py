@@ -1,10 +1,10 @@
 """School finance — expenses, income, salaries, payroll and the overview."""
-from datetime import date
 
+from app.services.payments import school_today
 from tests.conftest import headers
 
-TODAY = date.today().isoformat()
-MONTH = date.today().strftime("%Y-%m")
+TODAY = school_today().isoformat()
+MONTH = school_today().strftime("%Y-%m")
 
 
 async def _admin(client):
