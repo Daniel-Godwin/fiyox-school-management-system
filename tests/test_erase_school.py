@@ -42,7 +42,7 @@ async def _fill_every_table(ids):
                         kind = col.type.python_type
                         row[col.name] = (
                             "x" if kind is str else date(2026, 1, 5) if kind is date
-                            else kind() if kind in (int, float, bool, dict, list)
+                            else kind() if kind in (int, float, bool, dict, list, bytes)
                             else __import__("datetime").datetime(2026, 1, 5) if
                             kind.__name__ == "datetime" else
                             next(iter(kind)) if hasattr(kind, "__members__") else kind(0))

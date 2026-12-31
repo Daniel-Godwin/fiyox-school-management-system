@@ -8,6 +8,7 @@ import { api, me, getToken, ROLE_LABEL, User, impersonationInfo, ActingAs } from
 import { checkSession, endSession, leaveSchoolAsOwner, signOut as signOutDevice } from "@/lib/session";
 import { ToastProvider } from "@/components/Toast";
 import { ask, AskHost } from "@/components/Ask";
+import Avatar from "@/components/Avatar";
 import SyncStatus from "@/components/SyncStatus";
 import FiyoxLoader from "@/components/FiyoxLoader";
 import ForcePasswordChange from "@/components/ForcePasswordChange";
@@ -323,15 +324,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </nav>
         <div className={`border-t border-white/10 ${collapsed ? "px-2 py-3" : "px-4 py-4"}`}>
           {!collapsed && (
-            <div className="mb-2 flex items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
-                {(user.first_name?.[0] ?? "") + (user.last_name?.[0] ?? "")}
-              </span>
+            <Link href="/dashboard/account" title="Your account" className="-mx-1 mb-2 flex items-center gap-2.5 rounded-lg p-1 hover:bg-white/10">
+              <Avatar first={user.first_name} last={user.last_name} className="h-9 w-9 bg-white/10 text-xs" />
               <div className="min-w-0">
                 <p className="truncate text-xs font-medium text-white">{user.first_name} {user.last_name}</p>
                 <p className="truncate text-[0.75rem] text-white/55">{ROLE_LABEL[user.role]}</p>
               </div>
-            </div>
+            </Link>
           )}
           <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"}`}>
             <button onClick={signOut} title="Sign out"
@@ -362,6 +361,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <img src="/fiyox-logo-white.png" alt="Fiyox" style={{ height: 30, width: "auto" }} />
             <SyncStatus />
           </div>
+          <div className="flex items-center gap-1">
+          <Link href="/dashboard/account" aria-label="Your account" className="flex h-11 w-11 items-center justify-center rounded-full">
+            <Avatar first={user.first_name} last={user.last_name} className="h-8 w-8 bg-white/15 text-xs" />
+          </Link>
           <button
             onClick={() => setMenuOpen((o) => !o)}
             aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -374,6 +377,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <span className={`absolute left-0 top-[14px] h-0.5 w-6 bg-white transition-transform ${menuOpen ? "-translate-y-[7px] -rotate-45" : ""}`} />
             </span>
           </button>
+          </div>
         </header>
 
         <main className="dash-canvas flex-1 lg:min-h-0 p-4 sm:p-5 lg:p-7 max-w-full overflow-x-hidden lg:overflow-y-auto">

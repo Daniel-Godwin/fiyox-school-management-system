@@ -7,6 +7,9 @@ import { PageHeader, Badge } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
 import { useNotice, missing } from "@/components/Toast";
 import TextSize from "@/components/TextSize";
+import Avatar from "@/components/Avatar";
+import ProfilePicture from "@/components/ProfilePicture";
+import { impersonationInfo } from "@/lib/api";
 
 type Availability = { phone: boolean; email: boolean; online_payments: boolean };
 
@@ -16,6 +19,7 @@ export default function AccountPage() {
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
   const setNotice = useNotice();
+  const support = impersonationInfo() !== null;     // a picture is the person's own to choose
 
   // --- email verification ---
   const [user, setUser] = useState<User | null>(null);
@@ -103,21 +107,20 @@ export default function AccountPage() {
     <div className="space-y-5 max-w-md">
       <PageHeader icon={<NavIcon name="account" className="h-5 w-5" />}
         title="Account"
-        subtitle="Your email, text size and password." />
+        subtitle="Your picture, email, text size and password." />
 
       {/* ---- profile header ---- */}
       {user && (
         <div className="rounded-xl bg-ink text-white p-5 flex items-center gap-4 relative overflow-hidden fiyox-rise">
           <div className="absolute top-0 right-0 w-20 h-20 bg-brass/80 [clip-path:polygon(100%_0,0_0,100%_100%)]" />
-          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-brass text-ink text-xl font-bold">
-            {(user.first_name?.[0] ?? "") + (user.last_name?.[0] ?? "")}
-          </div>
+          <Avatar first={user.first_name} last={user.last_name} className="h-20 w-20 bg-brass text-2xl text-ink ring-2 ring-white/20" />
           <div className="min-w-0">
             <p className="text-lg font-semibold leading-snug break-words">{user.first_name} {user.last_name}</p>
             <p className="text-sm text-white/70 break-all">{user.email}</p>
             <span className="inline-block mt-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-brass">
               {ROLE_LABEL[user.role] ?? user.role}
             </span>
+            {user.role !== "student" && !support && <ProfilePicture />}
             {user.last_login_at && (
               <p className="text-[0.75rem] text-white/50 mt-1.5">
                 Last signed in: {new Date(user.last_login_at).toLocaleString()}

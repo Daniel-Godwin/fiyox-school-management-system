@@ -8,7 +8,7 @@ Everything is tenant-scoped and audited.
 import secrets
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select, func
+from sqlalchemy import delete, select, func
 from pydantic import BaseModel
 from app.core.acting import acting_owner
 from app.core.deps import DbDep, require_roles, tenant_scope
@@ -266,6 +266,10 @@ async def offboard_user(
         for link in links:
             await db.delete(link)
         detail["ward_links_removed"] = {"old": len(links), "new": 0}
+
+    # their picture is theirs, not the school's record: it goes with them
+    from app.models.photos import UserPhoto
+    await db.execute(delete(UserPhoto).where(UserPhoto.user_id == user.id))
 
     # close the account and free the email for future reuse; the audit log
     # keeps the original address
