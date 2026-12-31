@@ -1,18 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { num } from "@/lib/cbt";
+import { when } from "@/lib/when";
 
 export type Briefing = {
   id: string; title: string; subject_name: string | null; instructions: string; question_count: number; total_marks: number;
-  duration_minutes: number; minutes_now: number; attempts_left: number; max_attempts: number; proctored: boolean; max_violations: number;
-  shows_score: boolean; opens_at: string | null; closes_at: string | null; cannot_start: "not_yet" | "closed" | "used" | null;
+  duration_minutes: number; minutes_now: number; extra_minutes: number; needs_pin: boolean; attempts_left: number; max_attempts: number; proctored: boolean; max_violations: number;
+  shows_score: boolean; server_now: string; opens_at: string | null; closes_at: string | null; cannot_start: "not_yet" | "closed" | "used" | null;
   in_progress: string | null; elsewhere: boolean; last_attempt_id: string | null;
 };
-const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 
 /** Everything to know before the clock starts. */
-export default function CbtBriefing({ b, busy, onStart }: { b: Briefing; busy: boolean; onStart: () => void }) {
+export default function CbtBriefing({ b, busy, wrong, onStart }: { b: Briefing; busy: boolean; wrong: string; onStart: (pin: string) => void }) {
+  const [pin, setPin] = useState("");
+  const ask = b.needs_pin && !b.in_progress;
   const stop = b.cannot_start === "not_yet" ? `This test opens on ${when(b.opens_at!)}.`
     : b.cannot_start === "closed" ? "This test is closed." : b.cannot_start === "used" ? "You have already taken this test." : null;
   const minutes = b.in_progress ? b.duration_minutes : Math.min(b.minutes_now, b.duration_minutes);
@@ -35,6 +38,7 @@ export default function CbtBriefing({ b, busy, onStart }: { b: Briefing; busy: b
         {b.instructions && <div><h2 className="font-semibold">Instructions</h2><p className="mt-1 whitespace-pre-line break-words">{b.instructions}</p></div>}
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li>{b.in_progress ? "The clock is already running." : "The clock starts when you press Start test, and it does not stop if you leave."}</li>
+          {b.extra_minutes > 0 && <li>Your teacher gave you {b.extra_minutes} extra minutes. They are included above.</li>}
           {!b.in_progress && minutes < b.duration_minutes && <li><b>The test closes soon, so you have {minutes} minute{minutes === 1 ? "" : "s"}, not {b.duration_minutes}.</b></li>}
           <li>Every answer is saved as you choose it. If the internet goes off, carry on: your answers stay on this device and are sent when it is back.</li>
           <li>You can go back and change an answer until you submit. When time is up, the test submits itself.</li>
@@ -48,7 +52,15 @@ export default function CbtBriefing({ b, busy, onStart }: { b: Briefing; busy: b
           </>}
         </ul>
         {stop ? <p className="rounded-lg border border-line bg-paper p-3 text-sm font-medium">{stop}</p> : (
-          <button onClick={onStart} disabled={busy} className="btn-primary btn-lg w-full">{busy ? "Opening…" : b.in_progress ? "Continue test" : "Start test"}</button>
+          <form noValidate className="space-y-3" onSubmit={(e) => { e.preventDefault(); onStart(pin); }}>
+            {ask && (
+              <label className="block"><span className="mb-1 block font-medium">PIN</span>
+                <input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} inputMode="numeric" autoComplete="off" maxLength={6} aria-invalid={!!wrong}
+                       className={`w-full rounded-lg border bg-white px-4 py-3 text-center text-xl font-bold tracking-[0.3em] tabular ${wrong ? "border-sanction" : "border-line"}`} />
+                <span role="status" className={`mt-1 block text-sm ${wrong ? "text-sanction" : "text-ink-soft"}`}>{wrong || "Your teacher gives it in the room."}</span></label>
+            )}
+            <button disabled={busy || (ask && pin.length < 4)} className="btn-primary btn-lg w-full">{busy ? "Opening…" : b.in_progress ? "Continue test" : "Start test"}</button>
+          </form>
         )}
       </div>
       <Link href="/dashboard/cbt" className="inline-block text-sm text-ink-soft hover:text-ink">← Back to my tests</Link>

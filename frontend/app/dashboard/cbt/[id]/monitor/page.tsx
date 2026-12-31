@@ -9,16 +9,17 @@ import { ask } from "@/components/Ask";
 import { LoadingPage } from "@/components/Loading";
 import Panel from "@/components/Panel";
 import { PageHeader, Badge } from "@/components/ui";
+import { when as time } from "@/lib/when";
 import { isWarning, kindLabel } from "@/lib/watchWords";
 
 type Row = {
   student_id: string; name: string; attempt_id: string | null;
   status: "not_started" | "in_progress" | "submitted";
   answered: number; total: number; remaining: number | null;
-  violations: number; flagged: boolean; copies?: number; leaves?: number; devices?: number; locked?: boolean; device_blocked?: boolean;
+  violations: number; flagged: boolean; extra_minutes?: number; copies?: number; leaves?: number; devices?: number; locked?: boolean; device_blocked?: boolean;
 };
 type Monitor = {
-  exam: { id: string; title: string; duration_minutes: number; proctored: boolean; max_violations: number };
+  exam: { id: string; title: string; duration_minutes: number; proctored: boolean; max_violations: number; status: string; pin: string | null; closes_at: string | null };
   server_now: string;
   counts: { total: number; in_progress: number; submitted: number; not_started: number; flagged: number; locked: number };
   students: Row[];
@@ -128,6 +129,17 @@ export default function ProctorMonitor() {
     finally { setBusy(null); }
   }
 
+  async function everyone() {
+    if (!await ask("Give everyone who is writing 5 more minutes?\n\nUse this after a power cut or a late start.", { yes: "Give 5 minutes" })) return;
+    setBusy("all");
+    try {
+      const r = await api<{ students: number }>(`/api/cbt/exams/${id}/extend`, { method: "POST", body: JSON.stringify({ minutes: 5 }) });
+      ok(`${r.students} student${r.students === 1 ? " has" : "s have"} 5 more minutes`);
+      await load();
+    } catch (e) { err(e instanceof ApiError ? e.message : "Could not do that. Try again."); }
+    finally { setBusy(null); }
+  }
+
   async function forceSubmit(attemptId: string, name: string) {
     if (!await ask(`End ${name}'s test now and grade what they have?`, { yes: "End test", danger: true })) return;
     setBusy(attemptId);
@@ -158,9 +170,17 @@ export default function ProctorMonitor() {
       <Link href="/dashboard/cbt" className="text-sm text-ink-soft hover:underline">← All tests</Link>
       <PageHeader title={mon.exam.title} subtitle={mon.exam.proctored ? "Watched test. This page follows it by itself." : "This page follows the test by itself. This test is not watched for cheating."}
         actions={<>
+          {c.in_progress > 0 && <button onClick={everyone} disabled={busy === "all"} className="btn-secondary btn-sm">5 minutes for everyone</button>}
           <button onClick={exportLog} disabled={busy === "export"} className="btn-secondary btn-sm">{busy === "export" ? "Saving…" : "Save the record"}</button>
           <Link href={`/dashboard/cbt/${id}/results`} className="btn-secondary btn-sm">Results</Link>
         </>} />
+
+      {mon.exam.status === "published" && (mon.exam.pin || mon.exam.closes_at) && (
+        <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
+          {mon.exam.pin && <span>PIN to start: <b className="text-xl font-bold tracking-widest tabular">{mon.exam.pin}</b></span>}
+          {mon.exam.closes_at && <span className="text-ink-soft">{Date.parse(mon.exam.closes_at) < Date.parse(mon.server_now) ? "Closed to new students since" : "Closes"} {time(mon.exam.closes_at)}</span>}
+        </p>
+      )}
 
       <dl className="flex flex-wrap gap-x-6 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 text-sm">
         {([["Writing", c.in_progress], ["Submitted", c.submitted], ["Not started", c.not_started], ["With warnings", c.flagged], ["Locked", c.locked]] as const).map(([l, n]) => (
@@ -175,7 +195,7 @@ export default function ProctorMonitor() {
             return (
               <li key={r.student_id} className={`px-4 py-2.5 text-sm ${r.locked || r.device_blocked ? "bg-sanction/5" : ""}`}>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <p className="min-w-0 grow basis-40 font-medium break-words">{r.name}</p>
+                  <p className="min-w-0 grow basis-40 break-words"><span className="font-medium">{r.name}</span>{!!r.extra_minutes && <span className="text-ink-soft"> +{r.extra_minutes} min</span>}</p>
                   {writing && <p className="tabular text-ink-soft">{r.answered}/{r.total} answered</p>}
                   {writing && <p className={`w-14 text-right font-semibold tabular ${r.remaining !== null && r.remaining <= 60 ? "text-sanction" : ""}`}>{clock(r.remaining)}</p>}
                   {r.locked ? <Badge tone="danger">Locked</Badge> : <Badge tone={tone}>{label}</Badge>}

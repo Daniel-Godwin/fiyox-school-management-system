@@ -114,6 +114,8 @@ class CBTExam(Base, UUIDMixin, TimestampMixin, TenantMixin):
     question_count: Mapped[int] = mapped_column(Integer, default=0)
 
     status: Mapped[str] = mapped_column(String(12), default=EXAM_DRAFT)
+    # said aloud in the room, so nobody starts from outside it. Staff only.
+    pin: Mapped[str | None] = mapped_column(String(6))
 
     # nobody outside the staff sees a score, and nothing reaches the score
     # sheet, until a second person approves it
@@ -264,3 +266,24 @@ class CBTViolation(Base, UUIDMixin, TimestampMixin, TenantMixin):
     detail: Mapped[str] = mapped_column(String(255), default="")
     client_id: Mapped[str | None] = mapped_column(String(36))
     happened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CBTAllowance(Base, UUIDMixin, TimestampMixin, TenantMixin):
+    """What one student may do in one test that the class may not: more minutes,
+    a later start, another attempt. Also counts wrong PINs, so none is guessed."""
+    __tablename__ = "cbt_allowances"
+    __table_args__ = (UniqueConstraint("exam_id", "student_id", name="uq_cbt_allowance"),)
+
+    exam_id: Mapped[str] = mapped_column(ForeignKey("cbt_exams.id", ondelete="CASCADE"))
+    student_id: Mapped[str] = mapped_column(
+        ForeignKey("students.id", ondelete="CASCADE"), index=True)
+    extra_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    extra_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    start_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    pin_tries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    pin_wait_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def gives(self) -> bool:
+        return bool(self.extra_minutes or self.extra_attempts or self.start_until)

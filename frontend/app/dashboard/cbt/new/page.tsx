@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, me, ApiError } from "@/lib/api";
-import { useToast } from "@/components/Toast";
+import { missing, useToast } from "@/components/Toast";
+import CbtTimes, { goodPin, type Times } from "@/components/CbtTimes";
+import { fromBox } from "@/lib/when";
 
 type Term = { id: string; name: string; session: string; is_current: boolean };
 type Arm = { id: string; label: string };
@@ -27,6 +29,7 @@ export default function NewCBT() {
   const [termId, setTermId] = useState("");
   const [duration, setDuration] = useState(30);
   const [maxAttempts, setMaxAttempts] = useState(1);
+  const [times, setTimes] = useState<Times>({ opens: "", closes: "", pin: "" });
   const [shuffle, setShuffle] = useState(true);
   const [shuffleOptions, setShuffleOptions] = useState(true);
   const [showResults, setShowResults] = useState(true);
@@ -94,6 +97,7 @@ export default function NewCBT() {
   async function create() {
     if (!title.trim()) return err("Give the test a title");
     if (!subjectId || !armId || !termId) return err("Choose a class, subject and term");
+    if (missing([[!!times.opens && !!times.closes && times.closes <= times.opens, "closes", "This must be after the opening time."], [!goodPin(times.pin), "pin", "Use 4 to 6 numbers."]])) return;
     setSaving(true);
     try {
       const exam = await api<{ id: string }>("/api/cbt/exams", {
@@ -109,6 +113,7 @@ export default function NewCBT() {
           pool_size: source === "pool" ? Number(poolSize) : 0,
           difficulty_ratio: source === "pool" ? ratio : {},
           proctored: watch,
+          opens_at: fromBox(times.opens), closes_at: fromBox(times.closes), pin: times.pin || null,
         }),
       });
       router.push(`/dashboard/cbt/${exam.id}`);
@@ -191,8 +196,8 @@ export default function NewCBT() {
             ))}
           </select>
           <p className="text-xs text-ink-soft mt-1">
-            When set, each student&apos;s score is scaled to this column and written
-            into their report card automatically on submit.
+            When set, each student&apos;s score is scaled to this column and put in Score
+            Entry after the principal or admin approves it.
           </p>
         </div>
 
@@ -202,6 +207,11 @@ export default function NewCBT() {
                     onChange={(e) => setInstructions(e.target.value)}
                     placeholder="Shown to students before they begin." />
         </div>
+
+        <fieldset className="rounded-lg border border-line p-4">
+          <legend className="px-1 text-sm font-medium">When students can start (optional)</legend>
+          <CbtTimes value={times} onChange={setTimes} />
+        </fieldset>
 
         {/* question source: author's own, or a balanced draw from the bank */}
         <div className="rounded-lg border border-line p-4 space-y-3">

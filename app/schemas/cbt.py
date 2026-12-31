@@ -3,6 +3,8 @@ from datetime import datetime
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+PIN = r"^\d{4,6}$"
+
 
 # ---------- authoring ----------
 class QuestionIn(BaseModel):
@@ -48,6 +50,7 @@ class ExamIn(BaseModel):
     # anti-cheat: on for a test that counts, unless the teacher turns it off
     proctored: bool | None = None
     max_violations: int = Field(3, ge=1, le=20)
+    pin: str | None = Field(None, pattern=PIN)
 
 
 class ExamPatch(BaseModel):
@@ -66,6 +69,7 @@ class ExamPatch(BaseModel):
     difficulty_ratio: dict | None = None
     proctored: bool | None = None
     max_violations: int | None = Field(None, ge=1, le=20)
+    pin: str | None = Field(None, pattern=PIN)
 
 
 class ExamOut(BaseModel):
@@ -101,10 +105,25 @@ class ExamOut(BaseModel):
 
 class ExamDetailOut(ExamOut):
     instructions: str = ""
+    pin: str | None = None
+    has_sittings: bool = False          # the paper and its rules are fixed
     questions: list[QuestionOut] = Field(default_factory=list)
 
 
+class AllowanceIn(BaseModel):
+    """More time, a later start or another attempt, for these students only."""
+    student_ids: list[str] = Field(min_length=1, max_length=200)
+    extra_minutes: int = Field(0, ge=0, le=180)
+    extra_attempts: int = Field(0, ge=0, le=3)
+    start_until: datetime | None = None
+    reason: str = Field("", max_length=200)
+
+
 # ---------- sitting (student) ----------
+class StartIn(BaseModel):
+    pin: str | None = Field(None, max_length=20)
+
+
 class SubmitIn(BaseModel):
     answers: dict[str, Any] = Field(default_factory=dict)  # question_id -> answer
     auto: bool = False  # set by the client when the timer ran out

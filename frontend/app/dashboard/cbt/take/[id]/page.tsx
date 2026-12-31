@@ -66,6 +66,7 @@ function Take({ id }: { id: string }) {
   const [done, setDone] = useState<{ r: Seen; byRules: boolean } | null>(null);
   const [error, setError] = useState<{ text: string; retry: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState("");
   const moved = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     forget(id);
@@ -73,15 +74,17 @@ function Take({ id }: { id: string }) {
     setError({ text: "Your teacher allowed another device, and your test has moved there. You can close this page.", retry: false });
   }, [id]);
 
-  const start = useCallback(async (fullScreen: boolean) => {
+  const start = useCallback(async (fullScreen: boolean, pin = "") => {
     setBusy(true);
+    setWrong("");
     // the browser allows this only as part of the tap itself
     if (fullScreen) try { await document.documentElement.requestFullscreen(); } catch { /* not every phone can */ }
     try {
-      setSitting({ started: await cbt<Started>(`/api/cbt/exams/${id}/start`, { method: "POST" }), ahead: null });
+      setSitting({ started: await cbt<Started>(`/api/cbt/exams/${id}/start`, { method: "POST", body: JSON.stringify({ pin: pin || null }) }), ahead: null });
     } catch (e) {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      toast.err(e instanceof ApiError ? e.message : "No internet. The clock has not started. Try again when it is back.");
+      if (e instanceof ApiError && e.code === "pin") setWrong(e.message);
+      else toast.err(e instanceof ApiError ? e.message : "No internet. The clock has not started. Try again when it is back.");
     }
     setBusy(false);
   }, [id, toast]);
@@ -105,6 +108,14 @@ function Take({ id }: { id: string }) {
     }
   }, [id, start]);
   useEffect(() => { look(); }, [look]);
+  // waiting for the opening time: the Start button comes by itself
+  useEffect(() => {
+    if (briefing?.cannot_start !== "not_yet" || !briefing.opens_at) return;
+    const wait = Date.parse(briefing.opens_at) - Date.parse(briefing.server_now) + 1000 + Math.random() * 4000;    // not the whole class in one second
+    if (wait > 86_400_000) return;
+    const t = setTimeout(look, wait);
+    return () => clearTimeout(t);
+  }, [briefing, look]);
 
   const finished = useCallback((r: Seen, byRules: boolean) => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -130,7 +141,7 @@ function Take({ id }: { id: string }) {
     </div>
   );
   if (!briefing || (briefing.in_progress && !briefing.proctored && busy)) return <LoadingPage />;
-  return <CbtBriefing b={briefing} busy={busy} onStart={() => start(briefing.proctored)} />;
+  return <CbtBriefing b={briefing} busy={busy} wrong={wrong} onStart={(pin) => start(briefing.proctored, pin)} />;
 }
 
 function Page() {

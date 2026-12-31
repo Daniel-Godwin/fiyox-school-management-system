@@ -29,7 +29,7 @@ from app.schemas.users import (
 from app.schemas.cbt import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
     BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, EventsIn,
-    ExtendIn, ImportItem, BankImportIn, FromBankIn, MarkIn, KeyIn, LateIn,
+    AllowanceIn, StartIn, ExtendIn, ImportItem, BankImportIn, FromBankIn, MarkIn, KeyIn, LateIn,
     SendScoresIn, ApproveScoresIn, ReturnScoresIn,
 )
 from app.schemas.admissions import (
@@ -59,7 +59,7 @@ __all__ = [
     "QuestionIn", "QuestionOut", "ExamIn", "ExamPatch", "ExamOut",
     "ExamDetailOut", "SubmitIn",
     "BankQuestionIn", "BankQuestionPatch", "BankQuestionOut", "BankSummary",
-    "ViolationIn", "ExtendIn", "ImportItem", "BankImportIn", "FromBankIn",
+    "EventsIn", "ExtendIn", "ImportItem", "BankImportIn", "FromBankIn",
     "ApplicationIn", "ApplicantCredentials", "EntranceSubmitIn",
     "AdmTestIn", "AdmTestPatch", "AdmQuestionIn", "ApplicantStatusIn", "AdmitIn",
     "AutoReconcileIn", "ManualProposeIn", "ApplicantIdsIn",

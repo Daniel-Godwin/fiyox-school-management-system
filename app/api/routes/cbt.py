@@ -27,7 +27,7 @@ from app.models.student import Student
 from app.models.academics import ClassArm, SchoolClass, Subject, Term
 from app.models.results import AssessmentComponent
 from app.models.cbt import (
-    CBTExam, CBTQuestion, CBTAttempt, CBTBankQuestion, CBTViolation,
+    CBTAllowance, CBTExam, CBTQuestion, CBTAttempt, CBTBankQuestion, CBTViolation,
     EXAM_DRAFT, EXAM_PUBLISHED, EXAM_CLOSED,
     Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, QUESTION_TYPES,
     ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_STUDENT, BY_TEACHER, BY_TIME,
@@ -37,7 +37,7 @@ from app.models.cbt import (
 from app.schemas import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
     BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, EventsIn,
-    ExtendIn, BankImportIn, FromBankIn,
+    AllowanceIn, ExtendIn, BankImportIn, FromBankIn, StartIn,
 )
 from app.services import cbt_scores as rules, cbt_watch as watch
 from app.services.cbt_import import MAX_UPLOAD_BYTES, parse_document
@@ -196,6 +196,14 @@ def _exam_out(ex: CBTExam, subjects: dict, arm_label, components: dict) -> ExamO
     return o
 
 
+async def _detail_out(db, ex: CBTExam, questions: list) -> ExamDetailOut:
+    out = ExamDetailOut.model_validate(_exam_out(ex, *await _label_maps(db, ex.school_id)))
+    out.instructions, out.pin = ex.instructions, ex.pin
+    out.has_sittings = await _has_sittings(db, ex.id)
+    out.questions = [QuestionOut.model_validate(q) for q in questions]
+    return out
+
+
 async def _validate_component(db, school_id: str, component_id: str | None):
     """A test may only point at one of its own school's result-sheet columns."""
     if not component_id:
@@ -270,11 +278,7 @@ async def create_exam(payload: ExamIn, request: Request, db: DbDep,
     await _log(db, request, user, ex, "create", {"title": payload.title})
     await db.commit()
     await db.refresh(ex)
-    subjects, arm_label, components = await _label_maps(db, school_id)
-    out = ExamDetailOut.model_validate(_exam_out(ex, subjects, arm_label, components))
-    out.instructions = ex.instructions
-    out.questions = []
-    return out
+    return await _detail_out(db, ex, [])
 
 
 @router.get("/exams", response_model=list[ExamOut])
@@ -306,12 +310,33 @@ async def get_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
     # a teacher may only open the detail of exams they manage
     if user.role == Role.TEACHER:
         await _assert_can_manage(db, user, school_id, ex)
-    subjects, arm_label, components = await _label_maps(db, school_id)
-    out = ExamDetailOut.model_validate(_exam_out(ex, subjects, arm_label, components))
-    out.instructions = ex.instructions
-    out.questions = [QuestionOut.model_validate(q)
-                     for q in await _questions(db, school_id, exam_id)]
-    return out
+    return await _detail_out(db, ex, await _questions(db, school_id, exam_id))
+
+
+# what may still change once one student has started, and what fixes the paper
+# itself as soon as the test is published
+AFTER_START = {"title", "instructions", "closes_at", "pin", "max_attempts",
+               "component_id", "show_results_immediately"}
+OF_THE_PAPER = {"source", "pool_size", "difficulty_ratio"}
+
+
+def _same(a, b) -> bool:
+    if isinstance(a, datetime) and isinstance(b, datetime):
+        return _utc(a) == _utc(b)
+    return a == b
+
+
+async def _move_deadlines(db, ex: CBTExam, old: datetime) -> None:
+    """The closing time has moved later: give back the minutes it had cut from
+    students who are writing. An earlier one takes nothing from them."""
+    given = {x.student_id: x for x in await _allowances(db, ex)}
+    for a in (await db.execute(select(CBTAttempt).where(
+            CBTAttempt.exam_id == ex.id, CBTAttempt.status == ATTEMPT_IN_PROGRESS)
+            .with_for_update().execution_options(populate_existing=True))).scalars():
+        al = given.get(a.student_id)
+        cut_at = old + timedelta(minutes=al.extra_minutes if al else 0)
+        if a.deadline_at and _utc(a.deadline_at) == cut_at:
+            a.deadline_at = max(cut_at, _allowed_until(ex, al, _utc(a.started_at)))
 
 
 @router.patch("/exams/{exam_id}", response_model=ExamOut)
@@ -321,13 +346,13 @@ async def update_exam(exam_id: str, payload: ExamPatch, request: Request, db: Db
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
     data = {k: v for k, v in payload.model_dump(exclude_unset=True).items()
-            if v is not None or k in ("opens_at", "closes_at", "component_id")}
-    # A published/closed test is locked, EXCEPT the result column it counts
-    # towards and whether a practice test shows its score: neither changes what
-    # students sit, and a teacher may see the need only after they have sat.
-    if (ex.status in (EXAM_PUBLISHED, EXAM_CLOSED)
-            and set(data) - {"component_id", "show_results_immediately"}):
-        raise HTTPException(409, "Close or unpublish the test before editing its settings")
+            if v is not None or k in ("opens_at", "closes_at", "component_id", "pin")}
+    data = {k: v for k, v in data.items() if not _same(getattr(ex, k), v)}
+    if ex.status != EXAM_DRAFT and set(data) & OF_THE_PAPER:
+        raise HTTPException(409, "Take the test back to draft before changing its questions")
+    if set(data) - AFTER_START and await _has_sittings(db, ex.id):
+        raise HTTPException(409, "Students have already started this test, so its length and "
+                                 "rules are fixed. To give more time, use extra time.")
     if "component_id" in data and data["component_id"] != ex.component_id:
         if ex.scores_status in (SCORES_SENT, SCORES_APPROVED):
             raise HTTPException(409, "These scores are with the principal or already approved. "
@@ -337,12 +362,23 @@ async def update_exam(exam_id: str, payload: ExamPatch, request: Request, db: Db
                                      ex.term_id, data["component_id"], exclude_exam_id=ex.id)
     if data.get("source") and data["source"] not in EXAM_SOURCES:
         raise HTTPException(422, "Question source must be 'manual' or 'pool'")
+    if ex.status == EXAM_PUBLISHED and data.get("closes_at") and _utc(data["closes_at"]) <= _now():
+        raise HTTPException(422, "That closing time has already passed. To end the test now, "
+                                 "press Close test.")
+    if ("max_attempts" in data and data["max_attempts"] < ex.max_attempts
+            and await _has_sittings(db, ex.id)):
+        raise HTTPException(409, "Students have already started, so attempts can only be raised")
+    old_close = _utc(ex.closes_at)
     before = {k: getattr(ex, k) for k in data}
     for k, v in data.items():
         setattr(ex, k, v)
     _assert_times(ex)
+    if "closes_at" in data and old_close and (not ex.closes_at or _utc(ex.closes_at) > old_close):
+        await _move_deadlines(db, ex, old_close)
     ex.updated_by = user.id
-    changed = {k: {"old": before[k], "new": v} for k, v in data.items() if before[k] != v}
+    changed = {k: {"old": before[k], "new": v} for k, v in data.items()}
+    if "pin" in changed:                # that it changed, never what it is
+        changed["pin"] = {w: "set" if v else "none" for w, v in changed["pin"].items()}
     if "component_id" in changed:
         cols = (await _label_maps(db, school_id))[2]
         was = changed.pop("component_id")
@@ -558,6 +594,24 @@ async def publish_exam(exam_id: str, request: Request, db: DbDep,
     await db.refresh(ex)
     subjects, arm_label, components = await _label_maps(db, school_id)
     return _exam_out(ex, subjects, arm_label, components)
+
+
+@router.post("/exams/{exam_id}/unpublish", response_model=ExamOut)
+async def unpublish_exam(exam_id: str, request: Request, db: DbDep,
+                         user: Annotated[User, AuthorRoles]):
+    """Back to draft, to change its questions. Only while nobody has started."""
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    await _assert_can_manage(db, user, school_id, ex)
+    if ex.status == EXAM_DRAFT:
+        raise HTTPException(409, "This test is already a draft")
+    if await _has_sittings(db, ex.id):
+        raise HTTPException(409, "Students have already started this test, so it cannot go back "
+                                 "to draft.")
+    await _log(db, request, user, ex, "update", {"status": {"old": ex.status, "new": EXAM_DRAFT}})
+    ex.status, ex.updated_by = EXAM_DRAFT, user.id
+    await db.commit()
+    return _exam_out(ex, *await _label_maps(db, school_id))
 
 
 @router.post("/exams/{exam_id}/close", response_model=ExamOut)
@@ -795,9 +849,14 @@ async def available_exams(db: DbDep, user: Annotated[User, StudentRole]):
             CBTAttempt.school_id == school_id, CBTAttempt.student_id == st.id)
             .order_by(CBTAttempt.attempt_no))).scalars():
         mine.setdefault(a.exam_id, []).append(a)
+    given = {x.exam_id: x for x in (await db.execute(select(CBTAllowance).where(
+        CBTAllowance.school_id == school_id, CBTAllowance.student_id == st.id))).scalars()}
+    late = [i for i, x in given.items() if x.start_until and now <= _utc(x.start_until)]
     exams = (await db.execute(select(CBTExam).where(
         CBTExam.school_id == school_id, CBTExam.deleted_at.is_(None),
-        ((CBTExam.arm_id == st.current_arm_id) & (CBTExam.status == EXAM_PUBLISHED))
+        ((CBTExam.arm_id == st.current_arm_id) & (
+            (CBTExam.status == EXAM_PUBLISHED)
+            | (CBTExam.id.in_(late) & (CBTExam.status == EXAM_CLOSED))))
         | CBTExam.id.in_(list(mine)))
         .order_by(CBTExam.created_at.desc()))).scalars().all()
     subjects, _arm, _comp = await _label_maps(db, school_id)
@@ -808,8 +867,10 @@ async def available_exams(db: DbDep, user: Annotated[User, StudentRole]):
         attempts = mine.get(ex.id, [])
         in_progress = next((a for a in attempts if a.status == ATTEMPT_IN_PROGRESS), None)
         used, last = len(attempts), attempts[-1] if attempts else None
-        open_now = _open_now(ex, now) and ex.arm_id == st.current_arm_id
-        can_start = in_progress is not None or (open_now and used < ex.max_attempts)
+        al = given.get(ex.id)
+        most = _attempts_for(ex, al)
+        open_now = _open_for(ex, al, now) and ex.arm_id == st.current_arm_id
+        can_start = in_progress is not None or (open_now and used < most)
         # nothing is worked out for a score nobody may see yet
         result = {}
         if last is not None:
@@ -821,11 +882,12 @@ async def available_exams(db: DbDep, user: Annotated[User, StudentRole]):
         out.append({
             "id": ex.id, "title": ex.title,
             "subject_name": subjects.get(ex.subject_id),
-            "duration_minutes": ex.duration_minutes,
+            "duration_minutes": ex.duration_minutes + (al.extra_minutes if al else 0),
             "question_count": ex.question_count, "total_marks": ex.total_marks,
-            "opens_at": ex.opens_at, "closes_at": ex.closes_at,
+            "opens_at": _utc(ex.opens_at), "closes_at": _utc(ex.closes_at),
+            "start_until": _utc(al.start_until) if al and _late_start(ex, al, now) else None,
             "open_now": open_now, "closed": ex.status == EXAM_CLOSED,
-            "attempts_used": used, "max_attempts": ex.max_attempts,
+            "attempts_used": used, "max_attempts": most,
             "can_start": can_start,
             "in_progress_attempt": in_progress.id if in_progress else None,
             "last_attempt_id": last.id if last else None,
@@ -861,10 +923,74 @@ def _sitting_view(q, option_orders: dict) -> dict:
     return v
 
 
-def _allowed_until(ex: CBTExam, start: datetime) -> datetime:
-    """When a sitting begun now would end: its full length, or the closing time."""
-    end = start + timedelta(minutes=ex.duration_minutes)
-    return min(end, _utc(ex.closes_at)) if ex.closes_at else end
+async def _allowances(db, ex: CBTExam) -> list[CBTAllowance]:
+    return [x for x in (await db.execute(select(CBTAllowance).where(
+        CBTAllowance.school_id == ex.school_id,
+        CBTAllowance.exam_id == ex.id))).scalars() if x.gives]
+
+
+async def _allowance(db, ex: CBTExam, student_id: str) -> CBTAllowance | None:
+    return (await db.execute(select(CBTAllowance).where(
+        CBTAllowance.school_id == ex.school_id, CBTAllowance.exam_id == ex.id,
+        CBTAllowance.student_id == student_id))).scalars().first()
+
+
+def _late_start(ex: CBTExam, al: CBTAllowance | None, now: datetime) -> bool:
+    """Has the teacher let this student start after the class? It holds after the
+    test is closed too, until the scores go for approval."""
+    return bool(al and al.start_until and now <= _utc(al.start_until)
+                and ex.status in (EXAM_PUBLISHED, EXAM_CLOSED)
+                and ex.scores_status not in (SCORES_SENT, SCORES_APPROVED)
+                and not (ex.opens_at and now < _utc(ex.opens_at)))
+
+
+def _open_for(ex: CBTExam, al: CBTAllowance | None, now: datetime) -> bool:
+    return _open_now(ex, now) or _late_start(ex, al, now)
+
+
+def _attempts_for(ex: CBTExam, al: CBTAllowance | None) -> int:
+    return ex.max_attempts + (al.extra_attempts if al else 0)
+
+
+def _allowed_until(ex: CBTExam, al: CBTAllowance | None, start: datetime) -> datetime:
+    """When a sitting begun at `start` ends: its full length, or the closing time.
+    Extra minutes run past the closing time; a late starter gets the full length."""
+    extra = timedelta(minutes=al.extra_minutes if al else 0)
+    end = start + timedelta(minutes=ex.duration_minutes) + extra
+    if ex.closes_at is None or _late_start(ex, al, start):
+        return end
+    return min(end, _utc(ex.closes_at) + extra)
+
+
+PIN_TRIES, PIN_WAIT = 5, timedelta(minutes=5)
+
+
+async def _check_pin(db, ex: CBTExam, st: Student, al: CBTAllowance | None,
+                     given: str | None) -> None:
+    """The PIN, with a pause after five wrong ones so it cannot be guessed."""
+    if not ex.pin:
+        return
+    now = _now()
+    if al and al.pin_wait_until and now < _utc(al.pin_wait_until):
+        raise HTTPException(429, {"code": "pin", "message": "Too many wrong PINs. Wait five "
+                                  "minutes, or ask your teacher."})
+    if given and given.strip() == ex.pin:
+        return
+    if not given:
+        raise HTTPException(403, {"code": "pin", "message": "Enter the PIN your teacher gives "
+                                  "in the room."})
+    if al is None:
+        al = CBTAllowance(school_id=ex.school_id, exam_id=ex.id, student_id=st.id, pin_tries=0)
+        db.add(al)
+    al.pin_tries = (al.pin_tries or 0) + 1
+    if al.pin_tries >= PIN_TRIES:
+        al.pin_tries, al.pin_wait_until = 0, now + PIN_WAIT
+    try:
+        await db.commit()
+    except IntegrityError:              # two wrong tries at once; one of them counts
+        await db.rollback()
+    raise HTTPException(403, {"code": "pin", "message": "That PIN is not right. Check it with "
+                              "your teacher."})
 
 
 @router.get("/exams/{exam_id}/briefing")
@@ -883,12 +1009,13 @@ async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole],
         raise HTTPException(404, "Exam not found")
     now = _now()
     writing = next((a for a in attempts if a.status == ATTEMPT_IN_PROGRESS), None)
-    left = ex.max_attempts - len(attempts)
+    al = await _allowance(db, ex, st.id)
+    left = _attempts_for(ex, al) - len(attempts)
     why = None
     if writing is None:
         if ex.opens_at and now < _utc(ex.opens_at) and ex.status == EXAM_PUBLISHED:
             why = "not_yet"
-        elif not _open_now(ex, now) or ex.arm_id != st.current_arm_id:
+        elif not _open_for(ex, al, now) or ex.arm_id != st.current_arm_id:
             why = "closed"
         elif left <= 0:
             why = "used"
@@ -896,9 +1023,11 @@ async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole],
     return {
         "id": ex.id, "title": ex.title, "subject_name": subject.name if subject else None,
         "instructions": ex.instructions, "question_count": ex.question_count,
-        "total_marks": ex.total_marks, "duration_minutes": ex.duration_minutes,
-        "minutes_now": max(1, round((_allowed_until(ex, now) - now).total_seconds() / 60)),
-        "attempts_left": max(0, left), "max_attempts": ex.max_attempts,
+        "total_marks": ex.total_marks,
+        "duration_minutes": ex.duration_minutes + (al.extra_minutes if al else 0),
+        "extra_minutes": al.extra_minutes if al else 0, "needs_pin": bool(ex.pin),
+        "minutes_now": max(1, round((_allowed_until(ex, al, now) - now).total_seconds() / 60)),
+        "attempts_left": max(0, left), "max_attempts": _attempts_for(ex, al),
         "proctored": ex.proctored, "max_violations": ex.max_violations,
         "shows_score": rules.score_open(ex), "opens_at": _utc(ex.opens_at),
         "closes_at": _utc(ex.closes_at), "server_now": now, "cannot_start": why,
@@ -910,7 +1039,8 @@ async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole],
 
 @router.post("/exams/{exam_id}/start")
 async def start_exam(exam_id: str, request: Request, db: DbDep,
-                     user: Annotated[User, StudentRole], device: Device = None):
+                     user: Annotated[User, StudentRole], payload: StartIn | None = None,
+                     device: Device = None):
     school_id = tenant_scope(user)
     st = await _my_student(db, user, school_id)
     ex = await _exam(db, school_id, exam_id)
@@ -930,10 +1060,12 @@ async def start_exam(exam_id: str, request: Request, db: DbDep,
     if attempt is None:
         if ex.arm_id != st.current_arm_id:
             raise HTTPException(403, "This test is not for your class")
-        if not _open_now(ex, now):
+        al = await _allowance(db, ex, st.id)
+        if not _open_for(ex, al, now):
             raise HTTPException(409, "This test is not open right now")
-        if len(attempts) >= ex.max_attempts:
+        if len(attempts) >= _attempts_for(ex, al):
             raise HTTPException(409, "You have used all your attempts for this test")
+        await _check_pin(db, ex, st, al, payload.pin if payload else None)
         # draw this student's unique question set
         if ex.source == SOURCE_POOL:
             bank = (await db.execute(select(CBTBankQuestion).where(
@@ -949,7 +1081,7 @@ async def start_exam(exam_id: str, request: Request, db: DbDep,
         question_order, option_orders = _build_attempt_order(ex, chosen)
         by_id = {q.id: q for q in chosen}
 
-        deadline = _allowed_until(ex, now)
+        deadline = _allowed_until(ex, al, now)
         attempt = CBTAttempt(
             school_id=school_id, exam_id=ex.id, student_id=st.id,
             attempt_no=len(attempts) + 1, started_at=now, deadline_at=deadline,
@@ -1136,12 +1268,14 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
         if cur is None or a.attempt_no > cur.attempt_no:
             latest[a.student_id] = a
 
+    given = {x.student_id: x for x in await _allowances(db, ex)}
     rows = []
     for st in students:
         a = latest.get(st.id)
         name = f"{st.first_name} {st.last_name}".strip()
+        extra = {"extra_minutes": given[st.id].extra_minutes if st.id in given else 0}
         if a is None:
-            rows.append({"student_id": st.id, "name": name, "attempt_id": None,
+            rows.append({"student_id": st.id, "name": name, "attempt_id": None, **extra,
                          "status": "not_started", "answered": 0,
                          "total": ex.question_count, "remaining": None,
                          "violations": 0, "flagged": False})
@@ -1153,7 +1287,7 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
         if a.status == ATTEMPT_IN_PROGRESS and a.deadline_at:
             remaining = max(0, int((_utc(a.deadline_at) - now).total_seconds()))
         rows.append({
-            "student_id": st.id, "name": name, "attempt_id": a.id,
+            "student_id": st.id, "name": name, "attempt_id": a.id, **extra,
             "status": a.status, "answered": answered, "total": total,
             "remaining": remaining, "violations": a.violation_count or 0,
             "copies": a.copy_count, "leaves": a.leave_count, "devices": a.device_count,
@@ -1166,7 +1300,9 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
     return {
         "exam": {"id": ex.id, "title": ex.title,
                  "duration_minutes": ex.duration_minutes,
-                 "proctored": ex.proctored, "max_violations": watch.limit(ex)},
+                 "proctored": ex.proctored, "max_violations": watch.limit(ex),
+                 "status": ex.status, "pin": ex.pin, "opens_at": _utc(ex.opens_at),
+                 "closes_at": _utc(ex.closes_at)},
         "server_now": now,
         "counts": {
             "total": len(students),
@@ -1240,6 +1376,137 @@ async def attempt_violations(attempt_id: str, db: DbDep,
             "violations": [{"kind": v.kind, "detail": v.detail,
                             "at": _utc(v.happened_at or v.created_at)}
                            for v in rows]}
+
+
+@router.post("/exams/{exam_id}/extend")
+async def extend_everyone(exam_id: str, payload: ExtendIn, request: Request, db: DbDep,
+                          user: Annotated[User, AuthorRoles]):
+    """More minutes for everyone who is writing now, as after a power cut."""
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    await _assert_can_manage(db, user, school_id, ex)
+    await rules.settle(db, school_id, ex.id)
+    n = 0
+    for a in (await db.execute(select(CBTAttempt).where(
+            CBTAttempt.exam_id == ex.id, CBTAttempt.status == ATTEMPT_IN_PROGRESS)
+            .with_for_update().execution_options(populate_existing=True))).scalars():
+        a.deadline_at = max(_utc(a.deadline_at), _now()) + timedelta(minutes=payload.minutes)
+        n += 1
+    if not n:
+        raise HTTPException(409, "No student is writing this test now")
+    await _log(db, request, user, ex, "extend", {"minutes": payload.minutes, "students": n})
+    await db.commit()
+    return {"students": n}
+
+
+# ---------- extra time, a later start, another attempt ----------
+async def _names(db, ids) -> dict[str, str]:
+    return {s.id: f"{s.first_name} {s.last_name}".strip() for s in (await db.execute(
+        select(Student).where(Student.id.in_(list(ids))))).scalars()}
+
+
+@router.get("/exams/{exam_id}/allowances")
+async def list_allowances(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
+    """Who has extra time, a later start or another attempt; and the class to
+    choose from."""
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    if user.role == Role.TEACHER:
+        await _assert_can_manage(db, user, school_id, ex)
+    rows = await _allowances(db, ex)
+    names = await _names(db, [x.student_id for x in rows])
+    room = (await db.execute(select(Student).where(
+        Student.school_id == school_id, Student.current_arm_id == ex.arm_id,
+        Student.is_active.is_(True), Student.deleted_at.is_(None))
+        .order_by(Student.first_name, Student.last_name))).scalars().all()
+    return {
+        "given": sorted(({
+            "student_id": x.student_id, "name": names.get(x.student_id, "—"),
+            "extra_minutes": x.extra_minutes, "extra_attempts": x.extra_attempts,
+            "start_until": _utc(x.start_until), "reason": x.reason,
+        } for x in rows), key=lambda x: x["name"]),
+        "students": [{"id": s.id, "name": f"{s.first_name} {s.last_name}".strip()} for s in room],
+    }
+
+
+def _assert_not_sent(ex: CBTExam) -> None:
+    if ex.scores_status in (SCORES_SENT, SCORES_APPROVED):
+        raise HTTPException(409, "These scores are with the principal or already approved, so "
+                                 "nothing more can be given for this test.")
+
+
+@router.put("/exams/{exam_id}/allowances")
+async def give_allowance(exam_id: str, payload: AllowanceIn, request: Request, db: DbDep,
+                         user: Annotated[User, AuthorRoles]):
+    """Give these students more than the class. A student who is writing now gets
+    the added minutes at once."""
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    await _assert_can_manage(db, user, school_id, ex)
+    _assert_not_sent(ex)
+    if not (payload.extra_minutes or payload.extra_attempts or payload.start_until):
+        raise HTTPException(422, "Give extra minutes, a later start or another attempt")
+    if payload.start_until and _utc(payload.start_until) <= _now():
+        raise HTTPException(422, "The later start has already passed")
+    if len(payload.reason.strip()) < 3:
+        raise HTTPException(422, "Say why, in a few words")
+    ids = set(payload.student_ids)
+    room = set((await db.execute(select(Student.id).where(
+        Student.id.in_(ids), Student.school_id == school_id,
+        Student.current_arm_id == ex.arm_id, Student.deleted_at.is_(None)))).scalars())
+    if ids - room:
+        raise HTTPException(422, "One of these students is not in this class")
+    await rules.settle(db, school_id, ex.id)
+    had = {x.student_id: x for x in (await db.execute(select(CBTAllowance).where(
+        CBTAllowance.exam_id == ex.id, CBTAllowance.student_id.in_(ids))
+        .with_for_update())).scalars()}
+    writing = {a.student_id: a for a in (await db.execute(select(CBTAttempt).where(
+        CBTAttempt.exam_id == ex.id, CBTAttempt.student_id.in_(ids),
+        CBTAttempt.status == ATTEMPT_IN_PROGRESS).with_for_update()
+        .execution_options(populate_existing=True))).scalars()}
+    for sid in ids:
+        al = had.get(sid)
+        if al is None:
+            al = CBTAllowance(school_id=school_id, exam_id=ex.id, student_id=sid,
+                              extra_minutes=0, created_by=user.id)
+            db.add(al)
+        more, a = payload.extra_minutes - al.extra_minutes, writing.get(sid)
+        if a is not None and more < 0:
+            raise HTTPException(409, "A student is writing now, so their time can only be added to")
+        if a is not None and more:
+            a.deadline_at = _utc(a.deadline_at) + timedelta(minutes=more)
+        al.extra_minutes, al.extra_attempts = payload.extra_minutes, payload.extra_attempts
+        al.start_until, al.reason, al.updated_by = payload.start_until, payload.reason.strip(), user.id
+    names = await _names(db, ids)
+    await _log(db, request, user, ex, "update", {
+        "students": ", ".join(sorted(names.values()))[:500], "extra_minutes": payload.extra_minutes,
+        **({"another_attempt": payload.extra_attempts} if payload.extra_attempts else {}),
+        **({"may_start_until": _utc(payload.start_until).isoformat()} if payload.start_until else {}),
+        "reason": payload.reason.strip()})
+    await db.commit()
+    return {"students": len(ids)}
+
+
+@router.delete("/exams/{exam_id}/allowances/{student_id}", status_code=204)
+async def remove_allowance(exam_id: str, student_id: str, request: Request, db: DbDep,
+                           user: Annotated[User, AuthorRoles]):
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    await _assert_can_manage(db, user, school_id, ex)
+    _assert_not_sent(ex)
+    al = await _allowance(db, ex, student_id)
+    if al is None or not al.gives:
+        raise HTTPException(404, "This student has nothing extra")
+    if (await db.execute(select(CBTAttempt.id).where(
+            CBTAttempt.exam_id == ex.id, CBTAttempt.student_id == student_id,
+            CBTAttempt.status == ATTEMPT_IN_PROGRESS))).first():
+        raise HTTPException(409, "This student is writing now. Take it back after they finish.")
+    was = {"extra_minutes": al.extra_minutes, "extra_attempts": al.extra_attempts}
+    al.extra_minutes = al.extra_attempts = 0
+    al.start_until, al.reason, al.updated_by = None, "", user.id
+    await _log(db, request, user, ex, "update", {
+        "taken_back_from": (await _names(db, [student_id])).get(student_id), **was})
+    await db.commit()
 
 
 @router.post("/attempts/{attempt_id}/extend")
