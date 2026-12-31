@@ -49,6 +49,19 @@ async def _make_exam(client, ids, hdr, **overrides):
     return r.json()["id"]
 
 
+async def _release(client, hdr, exam_id, extra=0, approve=True, **more):
+    """Close the test, send its scores, and have the admin approve them."""
+    assert (await client.post(f"/api/cbt/exams/{exam_id}/close", headers=hdr)).status_code == 200
+    r = await client.post(f"/api/cbt/exams/{exam_id}/scores/send", headers=hdr, json={
+        "extra_marks": extra, "extra_reason": "The class found it hard" if extra else "", **more})
+    assert r.status_code == 200, r.text
+    if approve:
+        r = await client.post(f"/api/cbt/exams/{exam_id}/scores/approve",
+                              headers=await _admin(client), json={})
+        assert r.status_code == 200, r.text
+    return r.json()
+
+
 async def _add_questions(client, hdr, exam_id):
     """Add one of each type; return {label: question_id}."""
     qs = {
@@ -243,8 +256,10 @@ async def test_cbt_records_scaled_score_to_result_sheet(ctx):
                qmap["short"]: "eight", qmap["multiple"]: ["a"]}
     body = (await client.post(f"/api/cbt/attempts/{attempt}/submit", headers=sh,
                               json={"answers": answers})).json()
-    assert body["recorded_to_results"] is True
-    assert body["score"] == 2  # 4 of 6... single(0)+bool(1)+short(1)+multi(0)=2
+    # the student is told only that it arrived, and nothing is on the sheet yet
+    assert body["state"] == "waiting" and "score" not in body
+    assert await _score_entry(ids, ids["student_ids"][0], comp_id) is None
+    assert (await _release(client, th, exam_id))["recorded"] == 1
 
     # 2/6 = 33.3% of a 10-mark column -> 3.33
     se = await _score_entry(ids, ids["student_ids"][0], comp_id)
@@ -263,7 +278,7 @@ async def test_practice_cbt_does_not_touch_result_sheet(ctx):
     attempt = (await client.post(f"/api/cbt/exams/{exam_id}/start", headers=sh)).json()["attempt_id"]
     body = (await client.post(f"/api/cbt/attempts/{attempt}/submit", headers=sh,
                               json={"answers": {}})).json()
-    assert body["recorded_to_results"] is False
+    assert body["state"] == "shown" and body["score"] == 0     # practice: at once
     se = await _score_entry(ids, ids["student_ids"][0], ids["component_ids"][0])
     assert se is None
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { api, me } from "@/lib/api";
+import { api, ApiError, me } from "@/lib/api";
+import { num, type ScoresStatus } from "@/lib/cbt";
 import { Kpi, BRAND as C } from "@/components/Panels";
 import { PageHeader } from "@/components/ui";
 import NavIcon from "@/components/NavIcons";
@@ -13,7 +14,7 @@ type Me = { role: string };
 type StaffExam = {
   id: string; title: string; subject_name: string | null; class_label: string | null;
   status: string; total_marks: number; question_count: number;
-  duration_minutes: number;
+  duration_minutes: number; scores_status: ScoresStatus;
 };
 
 type AvailExam = {
@@ -21,7 +22,8 @@ type AvailExam = {
   duration_minutes: number; question_count: number; total_marks: number;
   open_now: boolean; can_start: boolean; attempts_used: number; max_attempts: number;
   in_progress_attempt: string | null; last_attempt_id: string | null;
-  last_status: string | null; show_results: boolean;
+  last_status: string | null; closed: boolean;
+  result: { state: "writing" | "waiting" | "withheld" | "shown"; attempt_id: string; score?: number; max_score?: number; percent?: number } | null;
   opens_at: string | null; closes_at: string | null;
 };
 
@@ -38,6 +40,38 @@ function Badge({ status }: { status: string }) {
     </span>
   );
 }
+
+/** Answers still on this phone for a test that ended while it was offline. The
+ *  teacher decides on them, so they must not be lost. */
+async function sendLeftOver(list: AvailExam[]): Promise<boolean> {
+  let sent = false;
+  for (const e of list) {
+    if (!e.last_attempt_id || e.last_status !== "submitted") continue;
+    const key = `cbt_ans_${e.last_attempt_id}`;
+    try {
+      const kept = localStorage.getItem(key);
+      if (!kept) continue;
+      await api(`/api/cbt/attempts/${e.last_attempt_id}/submit`, { method: "POST", body: JSON.stringify({ answers: JSON.parse(kept) }) });
+      localStorage.removeItem(key);
+      sent = true;
+    } catch (x) {
+      if (x instanceof ApiError && x.status === 409) try { localStorage.removeItem(key); } catch { /* storage is off */ }
+    }
+  }
+  return sent;
+}
+
+/** What a finished test says to the student. */
+function Outcome({ r }: { r: NonNullable<AvailExam["result"]> }) {
+  if (r.state === "shown") return <span className="font-semibold tabular">{num(r.score!)}/{num(r.max_score!)} ({r.percent}%)</span>;
+  return <span className="text-sm text-ink-soft">{r.state === "withheld"
+    ? "Withheld for unpaid fees. Please see the bursar."
+    : "Submitted. Your score will appear after it is approved."}</span>;
+}
+
+const SCORES: Partial<Record<ScoresStatus, [string, string]>> = {
+  sent: ["Waiting for approval", "text-brass-ink"], returned: ["Returned to the teacher", "text-sanction"], approved: ["Scores approved", "text-ledger"],
+};
 
 export default function CBTLanding() {
   const [user, setUser] = useState<Me | null>(null);
@@ -65,7 +99,9 @@ export default function CBTLanding() {
     me().then((u) => {
       setUser(u);
       if (u.role === "student") {
-        api<AvailExam[]>("/api/cbt/available").then(setAvail).catch(() => setAvail([]));
+        const look = () => api<AvailExam[]>("/api/cbt/available");
+        look().then(async (list) => { setAvail(list); if (await sendLeftOver(list)) setAvail(await look()); })
+          .catch(() => setAvail((a) => a ?? []));
       } else {
         api<StaffExam[]>("/api/cbt/exams").then(setExams).catch(() => setExams([]));
       }
@@ -119,6 +155,7 @@ export default function CBTLanding() {
                       <p className="text-xs text-ink-soft mt-1">
                         Attempt {Math.min(e.attempts_used + (done ? 0 : 1), e.max_attempts)} of {e.max_attempts}
                       </p>
+                      {done && e.result && <p className="mt-1.5"><Outcome r={e.result} /></p>}
                     </div>
                     <div className="shrink-0">
                       {e.in_progress_attempt ? (
@@ -131,15 +168,13 @@ export default function CBTLanding() {
                               className="btn-primary">
                           Start test
                         </Link>
-                      ) : done && e.show_results && e.last_attempt_id ? (
-                        <Link href={`/dashboard/cbt/take/${e.id}?review=${e.last_attempt_id}`}
+                      ) : done && e.result?.state === "shown" ? (
+                        <Link href={`/dashboard/cbt/take/${e.id}?review=${e.result.attempt_id}`}
                               className="btn-secondary">
                           See result
                         </Link>
-                      ) : (
-                        <span className="text-xs text-ink-soft">
-                          {done ? "Submitted" : !e.open_now ? "Not open" : "No attempts left"}
-                        </span>
+                      ) : !done && (
+                        <span className="text-xs text-ink-soft">Not open</span>
                       )}
                     </div>
                   </div>
@@ -215,7 +250,8 @@ export default function CBTLanding() {
                   <td className="px-3 py-3 whitespace-nowrap">{e.class_label ?? "—"}</td>
                   <td className="px-3 py-3 text-center tabular">{e.question_count}</td>
                   <td className="px-3 py-3 text-center tabular">{e.total_marks}</td>
-                  <td className="px-3 py-3"><Badge status={e.status} /></td>
+                  <td className="px-3 py-3"><Badge status={e.status} />
+                    {SCORES[e.scores_status] && <div className={`mt-1 text-xs font-medium ${SCORES[e.scores_status]![1]}`}>{SCORES[e.scores_status]![0]}</div>}</td>
                   <td className="px-3 py-3">
                     <div className="flex justify-end gap-3 whitespace-nowrap">
                       {canAuthor && (

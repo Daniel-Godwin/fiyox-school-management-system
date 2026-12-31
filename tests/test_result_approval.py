@@ -279,13 +279,16 @@ async def test_a_result_that_no_longer_matches_its_marks_goes_nowhere(ctx):
     assert (await client.post("/api/results/publish", headers=admin, json=where)).status_code == 409
 
 
-async def test_a_late_cbt_sitting_does_not_change_sent_marks(ctx):
-    from types import SimpleNamespace
-    from app.api.routes.cbt import _record_to_scoresheet
+async def test_cbt_scores_approved_late_do_not_change_sent_marks(ctx):
+    from tests.test_cbt import _add_questions, _make_exam, _release, _student_login, _teacher
     client, ids = ctx
-    await _send(client, ids)
-    ex = SimpleNamespace(component_id=ids["component_ids"][3], school_id=ids["school_id"],
-                         subject_id=ids["subject_id"], term_id=ids["term_id"])
-    st = SimpleNamespace(id=ids["student_ids"][0], current_arm_id=ids["arm_id"])
-    async with ids["session_factory"]() as db:
-        assert await _record_to_scoresheet(db, ex, st, 1, 5, "x") is False
+    th = await _teacher(client)
+    exam = await _make_exam(client, ids, th, component_id=ids["component_ids"][3])
+    await _add_questions(client, th, exam)
+    await client.post(f"/api/cbt/exams/{exam}/publish", headers=th)
+    sh = await _student_login(client, ids)
+    a = (await client.post(f"/api/cbt/exams/{exam}/start", headers=sh)).json()["attempt_id"]
+    await client.post(f"/api/cbt/attempts/{a}/submit", headers=sh, json={"answers": {}})
+    await _send(client, ids)            # the results are now with the principal
+    out = await _release(client, th, exam, replace_typed=True)
+    assert out["locked"] == 1 and out["recorded"] == 0

@@ -1,106 +1,94 @@
 "use client";
 
-import { FitNumber } from "@/components/Panels";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { failure } from "@/lib/approvals";
+import { classWith, num, type Results, type Row } from "@/lib/cbt";
+import CbtPaper from "@/components/CbtPaper";
+import CbtRelease from "@/components/CbtRelease";
+import { LoadingPage } from "@/components/Loading";
+import { Kpi } from "@/components/Panels";
+import { Badge, EmptyState, PageHeader } from "@/components/ui";
 
-type Row = {
-  attempt_id: string; student_name: string; attempt_no: number;
-  status: string; score: number; max_score: number; percent: number;
-  submitted_at: string | null; auto_submitted: boolean;
-};
-type Results = {
-  exam_id: string; title: string; total_marks: number; status: string;
-  sittings: number; submitted: number; average_percent: number | null; rows: Row[];
+const ENDED: Record<string, string> = {
+  time: "Time ran out", teacher: "Ended by staff", rules: "Ended after warnings",
 };
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Notes({ r }: { r: Row }) {
   return (
-    <div className="bg-card border border-line rounded-xl p-4">
-      <p className="text-xs uppercase tracking-wide text-ink-soft">{label}</p>
-      <div className="mt-1"><FitNumber>{value}</FitNumber></div>
-    </div>
+    <span className="flex flex-wrap gap-1 empty:hidden">
+      {r.late_waiting && <Badge tone="danger">Late answers waiting</Badge>}
+      {r.typed !== null && <Badge tone="warning">Typed score: {num(r.typed)}</Badge>}
+      {r.corrected && <Badge tone="info">Mark changed</Badge>}
+      {r.ended_by && ENDED[r.ended_by] && <Badge>{ENDED[r.ended_by]}</Badge>}
+      {r.violations > 0 && <Badge tone="danger">{r.violations} warning{r.violations === 1 ? "" : "s"}</Badge>}
+      {r.attempt_no > 1 && <Badge>Attempt {r.attempt_no}</Badge>}
+      {!r.counts && r.status === "submitted" && <Badge>Not the best attempt</Badge>}
+    </span>
   );
 }
 
 export default function CBTResults() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<Results | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const [paper, setPaper] = useState<string | null>(null);
 
-  useEffect(() => {
-    api<Results>(`/api/cbt/exams/${id}/results`).then(setData).catch(() => setError(true));
-  }, [id]);
+  const load = useCallback(() => api<Results>(`/api/cbt/exams/${id}/results`)
+    .then((d) => { setData(d); setError(""); }).catch((e) => setError(failure(e))), [id]);
+  useEffect(() => { load(); }, [load]);
 
-  if (error) {
-    return <p className="text-sm text-sanction">Could not load results for this test.</p>;
-  }
-  if (!data) {
-    return <div className="grid place-items-center py-20 text-ink-soft text-sm">
-      <span className="spinner" /> Loading results…</div>;
-  }
+  if (error && !data) return <p className="text-sm text-sanction">{error} <button onClick={load} className="underline underline-offset-2">Try again</button></p>;
+  if (!data) return <LoadingPage />;
 
+  const extra = data.scores.extra_marks;
+  const cls = classWith(data.rows, data.scores.status === "approved" ? extra : 0, data.pass_mark);
   return (
-    <div className="max-w-3xl space-y-6">
-      <div className="text-sm">
-        <Link href="/dashboard/cbt" className="text-ink-soft hover:underline">← All tests</Link>
-      </div>
+    <div className="max-w-4xl space-y-5">
+      <Link href="/dashboard/cbt" className="text-sm text-ink-soft hover:underline">← All tests</Link>
+      <PageHeader title={data.title} subtitle={`${data.status === "closed" ? "Closed" : data.status === "draft" ? "Draft" : "Open"}. ${num(data.total_marks)} marks${data.component ? `, counts as ${data.component.name}` : ", practice only"}.`}
+        actions={<Link href={`/dashboard/cbt/${id}/monitor`} className="btn-secondary btn-sm">Warnings and time</Link>} />
 
-      <header>
-        <h1 className="text-2xl font-bold">{data.title}</h1>
-        <p className="text-ink-soft text-sm mt-1 capitalize">
-          {data.status} · {data.total_marks} marks total
-        </p>
-      </header>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-3 sm:gap-4">
-        <Stat label="Sittings" value={String(data.sittings)} />
-        <Stat label="Submitted" value={String(data.submitted)} />
-        <Stat label="Class average" value={data.average_percent === null ? "—" : `${data.average_percent}%`} />
-      </div>
-
-      {data.rows.length === 0 ? (
-        <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-6">
-          No one has sat this test yet.
-        </p>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-line bg-card">
-          <table className="table-premium w-full text-sm">
-            <thead>
-              <tr className="bg-ink text-white text-left">
-                <th className="px-4 py-2.5 font-medium">Student</th>
-                <th className="px-3 py-2.5 font-medium text-center">Score</th>
-                <th className="px-3 py-2.5 font-medium text-center">%</th>
-                <th className="px-3 py-2.5 font-medium">Submitted</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r, i) => (
-                <tr key={r.attempt_id} className={i % 2 ? "bg-paper/50" : ""}>
-                  <td className="px-4 py-3">
-                    {r.student_name}
-                    {r.attempt_no > 1 && <span className="text-xs text-ink-soft"> · attempt {r.attempt_no}</span>}
-                    {r.auto_submitted && <span className="text-xs text-brass-ink"> · auto-submitted</span>}
-                  </td>
-                  <td className="px-3 py-3 text-center tabular">
-                    {r.status === "submitted" ? `${r.score}/${r.max_score}` : "—"}
-                  </td>
-                  <td className="px-3 py-3 text-center tabular">
-                    {r.status === "submitted"
-                      ? <span className={r.percent >= 50 ? "text-ledger font-medium" : "text-sanction font-medium"}>{r.percent}%</span>
-                      : <span className="text-xs text-brass-ink">in progress</span>}
-                  </td>
-                  <td className="px-3 py-3 text-ink-soft">
-                    {r.submitted_at ? new Date(r.submitted_at).toLocaleString() : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {data.rows.length === 0 ? <EmptyState title="No one has sat this test yet" /> : <>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Kpi label="Finished" value={String(data.submitted)} />
+          <Kpi label="Class average" value={cls ? `${cls.average}%` : "—"} />
+          <Kpi label="Passed" value={cls ? `${cls.passed} of ${cls.of}` : "—"} hint={`${data.pass_mark}% or more`} />
+          <Kpi label="Did not sit" value={String(data.not_sat.length)} />
         </div>
-      )}
+
+        <CbtRelease data={data} onChanged={load} />
+
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+          {data.rows.map((r) => {
+            const done = r.status === "submitted";
+            return (
+              <li key={r.attempt_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 sm:gap-x-4 py-2.5 text-sm">
+                <div className="min-w-0 basis-full space-y-1 sm:grow sm:basis-44">
+                  <p className="font-medium break-words">{r.student_name}</p>
+                  <Notes r={r} />
+                </div>
+                {done ? <>
+                  <p className="w-14 font-semibold tabular sm:w-20 sm:text-right">{num(r.score)}/{num(r.max_score)}
+                    <span className={`block text-xs font-medium ${r.percent >= data.pass_mark ? "text-ledger" : "text-sanction"}`}>{r.percent}%</span></p>
+                  {extra > 0 && <p className="w-14 tabular sm:w-20 sm:text-right">{num(r.final)}/{num(r.max_score)}<span className="block text-xs text-ink-soft">Final</span></p>}
+                  {data.component && r.for_sheet !== null && <p className="w-14 tabular sm:w-20 sm:text-right">{num(r.typed !== null && !data.scores.replace_typed ? r.typed : r.for_sheet)}/{num(data.component.max_score)}<span className="block text-xs text-ink-soft">{data.component.name}</span></p>}
+                  <button onClick={() => setPaper(r.attempt_id)} aria-label={`Open the paper of ${r.student_name}`} className="btn-secondary btn-sm ml-auto">Open paper</button>
+                </> : <Badge tone="warning">Writing now</Badge>}
+              </li>
+            );
+          })}
+        </ul>
+
+        {data.not_sat.length > 0 && (
+          <details className="text-sm"><summary className="cursor-pointer text-ink-soft">Did not sit the test ({data.not_sat.length})</summary>
+            <p className="mt-2 break-words">{data.not_sat.join(", ")}</p></details>
+        )}
+      </>}
+
+      {paper && <CbtPaper examId={id} attemptId={paper} canEdit={data.scores.can_edit} onClose={() => setPaper(null)} onChanged={load} />}
     </div>
   );
 }

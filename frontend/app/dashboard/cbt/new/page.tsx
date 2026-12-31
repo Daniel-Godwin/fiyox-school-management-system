@@ -263,10 +263,14 @@ export default function NewCBT() {
             <input type="checkbox" checked={shuffleOptions} onChange={(e) => setShuffleOptions(e.target.checked)} />
             Shuffle the answer options for each student
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={showResults} onChange={(e) => setShowResults(e.target.checked)} />
-            Show each student their score immediately after submitting
-          </label>
+          {componentId ? (
+            <p className="text-sm text-ink-soft">Students see their score after you send it and the principal or admin approves it.</p>
+          ) : (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={showResults} onChange={(e) => setShowResults(e.target.checked)} />
+              Practice test: show each student their score as soon as they submit
+            </label>
+          )}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={proctored} onChange={(e) => setProctored(e.target.checked)} />
             Proctored — full-screen lock, block copy/paste, and detect tab-switching

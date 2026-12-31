@@ -6,7 +6,7 @@ approval workflow (submit -> reject -> fix -> resubmit -> approve -> publish)
 integration guard for the whole pilot flow.
 """
 from tests.conftest import headers
-from tests.test_cbt import _teacher, _student_login, _make_exam
+from tests.test_cbt import _release, _teacher, _student_login, _make_exam
 
 
 async def test_full_term_flow(ctx):
@@ -27,7 +27,8 @@ async def test_full_term_flow(ctx):
     start = (await client.post(f"/api/cbt/exams/{exam}/start", headers=shdr)).json()
     sub = (await client.post(f"/api/cbt/attempts/{start['attempt_id']}/submit", headers=shdr,
            json={"answers": {start["questions"][0]["id"]: "b"}})).json()
-    assert sub["recorded_to_results"] is True
+    assert sub["state"] == "waiting"
+    await _release(client, teacher, exam)           # sent by the teacher, approved by the admin
 
     # 2) manual marks (Test 1/2/Assignment) for every student
     rows = [{"student_id": s, "scores": {comp[0]: 8, comp[1]: 7, comp[2]: 9}} for s in students]

@@ -1,7 +1,7 @@
 """CBT schemas — exam authoring, the student sitting view, and results."""
 from datetime import datetime
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # ---------- authoring ----------
@@ -27,45 +27,45 @@ class QuestionOut(BaseModel):
 
 
 class ExamIn(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=200)
     subject_id: str
     arm_id: str
     term_id: str
     instructions: str = ""
-    duration_minutes: int = 30
+    duration_minutes: int = Field(30, ge=1, le=300)
     opens_at: datetime | None = None
     closes_at: datetime | None = None
     shuffle_questions: bool = True
     shuffle_options: bool = True
     show_results_immediately: bool = True
-    max_attempts: int = 1
+    max_attempts: int = Field(1, ge=1, le=10)
     # result-sheet column this test counts towards; None = practice only
     component_id: str | None = None
     # question sourcing: "manual" or "pool" (draw a balanced set from the bank)
     source: str = "manual"
-    pool_size: int = 0
+    pool_size: int = Field(0, ge=0, le=200)
     difficulty_ratio: dict = Field(default_factory=dict)
     # anti-cheat
     proctored: bool = False
-    max_violations: int = 3
+    max_violations: int = Field(3, ge=1, le=20)
 
 
 class ExamPatch(BaseModel):
-    title: str | None = None
+    title: str | None = Field(None, min_length=1, max_length=200)
     instructions: str | None = None
-    duration_minutes: int | None = None
+    duration_minutes: int | None = Field(None, ge=1, le=300)
     opens_at: datetime | None = None
     closes_at: datetime | None = None
     shuffle_questions: bool | None = None
     shuffle_options: bool | None = None
     show_results_immediately: bool | None = None
-    max_attempts: int | None = None
+    max_attempts: int | None = Field(None, ge=1, le=10)
     component_id: str | None = None
     source: str | None = None
-    pool_size: int | None = None
+    pool_size: int | None = Field(None, ge=0, le=200)
     difficulty_ratio: dict | None = None
     proctored: bool | None = None
-    max_violations: int | None = None
+    max_violations: int | None = Field(None, ge=1, le=20)
 
 
 class ExamOut(BaseModel):
@@ -85,6 +85,7 @@ class ExamOut(BaseModel):
     total_marks: float
     question_count: int
     status: str
+    scores_status: str = "open"
     component_id: str | None = None
     shuffle_options: bool = True
     source: str = "manual"
@@ -107,6 +108,13 @@ class ExamDetailOut(ExamOut):
 class SubmitIn(BaseModel):
     answers: dict[str, Any] = Field(default_factory=dict)  # question_id -> answer
     auto: bool = False  # set by the client when the timer ran out
+
+    @field_validator("answers")
+    @classmethod
+    def _a_paper_not_a_flood(cls, v: dict) -> dict:
+        if len(v) > 500:
+            raise ValueError("Too many answers")
+        return v
 
 
 # ---------- question bank ----------
@@ -166,7 +174,7 @@ class ViolationIn(BaseModel):
 
 
 class ExtendIn(BaseModel):
-    minutes: int = 5
+    minutes: int = Field(5, ge=1, le=180)
 
 
 class ImportItem(BaseModel):
@@ -189,3 +197,41 @@ class FromBankIn(BaseModel):
     attached questions."""
     count: int = 20
     difficulty_ratio: dict = Field(default_factory=dict)
+
+
+# ---------- inspecting, approving and releasing scores ----------
+class MarkIn(BaseModel):
+    """The teacher's own mark for one student's answer."""
+    question_id: str
+    marks: float = Field(ge=0, le=100, allow_inf_nan=False)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class KeyIn(BaseModel):
+    """Put a wrong answer key right for everyone, or give everyone the mark."""
+    question_id: str
+    correct: Any = None
+    everyone: bool = False
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class LateIn(BaseModel):
+    accept: bool
+
+
+class SendScoresIn(BaseModel):
+    extra_marks: float = Field(0, ge=0, le=1000, allow_inf_nan=False)
+    extra_reason: str = Field("", max_length=300)
+    replace_typed: bool = False
+
+
+class ApproveScoresIn(BaseModel):
+    """`extra_marks` empty keeps what the teacher asked for. `seen_sent_at` is the
+    request the approver was looking at, so a newer one is never approved unread."""
+    extra_marks: float | None = Field(None, ge=0, le=1000, allow_inf_nan=False)
+    note: str = Field("", max_length=300)
+    seen_sent_at: datetime | None = None
+
+
+class ReturnScoresIn(BaseModel):
+    note: str = Field(min_length=3, max_length=300)

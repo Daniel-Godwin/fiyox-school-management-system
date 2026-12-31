@@ -121,6 +121,7 @@ async def preview_scores(
     # which categories are fed by a CBT test for this subject + term
     cbt_backed = {e.component_id for e in (await db.execute(select(CBTExam).where(
         CBTExam.school_id == school_id, CBTExam.subject_id == subject_id,
+        CBTExam.arm_id == arm_id,
         CBTExam.term_id == term_id, CBTExam.component_id.isnot(None),
         CBTExam.deleted_at.is_(None)))).scalars().all()}
 
@@ -234,6 +235,7 @@ async def enter_scores(
                         changes={"score": {"old": existing.score, "new": score}},
                         ip_address=ip)
                     existing.score = score
+                    existing.cbt_exam_id = None     # typed over the test's score
                     existing.updated_by = user.id
             else:
                 entry = sheet[row.student_id, component_id] = ScoreEntry(

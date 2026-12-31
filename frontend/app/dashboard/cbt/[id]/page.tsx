@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
+import { ask } from "@/components/Ask";
 import { useToast } from "@/components/Toast";
 import { LoadingPage } from "@/components/Loading";
 
@@ -13,7 +14,7 @@ type Question = {
   correct: unknown; marks: number; sequence: number;
 };
 type Exam = {
-  id: string; title: string; instructions: string; status: string;
+  id: string; title: string; instructions: string; status: string; scores_status: string;
   subject_id: string; subject_name: string | null; class_label: string | null;
   duration_minutes: number; max_attempts: number;
   shuffle_questions: boolean; show_results_immediately: boolean;
@@ -272,7 +273,7 @@ export default function CBTBuilder() {
     try {
       const r = await api<{ submitted: number; recorded: number }>(
         `/api/cbt/exams/${id}/sync-scores`, { method: "POST" });
-      ok(`Recorded ${r.recorded} of ${r.submitted} sitting${r.submitted === 1 ? "" : "s"} to the result sheet.`);
+      ok(`${r.recorded} score${r.recorded === 1 ? " is" : "s are"} in Score Entry.`);
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not sync scores"); }
     finally { setSyncing(false); }
   }
@@ -300,10 +301,11 @@ export default function CBTBuilder() {
     setBusy(false);
   }
   async function close() {
+    if (!await ask("Close this test?\n\nNo more students can start. Anyone still writing is stopped, and what they have answered is marked.", { yes: "Close test", danger: true })) return;
     setBusy(true);
     try {
       await api(`/api/cbt/exams/${id}/close`, { method: "POST" });
-      ok("Test closed — no new sittings can begin.");
+      ok("Test closed. Look at the marking on the Results page, then send the scores for approval.");
       load();
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not close"); }
     setBusy(false);
@@ -374,7 +376,8 @@ export default function CBTBuilder() {
       {!isDraft && (
         <p className="text-sm rounded-lg border border-ledger/30 bg-ledger/5 text-ink-soft p-3">
           This test is <b className="text-ledger">{exam.status}</b>. Questions are locked.
-          {exam.status === "published" && " Close it first if you need to make changes."}
+          {exam.status === "published" ? " Close it when the class has finished."
+            : " If an answer is wrong, correct it on the Results page and every paper is marked again."}
         </p>
       )}
 
@@ -388,6 +391,7 @@ export default function CBTBuilder() {
       <div className={`rounded-lg border p-4 ${!exam.component_id && !isDraft ? "border-sanction/40 bg-sanction/5" : "border-line bg-card"}`}>
         <p className="text-sm font-medium">Assessment category (Score Entry column)</p>
         <select value={exam.component_id ?? ""}
+                disabled={exam.scores_status === "sent" || exam.scores_status === "approved"}
                 onChange={(e) => setComponent(e.target.value)}
                 className="mt-2 w-full max-w-sm rounded-md border border-line bg-white px-3 py-2 text-sm">
           <option value="">Practice only (not in results)</option>
@@ -398,8 +402,8 @@ export default function CBTBuilder() {
         {exam.component_id ? (
           <p className="text-xs text-ink-soft mt-1">
             Each student&apos;s score is scaled to{" "}
-            <span className="font-medium text-ledger">{exam.component_name}</span> and written
-            to their Score Entry sheet and report card when they submit.
+            <span className="font-medium text-ledger">{exam.component_name}</span> and put
+            in Score Entry once the principal or admin approves the scores.
           </p>
         ) : (
           <p className="text-xs mt-1 text-sanction">
@@ -407,16 +411,14 @@ export default function CBTBuilder() {
             student&apos;s result lands in the right Score Entry column.
           </p>
         )}
-        {/* recover sittings that happened before a column was linked */}
-        {!isDraft && exam.component_id && (
+        {/* scores left out because the term results were locked at the time */}
+        {exam.scores_status === "approved" && exam.component_id && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button onClick={syncScores} disabled={syncing}
-                    className="btn-secondary btn-sm">
-              {syncing ? "Syncing…" : "Sync scores to results"}
+            <button onClick={syncScores} disabled={syncing} className="btn-secondary btn-sm">
+              {syncing ? "Sending…" : "Send approved scores again"}
             </button>
             <span className="text-xs text-ink-soft">
-              Pushes every submitted sitting into {exam.component_name}. Use this if you
-              linked or changed the category after students had already sat.
+              Use this if some students&apos; results were locked when the scores were approved.
             </span>
           </div>
         )}

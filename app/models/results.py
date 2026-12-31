@@ -38,6 +38,9 @@ class ScoreEntry(Base, UUIDMixin, TimestampMixin, TenantMixin):
     term_id: Mapped[str] = mapped_column(ForeignKey("terms.id"))
     component_id: Mapped[str] = mapped_column(ForeignKey("assessment_components.id"))
     score: Mapped[float] = mapped_column(Float, default=0.0)
+    # the computer test this score came from; empty when a teacher typed it
+    cbt_exam_id: Mapped[str | None] = mapped_column(
+        ForeignKey("cbt_exams.id", ondelete="SET NULL"))
 
 
 class SubjectResult(Base, UUIDMixin, TimestampMixin, TenantMixin):

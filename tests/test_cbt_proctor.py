@@ -17,7 +17,7 @@ async def test_monitor_shows_progress_and_controls_work(ctx):
     shdr = await _student_login(client, ids, 0)
     start = (await client.post(f"/api/cbt/exams/{exam}/start", headers=shdr)).json()
     aid = start["attempt_id"]
-    qid = start["questions"][0]["id"]
+    qid = next(q["id"] for q in start["questions"] if q["type"] == "single")
     await client.post(f"/api/cbt/attempts/{aid}/answer", headers=shdr,
                       json={"answers": {qid: "b"}})
 
