@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { failure } from "@/lib/approvals";
 import { num, type Paper } from "@/lib/cbt";
+import CbtPicture from "@/components/CbtPicture";
 import Panel from "@/components/Panel";
+import Rich from "@/components/Rich";
 import { LoadingRows } from "@/components/Loading";
 import { missing, useToast } from "@/components/Toast";
 import { Badge } from "@/components/ui";
@@ -62,14 +64,15 @@ export default function CbtPaper({ examId, attemptId, canEdit, onClose, onChange
             {paper.questions.map((q, i) => (
               <li key={q.id} className="py-3 first:pt-0">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-0 text-sm font-medium break-words whitespace-pre-line"><span className="text-ink-soft">{i + 1}.</span> {q.text}</p>
+                  <p className="min-w-0 text-sm font-medium break-words whitespace-pre-line"><span className="text-ink-soft">{i + 1}.</span> <Rich text={q.text} /></p>
                   <span className={`shrink-0 text-sm font-semibold tabular ${q.marks >= q.max ? "text-ledger" : q.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>
                     {num(q.marks)}/{num(q.max)}</span>
                 </div>
+                {q.image_id && <CbtPicture src={paper.images[q.image_id]} small />}
                 <dl className="mt-1 text-sm break-words">
-                  <div><dt className="inline text-ink-soft">Answered: </dt><dd className="inline">{q.answer || <span className="text-ink-soft">nothing</span>}</dd></div>
+                  <div><dt className="inline text-ink-soft">Answered: </dt><dd className="inline">{q.answer ? <Rich text={q.answer} /> : <span className="text-ink-soft">nothing</span>}</dd></div>
                   {q.late_answer !== null && !paper.late?.accepted && <div><dt className="inline text-ink-soft">Late answer: </dt><dd className="inline">{q.late_answer || "nothing"}</dd></div>}
-                  {q.marks < q.max && <div><dt className="inline text-ink-soft">Right answer: </dt><dd className="inline">{q.right_answer}</dd></div>}
+                  {q.marks < q.max && <div><dt className="inline text-ink-soft">Right answer: </dt><dd className="inline"><Rich text={q.right_answer} /></dd></div>}
                 </dl>
                 {q.by_teacher && <Badge tone="info" className="mt-1">Marked by the teacher</Badge>}
                 {canEdit && (open?.id !== q.id ? (
@@ -157,7 +160,7 @@ function KeyForm({ q, busy, onSave, onClose }: {
                        checked={q.type === "multiple" ? many.includes(String(o.id)) : key === o.id}
                        onChange={(e) => setKey(q.type !== "multiple" ? o.id
                          : e.target.checked ? [...many, String(o.id)] : many.filter((x) => x !== o.id))} />
-                <span className="min-w-0 break-words">{o.text}</span>
+                <span className="min-w-0 break-words"><Rich text={o.text} /></span>
               </label>
             ))}
         </fieldset>

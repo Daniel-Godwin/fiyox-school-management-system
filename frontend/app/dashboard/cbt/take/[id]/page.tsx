@@ -7,13 +7,16 @@ import { api, ApiError } from "@/lib/api";
 import { num } from "@/lib/cbt";
 import { cbt, forget, kept, sendLeftOver, type Kept, type Seen, type Started } from "@/lib/sitting";
 import CbtBriefing, { type Briefing } from "@/components/CbtBriefing";
+import CbtPicture from "@/components/CbtPicture";
+import Rich from "@/components/Rich";
 import CbtSitting from "@/components/CbtSitting";
 import { LoadingPage } from "@/components/Loading";
 import { useToast } from "@/components/Toast";
 
 type Review = Seen & {
   exam_title: string; status: string;
-  review?: { question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number }[];
+  images?: Record<string, string>;
+  review?: { image_id: string | null; question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number }[];
 };
 
 /** The score, or in plain words why there is none to see. */
@@ -46,9 +49,10 @@ function ReviewScreen({ id }: { id: string }) {
         <ol className="space-y-2">
           {r.review.map((x, i) => (
             <li key={i} className={`rounded-lg border p-3 text-sm ${x.correct ? "border-ledger/30 bg-ledger/5" : "border-sanction/30 bg-sanction/5"}`}>
-              <p className="font-medium break-words whitespace-pre-line">{i + 1}. {x.question}</p>
-              <p className="mt-1 break-words">Your answer: {x.your_answer || "none"}</p>
-              {x.marks < x.max && <p className="break-words">Right answer: <b>{x.right_answer}</b></p>}
+              <p className="font-medium break-words whitespace-pre-line">{i + 1}. <Rich text={x.question} /></p>
+              {x.image_id && <CbtPicture src={r.images?.[x.image_id]} small />}
+              <p className="mt-1 break-words">Your answer: {x.your_answer ? <Rich text={x.your_answer} /> : "none"}</p>
+              {x.marks < x.max && <p className="break-words">Right answer: <b><Rich text={x.right_answer} /></b></p>}
               <p className={`mt-1 font-medium ${x.correct ? "text-ledger" : "text-sanction"}`}>{num(x.marks)} of {num(x.max)} mark{x.max === 1 ? "" : "s"}</p>
             </li>
           ))}

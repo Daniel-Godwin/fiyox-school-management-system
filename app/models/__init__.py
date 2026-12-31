@@ -24,7 +24,7 @@ from app.models.notifications import (
 )
 from app.models.demo import DemoRequest
 from app.models.cbt import (
-    CBTAllowance,
+    CBTAllowance, CBTImage,
     CBTExam, CBTQuestion, CBTAttempt,
     EXAM_DRAFT, EXAM_PUBLISHED, EXAM_CLOSED, EXAM_STATUSES,
     Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, QUESTION_TYPES,

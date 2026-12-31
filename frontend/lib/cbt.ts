@@ -19,8 +19,9 @@ export type Results = {
 export type Paper = {
   attempt_id: string; student_name: string; score: number; max_score: number;
   late: { waiting: boolean; accepted: boolean | null; minutes: number } | null;
+  images: Record<string, string>;
   questions: {
-    id: string; type: string; text: string; options: { id: string; text: string }[]; key: unknown; max: number;
+    image_id: string | null; id: string; type: string; text: string; options: { id: string; text: string }[]; key: unknown; max: number;
     right_answer: string; answer: string; late_answer: string | null; correct: boolean; marks: number; by_teacher: boolean;
   }[];
 };

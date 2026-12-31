@@ -18,6 +18,7 @@ Question types (all auto-gradable, so a sitting scores instantly):
 from datetime import datetime
 
 from sqlalchemy import (
+    LargeBinary,
     Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text,
     UniqueConstraint, false, text,
 )
@@ -108,6 +109,9 @@ class CBTExam(Base, UUIDMixin, TimestampMixin, TenantMixin):
     # pool exams: how many questions to draw, and the difficulty mix (percentages)
     pool_size: Mapped[int] = mapped_column(Integer, default=0)
     difficulty_ratio: Mapped[dict] = mapped_column(JSON, default=dict)
+    # which of the bank's questions a pool draws from; empty means all of them
+    pool_topics: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    pool_term: Mapped[str | None] = mapped_column(String(10))
 
     # cached on publish so lists/results need not re-sum the questions
     total_marks: Mapped[float] = mapped_column(Float, default=0.0)
@@ -165,6 +169,17 @@ class CBTQuestion(Base, UUIDMixin, TimestampMixin, TenantMixin):
     correct: Mapped[dict | list | str | bool] = mapped_column(JSON, default=dict)
     marks: Mapped[float] = mapped_column(Float, default=1.0)
     sequence: Mapped[int] = mapped_column(Integer, default=0)
+    image_id: Mapped[str | None] = mapped_column(
+        ForeignKey("cbt_images.id", ondelete="SET NULL"))
+
+
+class CBTImage(Base, UUIDMixin, TimestampMixin, TenantMixin):
+    """A picture or diagram for a question: small, made by services/cbt_bank, and
+    never changed, so a paper keeps the picture it was written with."""
+    __tablename__ = "cbt_images"
+
+    image: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    mime: Mapped[str] = mapped_column(String(20), default="image/webp", nullable=False)
 
 
 class CBTBankQuestion(Base, UUIDMixin, TimestampMixin, TenantMixin):
@@ -177,7 +192,13 @@ class CBTBankQuestion(Base, UUIDMixin, TimestampMixin, TenantMixin):
     __tablename__ = "cbt_bank_questions"
 
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id"), index=True)
-    # optional narrower scoping — a bank can be organised by term
+    # the class level (JSS1, SS3) and the term of the year it is taught in; empty
+    # means it is for every class, or any term
+    class_id: Mapped[str | None] = mapped_column(
+        ForeignKey("school_classes.id", ondelete="SET NULL"))
+    term_name: Mapped[str | None] = mapped_column(String(10))
+    image_id: Mapped[str | None] = mapped_column(
+        ForeignKey("cbt_images.id", ondelete="SET NULL"))
     term_id: Mapped[str | None] = mapped_column(ForeignKey("terms.id"))
     topic: Mapped[str] = mapped_column(String(120), default="")
     difficulty: Mapped[str] = mapped_column(String(8), default=DIFF_MEDIUM, index=True)

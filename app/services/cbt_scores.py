@@ -40,13 +40,13 @@ def now() -> datetime:
 # ---------------------------------------------------------------- the paper
 def freeze(questions) -> list[dict]:
     return [{"id": q.id, "type": q.type, "text": q.text, "options": q.options or [],
-             "correct": q.correct, "marks": q.marks} for q in questions]
+             "correct": q.correct, "marks": q.marks, "image_id": q.image_id} for q in questions]
 
 
 async def paper_of(db: AsyncSession, ex: CBTExam, a: CBTAttempt) -> list:
     """The questions this student sat, in their order."""
     if a.paper:
-        return [SimpleNamespace(**q) for q in a.paper]
+        return [SimpleNamespace(**{"image_id": None, **q}) for q in a.paper]
     order = a.question_order or []
     model = CBTBankQuestion if ex.source == SOURCE_POOL else CBTQuestion
     rows = {q.id: q for q in (await db.execute(select(model).where(

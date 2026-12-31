@@ -1,184 +1,125 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import Rich from "@/components/Rich";
+import { useState } from "react";
+import { api, ApiError, downloadFile } from "@/lib/api";
+import { useImages } from "@/lib/cbtImages";
+import CbtBankRow from "@/components/CbtBankRow";
+import CbtQuestionForm, { box, TERMS, type Draft, type Klass, type Place } from "@/components/CbtQuestionForm";
+import Panel from "@/components/Panel";
 import { useToast } from "@/components/Toast";
 
-type Opt = { id: string; text: string };
-type Item = {
-  text: string; type: string; options: Opt[]; correct: unknown;
-  difficulty: string; topic: string; marks: number; issues: string[];
-  include: boolean;
-};
+type Item = Draft & { topic: string; difficulty: string; issues: string[]; notes: string[]; known: boolean; take: boolean };
+type Show = "all" | "issues" | "known";
 
-const DIFFS = ["easy", "medium", "hard"] as const;
-
-// a live re-check so the badge updates as the teacher fixes a question
-function liveIssues(it: Item): string[] {
-  const p: string[] = [];
-  if (!it.text.trim()) p.push("Missing question text");
-  if (it.type === "single" || it.type === "multiple") {
-    if (it.options.filter((o) => o.text.trim()).length < 2) p.push("Needs at least two options");
-    const ok = it.type === "single"
-      ? typeof it.correct === "string" && it.correct
-      : Array.isArray(it.correct) && it.correct.length > 0;
-    if (!ok) p.push("Choose the correct answer");
-  }
-  if (it.type === "boolean" && typeof it.correct !== "boolean") p.push("Choose True or False");
-  if (it.type === "short" && (!Array.isArray(it.correct) || (it.correct as string[]).join("").trim() === ""))
-    p.push("Add an accepted answer");
-  return p;
-}
-
-export default function CbtBulkImport({ subjectId, onImported, onClose }:
-  { subjectId: string; onImported: () => void; onClose: () => void }) {
-  const { ok, err } = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
+/** Many questions at once: read, look, put right, then save. Nothing is in the
+ *  bank until the last button. */
+export default function CbtBulkImport({ subjectId, classes, topics, place, onImported, onClose }: {
+  subjectId: string; classes: Klass[]; topics: string[]; place: Place; onImported: () => void; onClose: () => void;
+}) {
+  const toast = useToast();
+  const [how, setHow] = useState<"file" | "paste">("file");
+  const [pasted, setPasted] = useState("");
   const [items, setItems] = useState<Item[] | null>(null);
+  const [where, setWhere] = useState<Place>(place);
+  const [topic, setTopic] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const [fixing, setFixing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const pics = useImages((items ?? []).map((i) => i.image_id));
+  const said = (e: unknown, other: string) => toast.err(e instanceof ApiError ? e.message : other);
 
-  const field = "w-full rounded-md border border-line bg-white px-3 py-2 text-sm";
-
-  async function upload() {
-    const f = fileRef.current?.files?.[0];
-    if (!f) return err("Choose a Word (.docx) or PDF file first");
+  async function read(url: string, body: BodyInit) {
+    setBusy(true);
+    try {
+      const r = await api<{ questions: Omit<Item, "take" | "image_id">[] }>(url, { method: "POST", body });
+      setItems(r.questions.map((q) => ({ ...q, image_id: null, take: !q.issues.length && !q.known })));
+      setShow("all");
+    } catch (e) { said(e, "Could not read that. Check your internet and try again."); }
+    setBusy(false);
+  }
+  function file(f?: File) {
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { toast.err("That file is over 5 MB. Please split it."); return; }
     const form = new FormData();
     form.append("file", f);
+    form.append("subject_id", subjectId);
+    read("/api/cbt/bank/parse", form);
+  }
+  const change = (i: number, more: Partial<Item>) => setItems((all) => all && all.map((x, j) => j === i ? { ...x, ...more } : x));
+
+  async function save() {
+    const chosen = items!.filter((i) => i.take).map(({ text, type, options, correct, difficulty, topic: t, marks, image_id }) => ({ text, type, options, correct, difficulty, topic: t, marks, image_id }));
     setBusy(true);
     try {
-      const r = await api<{ questions: Omit<Item, "include">[] }>(
-        "/api/cbt/bank/parse", { method: "POST", body: form });
-      setItems(r.questions.map((q) => ({ ...q, include: q.issues.length === 0 })));
-    } catch (e) { err(e instanceof ApiError ? e.message : "Could not read that file"); }
-    finally { setBusy(false); }
-  }
-
-  function patch(i: number, f: Partial<Item>) {
-    setItems((prev) => prev ? prev.map((it, j) => j === i ? { ...it, ...f } : it) : prev);
-  }
-
-  async function doImport() {
-    if (!items) return;
-    const chosen = items.filter((it) => it.include).map((it) => ({
-      text: it.text.trim(), type: it.type,
-      options: (it.type === "single" || it.type === "multiple")
-        ? it.options.filter((o) => o.text.trim()) : [],
-      correct: it.correct, difficulty: it.difficulty, topic: it.topic, marks: it.marks,
-    }));
-    if (!chosen.length) return err("Tick at least one question to import");
-    setBusy(true);
-    try {
-      const r = await api<{ created: number; skipped: number }>("/api/cbt/bank/import", {
-        method: "POST",
-        body: JSON.stringify({ subject_id: subjectId, questions: chosen }) });
-      ok(`Imported ${r.created}${r.skipped ? `, skipped ${r.skipped}` : ""}`);
-      setItems(null);
-      if (fileRef.current) fileRef.current.value = "";
+      const r = await api<{ created: number; skipped: number }>("/api/cbt/bank/import", { method: "POST", body: JSON.stringify({ subject_id: subjectId, ...where, topic: topic.trim(), questions: chosen }) });
+      toast.ok(`${r.created} question${r.created === 1 ? "" : "s"} added to the bank${r.skipped ? `. ${r.skipped} could not be used` : ""}.`);
       onImported();
       onClose();
-    } catch (e) { err(e instanceof ApiError ? e.message : "Import failed"); }
-    finally { setBusy(false); }
+    } catch (e) { said(e, "Could not save. Nothing was added. Try again."); setBusy(false); }
   }
 
-  const includable = items?.filter((it) => it.include).length ?? 0;
-
-  return (
-    <div className="bg-card border border-ink rounded-xl p-5 space-y-4 card">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium">Import from a document</p>
-        <button onClick={onClose} className="text-xs text-ink-soft hover:text-ink underline underline-offset-2">Close</button>
-      </div>
-
-      <p className="text-xs text-ink-soft">
-        Upload a Word (.docx) or PDF with numbered questions, A) B) C) options and
-        an “Answer:” line. You can review and fix everything before saving.
-      </p>
-
-      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-        <input ref={fileRef} type="file" accept=".docx,.pdf"
-               className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-ink file:text-white file:px-3 file:py-1.5 file:text-sm" />
-        <button onClick={upload} disabled={busy}
-                className="btn-secondary">
-          {busy && !items ? "Reading…" : "Upload & preview"}
-        </button>
-      </div>
-
-      {items && (
-        <div className="space-y-3 pt-1">
-          <p className="text-sm">
-            Found <b>{items.length}</b> question{items.length === 1 ? "" : "s"}.
-            Review, fix any flagged, then import.
-          </p>
-
-          {items.map((it, i) => {
-            const probs = liveIssues(it);
-            return (
-              <div key={i} className={`rounded-lg border p-3 space-y-2 ${probs.length ? "border-sanction/40 bg-sanction/5" : "border-line"}`}>
-                <div className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1" checked={it.include}
-                         onChange={(e) => patch(i, { include: e.target.checked })} />
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <textarea className={`${field} min-h-[48px]`} value={it.text}
-                              onChange={(e) => patch(i, { text: e.target.value })} />
-                    <div className="flex flex-wrap gap-2">
-                      <select className="rounded-md border border-line bg-white px-2 py-1 text-xs capitalize"
-                              value={it.difficulty} onChange={(e) => patch(i, { difficulty: e.target.value })}>
-                        {DIFFS.map((d) => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                      <span className="text-xs text-ink-soft self-center">{it.type}</span>
-                    </div>
-
-                    {(it.type === "single" || it.type === "multiple") && it.options.map((o, oi) => (
-                      <div key={o.id} className="flex items-center gap-2">
-                        <input type={it.type === "single" ? "radio" : "checkbox"} name={`c${i}`}
-                               checked={it.type === "single" ? it.correct === o.id
-                                 : Array.isArray(it.correct) && (it.correct as string[]).includes(o.id)}
-                               onChange={() => it.type === "single"
-                                 ? patch(i, { correct: o.id })
-                                 : patch(i, { correct: Array.isArray(it.correct) && (it.correct as string[]).includes(o.id)
-                                     ? (it.correct as string[]).filter((x) => x !== o.id)
-                                     : [...((it.correct as string[]) || []), o.id] })} />
-                        <input className={field} value={o.text}
-                               onChange={(e) => patch(i, { options: it.options.map((x, j) => j === oi ? { ...x, text: e.target.value } : x) })} />
-                      </div>
-                    ))}
-
-                    {it.type === "boolean" && (
-                      <div className="flex gap-4 text-sm">
-                        {[["True", true], ["False", false]].map(([l, v]) => (
-                          <label key={l as string} className="flex items-center gap-1.5">
-                            <input type="radio" name={`b${i}`} checked={it.correct === v}
-                                   onChange={() => patch(i, { correct: v })} />
-                            {l as string}
-                          </label>
-                        ))}
-                      </div>
-                    )}
-
-                    {it.type === "short" && (
-                      <input className={field} placeholder="Accepted answers, comma-separated"
-                             value={Array.isArray(it.correct) ? (it.correct as string[]).join(", ") : ""}
-                             onChange={(e) => patch(i, { correct: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
-                    )}
-
-                    {probs.length > 0 && (
-                      <p className="text-xs text-sanction">⚠ {probs.join(" · ")}</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          <div className="flex items-center justify-between pt-1">
-            <p className="text-xs text-ink-soft">{includable} selected</p>
-            <button onClick={doImport} disabled={busy || includable === 0}
-                    className="btn-primary">
-              {busy ? "Importing…" : `Import ${includable}`}
-            </button>
-          </div>
+  if (!items) return (
+    <Panel wide title="Import questions" sub="You see every question before anything is saved." onClose={onClose}>
+      <div className="space-y-4 text-sm">
+        <div role="radiogroup" aria-label="Where the questions are" className="grid grid-cols-2 gap-2">
+          {([["file", "From a file"], ["paste", "Paste text"]] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={how === v} onClick={() => setHow(v)} className={`rounded-lg border px-3 py-2 font-medium ${how === v ? "border-ink bg-paper" : "border-line"}`}>{l}</button>))}
         </div>
+        {how === "file" ? <>
+          <p>Excel is the easiest. Download the template, write one question in each row, and upload it. Word, PDF and CSV files also work.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => downloadFile("/api/cbt/bank/template", "fiyox_questions_template.xlsx").catch((e) => said(e, "Could not download it."))} className="btn-secondary">Download the template</button>
+            <label className={`btn-primary cursor-pointer focus-within:ring-2 focus-within:ring-ink ${busy ? "pointer-events-none opacity-60" : ""}`}>{busy ? "Reading…" : "Choose a file"}
+              <input type="file" accept=".xlsx,.csv,.docx,.pdf" className="sr-only" disabled={busy} onChange={(e) => { file(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          </div>
+        </> : <>
+          <label className="block"><span className="mb-1 block">Number each question, put A) B) C) before the options, and write an “Answer:” line. Cells copied from Excel also work.</span>
+            <textarea className={`${box} min-h-52 font-mono`} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={"1. What is 15% of 200? [easy]\nA) 20   B) 30   C) 35\nAnswer: B"} /></label>
+          <button type="button" disabled={busy || !pasted.trim()} onClick={() => read("/api/cbt/bank/parse-text", JSON.stringify({ text: pasted, subject_id: subjectId }))} className="btn-primary">{busy ? "Reading…" : "Read the questions"}</button>
+        </>}
+      </div>
+    </Panel>
+  );
+
+  const bad = items.filter((i) => i.issues.length).length, known = items.filter((i) => i.known).length, take = items.filter((i) => i.take).length;
+  const tabs: [Show, string][] = [["all", `All ${items.length}`], ...(bad ? [["issues", `${bad} to put right`] as [Show, string]] : []), ...(known ? [["known", `${known} already there`] as [Show, string]] : [])];
+  return (
+    <Panel wide title={`${items.length} question${items.length === 1 ? "" : "s"} found`} sub="Nothing is saved yet." onClose={onClose}>
+      <div className="space-y-4">
+        <fieldset className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3"><legend className="mb-1 font-medium">These questions are for</legend>
+          <select aria-label="Class" className={box} value={where.class_id ?? ""} onChange={(e) => setWhere({ ...where, class_id: e.target.value || null })}><option value="">All classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select aria-label="Term" className={box} value={where.term_name ?? ""} onChange={(e) => setWhere({ ...where, term_name: e.target.value || null })}><option value="">Any term</option>{Object.entries(TERMS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <input aria-label="Topic" list="import-topics" maxLength={120} className={`${box} col-span-2 sm:col-span-1`} placeholder="Topic, if none is given" value={topic} onChange={(e) => setTopic(e.target.value)} />
+          <datalist id="import-topics">{topics.map((t) => <option key={t} value={t} />)}</datalist>
+        </fieldset>
+        {tabs.length > 1 && <div className="flex flex-wrap gap-2 text-sm">{tabs.map(([v, l]) => <button key={v} type="button" aria-pressed={show === v} onClick={() => setShow(v)} className={`rounded-full border px-3 py-1 ${show === v ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>{l}</button>)}</div>}
+        <ul className="divide-y divide-line">
+          {items.map((it, i) => (show === "all" || (show === "issues" ? it.issues.length > 0 : it.known)) && (
+            <li key={i} className="flex items-start gap-3 py-3 first:pt-0">
+              <input type="checkbox" aria-label={`Import question ${i + 1}`} className="!min-h-0 mt-0.5 h-5 w-5 shrink-0" checked={it.take} disabled={it.issues.length > 0} onChange={(e) => change(i, { take: e.target.checked })} />
+              <div className="min-w-0 flex-1 space-y-1 text-sm">
+                <CbtBankRow q={it} src={it.image_id ? pics[it.image_id] : undefined} />
+                {it.type !== "short" && it.options.length > 0 && <p className="break-words text-xs text-ink-soft"><Rich text={it.options.map((o, n) => `${String.fromCharCode(65 + n)}) ${o.text}`).join("   ")} /></p>}
+                {it.issues.map((x) => <p key={x} className="font-medium text-sanction">{x}.</p>)}
+                {it.notes.map((x) => <p key={x} className="text-brass-ink">{x}.</p>)}
+                {it.known && <p className="text-brass-ink">This question is already in the bank, or twice in this list.</p>}
+              </div>
+              <button type="button" onClick={() => setFixing(i)} className={it.issues.length ? "btn-secondary btn-sm shrink-0" : "shrink-0 text-sm underline underline-offset-2"}>{it.issues.length ? "Put right" : "Edit"}</button>
+            </li>
+          ))}
+        </ul>
+        <div className="sticky -bottom-5 -mx-1 flex flex-wrap items-center gap-3 bg-card px-1 pb-5 pt-2">
+          <button type="button" onClick={save} disabled={busy || !take} className="btn-primary">{busy ? "Saving…" : `Add ${take} to the bank`}</button>
+          <button type="button" onClick={() => setItems(null)} disabled={busy} className="btn-secondary">Start again</button>
+        </div>
+      </div>
+      {fixing !== null && (
+        <Panel wide title={`Question ${fixing + 1}`} onClose={() => setFixing(null)}>
+          <CbtQuestionForm start={items[fixing]} tags topics={topics} busy={false} action="Keep this" onCancel={() => setFixing(null)}
+                           onSave={(q) => { change(fixing, { ...q, topic: q.topic ?? "", difficulty: q.difficulty ?? "medium", issues: [], notes: [], take: true }); setFixing(null); }} />
+        </Panel>
       )}
-    </div>
+    </Panel>
   );
 }
