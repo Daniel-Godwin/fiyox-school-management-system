@@ -1,6 +1,6 @@
 """Money recorded is never edited away: cancelling, credit, shared transfers,
 dates, and a log of who did what."""
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -10,6 +10,7 @@ from app.models.academics import Term, TermName
 from app.models.audit import AuditLog
 from app.models.fees import Payment
 from app.models.school import Role, User
+from app.services.payments import school_today
 from tests.conftest import headers
 from tests.test_fees import _setup_fees
 
@@ -216,7 +217,6 @@ async def test_dates_cannot_hide_a_payment(money):
     # typed offline weeks ago and only now reaching the server: accepted
     assert (await m.pay(inv, "TLR-5", 100, paid_at=old, entered_on=old)).status_code == 200
 
-    from app.services.payments import school_today
     day = (await m.c.get("/api/fees/reconciliation", headers=m.admin,
                          params={"date": str(school_today())})).json()
     assert day["count"] == 0

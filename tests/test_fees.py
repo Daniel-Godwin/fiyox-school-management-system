@@ -160,7 +160,7 @@ async def test_debt_gate_blocks_parent_until_paid(ctx):
 async def test_end_of_day_reconciliation_names_every_naira(ctx):
     """Both the admin and the bursar can record payments — reconciliation makes
     the drawer count against a named, referenced list so cash cannot drift."""
-        client, ids = ctx
+    client, ids = ctx
     ah = await headers(client, "admin@gss-ikeja.ng", "admin123")
     today = str(school_today())
 
