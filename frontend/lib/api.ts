@@ -164,7 +164,28 @@ export function me(): Promise<User> {
 }
 
 /** Fetch a binary (e.g. a report-card PDF) with the auth token and open it. */
-export async function openPdf(path: string): Promise<void> {
+/** Open a PDF in a new tab. The tab is opened at the press itself and filled
+ *  when the file arrives: a browser blocks a tab that opens seconds later, and
+ *  the person sees nothing at all. Where no tab may open, the file downloads. */
+export async function openPdf(path: string, what = "document"): Promise<void> {
+  const tab = window.open("", "_blank");
+  if (tab) {
+    tab.opener = null;
+    tab.document.title = `Preparing the ${what}…`;
+    const p = tab.document.createElement("p");
+    p.textContent = `Preparing the ${what}. It opens here by itself.`;
+    p.style.cssText = "font:18px/1.5 system-ui,sans-serif;color:#0b1f3a;text-align:center;margin:30vh 24px 0";
+    tab.document.body.append(p);
+  }
+  try {
+    await fillPdf(path, tab);
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
+}
+
+async function fillPdf(path: string, tab: Window | null): Promise<void> {
   const headers = new Headers();
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -179,8 +200,17 @@ export async function openPdf(path: string): Promise<void> {
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
-  window.open(url, "_blank", "noopener");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  if (tab && !tab.closed) tab.location.replace(url);
+  else if (!tab) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = /filename="?([^";]+)"?/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "document.pdf";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  // long enough to read, save or print it
+  setTimeout(() => URL.revokeObjectURL(url), 30 * 60_000);
 }
 
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {

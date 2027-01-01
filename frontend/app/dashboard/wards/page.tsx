@@ -138,7 +138,7 @@ export default function WardsPage() {
   async function pdf(w: Ward) {
     setBusy(w.student_id);
     try {
-      await openPdf(`/api/report/${w.student_id}/pdf?term_id=${termId}`);
+      await openPdf(`/api/report/${w.student_id}/pdf?term_id=${termId}`, "report card");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : `Could not open ${w.name}'s report card.`);
     } finally { setBusy(null); }

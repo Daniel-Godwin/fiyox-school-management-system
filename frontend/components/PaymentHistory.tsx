@@ -28,7 +28,7 @@ export default function PaymentHistory({ money }: { money: WardMoney }) {
 
   async function receipt(p: Paid) {
     setBusy(p.id);
-    try { await openPdf(`/api/my/payments/${p.id}/receipt`); }
+    try { await openPdf(`/api/my/payments/${p.id}/receipt`, "receipt"); }
     catch { toast.err("Could not open the receipt. Check your connection."); }
     finally { setBusy(null); }
   }

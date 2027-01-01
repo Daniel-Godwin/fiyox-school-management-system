@@ -1,4 +1,5 @@
 """Result-engine endpoints: configure components, enter scores, compute, view/print."""
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -21,8 +22,8 @@ from app.schemas import (
     ComponentIn, ComponentOut, BulkScoresIn, ComputeIn, TermResultUpdate,
 )
 from app.services.results import compute_term, locked_results, marks_changed
-from app.services.report import build_report_data
-from app.services.report_pdf import build_report_pdf
+from app.services.report import build_report_data, build_reports
+from app.services.report_pdf import build_class_pdf, build_report_pdf
 from app.services.annual import build_annual_broadsheet, build_annual_report_data
 from app.services.annual_pdf import build_annual_pdf
 from app.services.broadsheet import build_term_broadsheet
@@ -722,31 +723,19 @@ async def class_report_cards_pdf(
 ):
     """Every computed report card in one class, merged into a single PDF — so a
     school prints a whole class at term end instead of one child at a time."""
-    from pypdf import PdfReader, PdfWriter
     school_id = tenant_scope(user)
-    students = sorted((await db.execute(select(Student).where(
+    students = (await db.execute(select(Student).where(
         Student.school_id == school_id, Student.current_arm_id == arm_id,
-        Student.deleted_at.is_(None)))).scalars().all(),
-        key=lambda s: s.admission_number)
-
-    writer = PdfWriter()
-    included = 0
-    for st in students:
-        data = await build_report_data(db, school_id, st.id, term_id)
-        if not data:
-            continue                      # no computed result for this child — skip
-        reader = PdfReader(BytesIO(build_report_pdf(data)))
-        for page in reader.pages:
-            writer.add_page(page)
-        included += 1
-    if included == 0:
+        Student.deleted_at.is_(None)).order_by(Student.admission_number))).scalars().all()
+    cards = await build_reports(db, school_id, list(students), term_id)
+    if not cards:
         raise HTTPException(status_code=404,
                             detail="No computed results in this class for the term yet.")
-    out = BytesIO()
-    writer.write(out)
-    out.seek(0)
-    return StreamingResponse(out, media_type="application/pdf", headers={
-        "Content-Disposition": f'inline; filename="report_cards_{included}.pdf"'})
+    # drawn beside the server's other work, so nobody else waits for it
+    pdf = await asyncio.to_thread(build_class_pdf, cards,
+                                  f"Report cards - {cards[0]['student']['class']}")
+    return StreamingResponse(BytesIO(pdf), media_type="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="report_cards_{len(cards)}.pdf"'})
 
 
 @router.get("/score-sheet.pdf", tags=["results"])
@@ -786,7 +775,7 @@ async def report_pdf(student_id: str, db: DbDep, user: CurrentUser,
     if user.role in (Role.PARENT, Role.STUDENT) and not data["published"]:
         raise HTTPException(status_code=403, detail="Result not yet published")
     await _enforce_debt_gate(db, user, school_id, student_id, term_id)
-    pdf = build_report_pdf(data)
+    pdf = await asyncio.to_thread(build_report_pdf, data)
     fname = f"report_{student.admission_number.replace('/', '-')}_{data['term']['name']}.pdf"
     return StreamingResponse(BytesIO(pdf), media_type="application/pdf",
                              headers={"Content-Disposition": f'inline; filename="{fname}"'})

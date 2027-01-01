@@ -248,10 +248,22 @@ export default function ResultsPage() {
     } finally { setBusy(null); }
   }
 
+  async function print(kind: "cards" | "sheet") {
+    setBusy(kind);
+    setNotice(null);
+    try {
+      await openPdf(`/api/${kind === "cards" ? "report-cards" : "score-sheet"}.pdf?arm_id=${armId}&term_id=${termId}`,
+        kind === "cards" ? "report cards" : "score sheet");
+    } catch (e) {
+      setNotice({ kind: "err", text: e instanceof ApiError ? e.message
+        : "The file did not arrive. Check your connection, then press the button again." });
+    } finally { setBusy(null); }
+  }
+
   async function pdf(row: Row) {
     setBusy(row.term_result_id);
     try {
-      await openPdf(`/api/report/${row.student_id}/pdf?term_id=${termId}`);
+      await openPdf(`/api/report/${row.student_id}/pdf?term_id=${termId}`, "report card");
     } catch {
       setNotice({ kind: "err", text: `Could not open ${row.name}'s report card.` });
     } finally {
@@ -345,18 +357,18 @@ export default function ResultsPage() {
             )}
 
             {canApprove && hasRows && (
-              <button onClick={() => openPdf(`/api/report-cards.pdf?arm_id=${armId}&term_id=${termId}`)}
+              <button onClick={() => print("cards")}
                       disabled={busy !== null}
                       className="rounded-md border border-ledger text-ledger px-4 py-2 text-sm font-medium hover:bg-ledger hover:text-white disabled:opacity-40">
-                Print all report cards
+                {busy === "cards" ? "Preparing…" : "Print all report cards"}
               </button>
             )}
 
             {hasRows && (
-              <button onClick={() => openPdf(`/api/score-sheet.pdf?arm_id=${armId}&term_id=${termId}`)}
+              <button onClick={() => print("sheet")}
                       disabled={busy !== null}
                       className="rounded-md border border-brass text-brass-ink px-4 py-2 text-sm font-medium hover:bg-brass hover:text-white disabled:opacity-40">
-                Print score sheet
+                {busy === "sheet" ? "Preparing…" : "Print score sheet"}
               </button>
             )}
 

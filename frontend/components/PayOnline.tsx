@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, openPdf } from "@/lib/api";
+import { useToast } from "@/components/Toast";
 
 const ngn = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(n);
@@ -70,6 +71,7 @@ type Result = { state: "paid" | "waiting" | "failed"; amount: number; receipt_nu
 export function PaymentReturn({ onPaid }: { onPaid: () => void }) {
   const [reference, setReference] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const toast = useToast();
   const [asking, setAsking] = useState(true);
   const paidCb = useRef(onPaid);
   paidCb.current = onPaid;
@@ -115,7 +117,7 @@ export function PaymentReturn({ onPaid }: { onPaid: () => void }) {
         <>
           <p className="text-base font-semibold">{ngn(result.amount)} received. Thank you.</p>
           <p>Your receipt is {result.receipt_number}. The balance below is up to date.</p>
-          <button onClick={() => openPdf(`/api/my/payments/${result.payment_id}/receipt`)} className="btn-secondary btn-sm">Open receipt</button>
+          <button onClick={() => openPdf(`/api/my/payments/${result.payment_id}/receipt`, "receipt").catch(() => toast.err("Could not open the receipt. Check your connection."))} className="btn-secondary btn-sm">Open receipt</button>
         </>
       ) : result?.state === "failed" ? (
         <>

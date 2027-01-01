@@ -218,7 +218,28 @@ async def test_class_report_cards_bundle(ctx):
         "arm_id": ids["arm_id"], "term_id": ids["term_id"]})
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/pdf"
-    assert len(r.content) > 3000            # three cards merged into one file
+    from io import BytesIO
+    from pypdf import PdfReader
+    from sqlalchemy import event
+    pages = PdfReader(BytesIO(r.content)).pages
+    assert len(pages) == 3                  # one child on each page
+
+    # the class is read in one go: each child's card says what it says alone,
+    # and more children never mean more trips to the database
+    from app.models.student import Student
+    from app.services.report import build_report_data, build_reports
+    async with ids["session_factory"]() as db:
+        kids = [await db.get(Student, s) for s in ids["student_ids"]]
+        alone = [await build_report_data(db, ids["school_id"], k.id, ids["term_id"]) for k in kids]
+        asked: list[str] = []
+        sync = (await db.connection()).sync_connection
+        event.listen(sync, "before_cursor_execute", lambda *a: asked.append(a[2]))
+        together = await build_reports(db, ids["school_id"], kids, ids["term_id"])
+        many = len(asked)
+        asked.clear()
+        await build_reports(db, ids["school_id"], kids[:1], ids["term_id"])
+    assert together == alone
+    assert many == len(asked)
 
     # a teacher cannot pull a whole class bundle
     th = await headers(client, "teacher@gss-ikeja.ng", "teach123")

@@ -508,7 +508,7 @@ export default function FeesPage() {
     const pid = lastReceipt[invoiceId];
     if (!pid) return;
     setBusy(`r-${invoiceId}`);
-    try { await openPdf(`/api/fees/payments/${pid}/receipt`); }
+    try { await openPdf(`/api/fees/payments/${pid}/receipt`, "receipt"); }
     catch { setNotice({ kind: "err", text: "Could not open the receipt." }); }
     finally { setBusy(null); }
   }
@@ -1272,7 +1272,7 @@ export default function FeesPage() {
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-1">
                           {p.kind === "payment" && <>
-                            <button onClick={() => openPdf(`/api/fees/payments/${p.payment_id}/receipt`)}
+                            <button onClick={() => openPdf(`/api/fees/payments/${p.payment_id}/receipt`, "receipt").catch(() => setNotice({ kind: "err", text: "Could not open the receipt." }))}
                                     className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">View receipt</button>
                             <button onClick={() => downloadFile(`/api/fees/payments/${p.payment_id}/receipt?download=true`, `receipt_${p.reference}.pdf`)}
                                     className="text-xs text-ink underline underline-offset-2 hover:text-ink-soft">Download</button>
