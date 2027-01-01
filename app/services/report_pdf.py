@@ -82,6 +82,11 @@ def _image_flowable(uri: str | None, max_w: float, max_h: float):
     return _Asset(*ready) if ready else None
 
 
+def _num(value) -> str:
+    """8.0 reads 8, and 86.33 stays 86.33."""
+    return f"{value:.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else str(value)
+
+
 _HEAD_FONT = "Helvetica-Bold"
 _HEAD_SIZE = 7.5
 _HEAD_PAD = 2  # points either side of a score-column heading
@@ -222,9 +227,9 @@ def _card(data: dict) -> list:
         bd = r["breakdown"] or {}
         row = [
             r["subject"],
-            *[str(bd.get(c, "-")) for c in comps],
-            str(r["total"]), r["grade"], str(r["class_average"]),
-            str(r.get("class_highest", "-")), str(r.get("class_lowest", "-")),
+            *[_num(bd.get(c, "-")) for c in comps],
+            _num(r["total"]), r["grade"], _num(r["class_average"]),
+            _num(r.get("class_highest", "-")), _num(r.get("class_lowest", "-")),
         ]
         if show_positions:
             row.append(str(r["position"]))
@@ -265,16 +270,16 @@ def _card(data: dict) -> list:
     if not class_avg:
         stand = "-"
     elif delta > 0:
-        stand = f"{delta:+.1f} above class average"
+        stand = f"{delta:.1f} above class average"
     elif delta < 0:
-        stand = f"{delta:.1f} below class average"
+        stand = f"{-delta:.1f} below class average"
     else:
         stand = "at the class average"
 
     row_cards = [
-        Paragraph(f"<b>Total</b><br/>{summ['grand_total']}", small),
-        Paragraph(f"<b>Average</b><br/>{summ['average']}%", small),
-        Paragraph(f"<b>Class average</b><br/>{class_avg}%", small),
+        Paragraph(f"<b>Total</b><br/>{_num(summ['grand_total'])}", small),
+        Paragraph(f"<b>Average</b><br/>{_num(summ['average'])}%", small),
+        Paragraph(f"<b>Class average</b><br/>{_num(class_avg)}%", small),
     ]
     card_widths = [28 * mm, 30 * mm, 34 * mm]
     if show_positions:
@@ -306,7 +311,7 @@ def _card(data: dict) -> list:
             Paragraph(f"<b>Times present</b><br/>{att['present']}", small),
             Paragraph(f"<b>Times absent</b><br/>{att['absent']}", small),
             Paragraph(f"<b>Late</b><br/>{att['late']}", small),
-            Paragraph(f"<b>Attendance</b><br/>{pct}%" if pct is not None
+            Paragraph(f"<b>Attendance</b><br/>{_num(pct)}%" if pct is not None
                       else "<b>Attendance</b><br/>-", small),
         ]]
         at = Table(arows, colWidths=[42 * mm, 34 * mm, 32 * mm, 24 * mm, 50 * mm])
@@ -331,9 +336,9 @@ def _card(data: dict) -> list:
         head = [t["term"] for t in cum["per_term"]] + ["Cumulative\nAverage"]
         if show_positions:
             head.append("Position")
-        vals = [(f"{t['average']}%" if t["average"] is not None else "-")
+        vals = [(f"{_num(t['average'])}%" if t["average"] is not None else "-")
                 for t in cum["per_term"]]
-        vals.append(f"{cum['cumulative_average']}%")
+        vals.append(f"{_num(cum['cumulative_average'])}%")
         if show_positions:
             vals.append(f"{cum['cumulative_position']} of {cum['class_size']}")
         n = len(head)
@@ -372,7 +377,7 @@ def _card(data: dict) -> list:
         story.append(Spacer(1, 8))
 
     # behaviour & skills — full-width rows, one after the other
-    badge = ParagraphStyle("badge", parent=small, leading=17)
+    badge = ParagraphStyle("badge", parent=small, leading=12.5)
 
     def _rating_row(title: str, ratings: dict) -> None:
         if not ratings:

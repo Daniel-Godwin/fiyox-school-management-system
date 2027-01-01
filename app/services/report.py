@@ -142,8 +142,10 @@ async def build_reports(db: AsyncSession, school_id: str,
         tr = results[student.id]
         rating = ratings.get(student.id)
         rows = []
-        for sr in sorted(subjects.get(student.id, []), key=lambda r: r.subject_position):
-            name, _ = subj_names.get(sr.subject_id, ("Unknown", None))
+        # the same order on every child's card, so two cards can be compared
+        for name, sr in sorted(((subj_names.get(r.subject_id, ("Unknown", None))[0], r)
+                                for r in subjects.get(student.id, [])),
+                               key=lambda pair: pair[0].lower()):
             rows.append({
                 "subject": name,
                 "breakdown": sr.breakdown,
