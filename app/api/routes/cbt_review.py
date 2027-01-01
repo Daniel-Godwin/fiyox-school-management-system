@@ -25,6 +25,7 @@ from app.models.student import Student
 from app.schemas import ApproveScoresIn, KeyIn, LateIn, MarkIn, ReturnScoresIn, SendScoresIn
 from app.services import cbt_scores as rules, cbt_watch as watch
 from app.services.analytics import PASS_MARK
+from app.services.cbt_bank import pictures
 
 router = APIRouter(prefix="/api/cbt", tags=["cbt"])
 
@@ -191,14 +192,16 @@ async def attempt_paper(attempt_id: str, db: DbDep, user: Annotated[User, ViewRo
     a, ex = await _managed_attempt(db, school_id, user, attempt_id)
     st = await db.get(Student, a.student_id)
     late, marks = a.late_answers or {}, a.breakdown or {}
+    questions = await rules.paper_of(db, ex, a)
     return {
+        "images": await pictures(db, school_id, [q.image_id for q in questions]),
         "attempt_id": a.id, "student_name": f"{st.first_name} {st.last_name}".strip(),
         "status": a.status, "score": a.score, "max_score": a.max_score,
         "late": {"waiting": _late_waiting(a), "accepted": a.late_accepted,
                  "minutes": max(1, round((rules.utc(a.late_at) - rules.utc(a.deadline_at))
                                          / timedelta(minutes=1)))} if late else None,
         "questions": [{
-            "id": q.id, "type": q.type, "text": q.text, "options": q.options or [],
+            "id": q.id, "image_id": q.image_id, "type": q.type, "text": q.text, "options": q.options or [],
             "key": q.correct, "max": q.marks,
             "right_answer": rules.in_words(q, q.correct),
             "answer": rules.in_words(q, (a.answers or {}).get(q.id)),
@@ -206,7 +209,7 @@ async def attempt_paper(attempt_id: str, db: DbDep, user: Annotated[User, ViewRo
             "correct": marks.get(q.id, {}).get("correct", False),
             "marks": marks.get(q.id, {}).get("marks", 0),
             "by_teacher": marks.get(q.id, {}).get("by_teacher", False),
-        } for q in await rules.paper_of(db, ex, a)],
+        } for q in questions],
     }
 
 

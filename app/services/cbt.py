@@ -78,6 +78,7 @@ def student_view(q: CBTQuestion) -> dict:
         "type": q.type,
         "text": q.text,
         "marks": q.marks,
+        "image_id": getattr(q, "image_id", None),      # admission tests have none
         "options": [{"id": o.get("id"), "text": o.get("text")} for o in options],
     }
 

@@ -1,8 +1,9 @@
 """CBT schemas — exam authoring, the student sitting view, and results."""
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+Term = Literal["first", "second", "third"]
 PIN = r"^\d{4,6}$"
 
 
@@ -14,6 +15,7 @@ class QuestionIn(BaseModel):
     correct: Any = None          # shape depends on type (see model docstring)
     marks: float = 1.0
     sequence: int = 0
+    image_id: str | None = None
 
 
 class QuestionOut(BaseModel):
@@ -26,6 +28,7 @@ class QuestionOut(BaseModel):
     correct: Any
     marks: float
     sequence: int
+    image_id: str | None = None
 
 
 class ExamIn(BaseModel):
@@ -47,6 +50,8 @@ class ExamIn(BaseModel):
     source: str = "manual"
     pool_size: int = Field(0, ge=0, le=200)
     difficulty_ratio: dict = Field(default_factory=dict)
+    pool_topics: list[str] | None = Field(None, max_length=50)
+    pool_term: Term | None = None
     # anti-cheat: on for a test that counts, unless the teacher turns it off
     proctored: bool | None = None
     max_violations: int = Field(3, ge=1, le=20)
@@ -67,6 +72,8 @@ class ExamPatch(BaseModel):
     source: str | None = None
     pool_size: int | None = Field(None, ge=0, le=200)
     difficulty_ratio: dict | None = None
+    pool_topics: list[str] | None = Field(None, max_length=50)
+    pool_term: Term | None = None
     proctored: bool | None = None
     max_violations: int | None = Field(None, ge=1, le=20)
     pin: str | None = Field(None, pattern=PIN)
@@ -95,6 +102,8 @@ class ExamOut(BaseModel):
     source: str = "manual"
     pool_size: int = 0
     difficulty_ratio: dict = Field(default_factory=dict)
+    pool_topics: list[str] | None = None
+    pool_term: str | None = None
     proctored: bool = False
     max_violations: int = 3
     # resolved labels for display (filled by the route, not the ORM)
@@ -139,8 +148,9 @@ class SubmitIn(BaseModel):
 # ---------- question bank ----------
 class BankQuestionIn(BaseModel):
     subject_id: str
-    term_id: str | None = None
-    topic: str = ""
+    class_id: str | None = None      # empty: for every class
+    term_name: Term | None = None    # empty: any term
+    topic: str = Field("", max_length=120)
     difficulty: str = "medium"       # easy | medium | hard
     type: str = "single"
     text: str
@@ -148,11 +158,13 @@ class BankQuestionIn(BaseModel):
     correct: Any = None
     marks: float = 1.0
     active: bool = True
+    image_id: str | None = None
 
 
 class BankQuestionPatch(BaseModel):
-    term_id: str | None = None
-    topic: str | None = None
+    class_id: str | None = None
+    term_name: Term | None = None
+    topic: str | None = Field(None, max_length=120)
     difficulty: str | None = None
     type: str | None = None
     text: str | None = None
@@ -160,13 +172,25 @@ class BankQuestionPatch(BaseModel):
     correct: Any = None
     marks: float | None = None
     active: bool | None = None
+    image_id: str | None = None
+
+
+class BankBulkIn(BaseModel):
+    """Sort several questions at once: only the fields that are sent change."""
+    ids: list[str] = Field(min_length=1, max_length=500)
+    class_id: str | None = None
+    term_name: Term | None = None
+    topic: str | None = Field(None, max_length=120)
+    difficulty: Literal["easy", "medium", "hard"] | None = None
+    delete: bool = False
 
 
 class BankQuestionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     subject_id: str
-    term_id: str | None = None
+    class_id: str | None = None
+    term_name: str | None = None
     topic: str
     difficulty: str
     type: str
@@ -175,16 +199,19 @@ class BankQuestionOut(BaseModel):
     correct: Any
     marks: float
     active: bool
+    image_id: str | None = None
     subject_name: str | None = None
 
 
 class BankSummary(BaseModel):
-    """Per-difficulty counts for a subject, for the balancing UI."""
+    """What the chosen part of the bank holds."""
     subject_id: str
     easy: int = 0
     medium: int = 0
     hard: int = 0
     total: int = 0
+    topics: list[dict] = Field(default_factory=list)     # [{"topic", "count"}]
+    all_classes: int = 0                                 # kept for no class in particular
 
 
 class WatchEvent(BaseModel):
@@ -208,13 +235,22 @@ class ImportItem(BaseModel):
     options: list[dict] = Field(default_factory=list)
     correct: Any = None
     difficulty: str = "medium"
-    topic: str = ""
+    topic: str = Field("", max_length=120)
     marks: float = 1.0
+    image_id: str | None = None
+
+
+class PasteIn(BaseModel):
+    text: str = Field(max_length=300_000)
+    subject_id: str | None = None
 
 
 class BankImportIn(BaseModel):
+    class_id: str | None = None
+    term_name: Term | None = None
+    topic: str = Field("", max_length=120)      # for the questions that name none
     subject_id: str
-    questions: list[ImportItem] = Field(default_factory=list)
+    questions: list[ImportItem] = Field(default_factory=list, max_length=300)
 
 
 class FromBankIn(BaseModel):
@@ -222,6 +258,9 @@ class FromBankIn(BaseModel):
     attached questions."""
     count: int = 20
     difficulty_ratio: dict = Field(default_factory=dict)
+    ids: list[str] = Field(default_factory=list, max_length=200)     # chosen by hand
+    topics: list[str] | None = Field(None, max_length=50)
+    term: Term | None = None
 
 
 # ---------- inspecting, approving and releasing scores ----------

@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from random import shuffle
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 
@@ -32,19 +32,21 @@ from app.models.cbt import (
     Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, QUESTION_TYPES,
     ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_STUDENT, BY_TEACHER, BY_TIME,
     SCORES_APPROVED, SCORES_SENT,
-    DIFFICULTIES, EXAM_SOURCES, SOURCE_POOL,
+    EXAM_SOURCES, SOURCE_POOL,
 )
 from app.schemas import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
-    BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, EventsIn,
-    AllowanceIn, ExtendIn, BankImportIn, FromBankIn, StartIn,
+    EventsIn,
+    AllowanceIn, ExtendIn, FromBankIn, StartIn,
 )
 from app.services import cbt_scores as rules, cbt_watch as watch
-from app.services.cbt_import import MAX_UPLOAD_BYTES, parse_document
+from app.services.cbt_bank import (
+    assert_pictures, bank_counts, bank_where, exam_bank, pictures, same_words,
+)
 from app.services.cbt import (
     student_view, bank_can_fill, select_balanced,
 )
-from app.services.teaching import assert_teaches_subject, assignments_for, teaches
+from app.services.teaching import assignments_for, teaches
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/api/cbt", tags=["cbt"])
@@ -317,7 +319,7 @@ async def get_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
 # itself as soon as the test is published
 AFTER_START = {"title", "instructions", "closes_at", "pin", "max_attempts",
                "component_id", "show_results_immediately"}
-OF_THE_PAPER = {"source", "pool_size", "difficulty_ratio"}
+OF_THE_PAPER = {"source", "pool_size", "difficulty_ratio", "pool_topics", "pool_term"}
 
 
 def _same(a, b) -> bool:
@@ -346,7 +348,7 @@ async def update_exam(exam_id: str, payload: ExamPatch, request: Request, db: Db
     ex = await _exam(db, school_id, exam_id)
     await _assert_can_manage(db, user, school_id, ex)
     data = {k: v for k, v in payload.model_dump(exclude_unset=True).items()
-            if v is not None or k in ("opens_at", "closes_at", "component_id", "pin")}
+            if v is not None or k in ("opens_at", "closes_at", "component_id", "pin", "pool_term")}
     data = {k: v for k, v in data.items() if not _same(getattr(ex, k), v)}
     if ex.status != EXAM_DRAFT and set(data) & OF_THE_PAPER:
         raise HTTPException(409, "Take the test back to draft before changing its questions")
@@ -422,6 +424,7 @@ async def add_question(exam_id: str, payload: QuestionIn, request: Request, db: 
     await _assert_can_manage(db, user, school_id, ex)
     await _assert_paper_open(db, ex)
     _validate_question(payload)
+    await assert_pictures(db, school_id, payload.image_id)
     # default the sequence to the end of the paper
     seq = payload.sequence
     if not seq:
@@ -432,7 +435,8 @@ async def add_question(exam_id: str, payload: QuestionIn, request: Request, db: 
     q = CBTQuestion(school_id=school_id, exam_id=exam_id, created_by=user.id,
                     updated_by=user.id,
                     type=payload.type, text=payload.text, options=payload.options,
-                    correct=payload.correct, marks=payload.marks, sequence=seq)
+                    correct=payload.correct, marks=payload.marks, sequence=seq,
+                    image_id=payload.image_id)
     db.add(q)
     await db.flush()
     await record_audit(
@@ -459,9 +463,10 @@ async def update_question(exam_id: str, qid: str, payload: QuestionIn,
     if q is None or q.exam_id != exam_id or q.school_id != school_id or q.deleted_at:
         raise HTTPException(404, "Question not found")
     _validate_question(payload)
+    await assert_pictures(db, school_id, payload.image_id)
     before = {"text": q.text, "correct": q.correct, "marks": q.marks}
     q.type, q.text, q.options = payload.type, payload.text, payload.options
-    q.correct, q.marks = payload.correct, payload.marks
+    q.correct, q.marks, q.image_id = payload.correct, payload.marks, payload.image_id
     if payload.sequence:
         q.sequence = payload.sequence
     q.updated_by = user.id
@@ -510,49 +515,38 @@ async def add_questions_from_bank(exam_id: str, payload: FromBankIn, db: DbDep,
     if ex.status != EXAM_DRAFT:
         raise HTTPException(409, "Only a draft test can be filled from the bank")
     await _assert_paper_open(db, ex)
-    if payload.count <= 0:
-        raise HTTPException(422, "Choose how many questions to add")
-    bank = (await db.execute(select(CBTBankQuestion).where(
-        CBTBankQuestion.school_id == school_id,
-        CBTBankQuestion.subject_id == ex.subject_id,
-        CBTBankQuestion.active.is_(True),
-        CBTBankQuestion.deleted_at.is_(None)))).scalars().all()
-    if not bank:
-        raise HTTPException(409, "Your question bank has no questions for this subject yet.")
-    chosen = select_balanced(list(bank), payload.count, payload.difficulty_ratio)
-    start = (await db.execute(select(func.count()).select_from(CBTQuestion).where(
-        CBTQuestion.exam_id == exam_id,
-        CBTQuestion.deleted_at.is_(None)))).scalar() or 0
+    here = await _questions(db, school_id, exam_id)
+    if payload.ids:
+        # chosen by hand: any active question of the subject, in the order chosen
+        rows = {q.id: q for q in (await db.execute(select(CBTBankQuestion).where(
+            *bank_where(school_id, ex.subject_id, active=True),
+            CBTBankQuestion.id.in_(payload.ids)))).scalars()}
+        if len(rows) != len(set(payload.ids)):
+            raise HTTPException(422, "Some of these questions are no longer in the bank")
+        bank = [rows[i] for i in dict.fromkeys(payload.ids)]
+        chosen = bank
+    else:
+        if payload.count <= 0:
+            raise HTTPException(422, "Choose how many questions to add")
+        bank = list((await db.execute(select(CBTBankQuestion).where(*await exam_bank(
+            db, ex, payload.topics, payload.term)))).scalars())
+        if not bank:
+            raise HTTPException(409, "Your question bank has no questions for this subject, class "
+                                     "and choice yet.")
+        # never the same question twice in one test
+        have = {same_words(q.text) for q in here}
+        fresh = [q for q in bank if same_words(q.text) not in have]
+        if not fresh:
+            raise HTTPException(409, "Every matching question is already in this test.")
+        chosen = select_balanced(fresh, payload.count, payload.difficulty_ratio)
+    start = max((q.sequence for q in here), default=0)
     for i, bq in enumerate(chosen, start=1):
         db.add(CBTQuestion(
             school_id=school_id, exam_id=exam_id, created_by=user.id, updated_by=user.id,
             type=bq.type, text=bq.text, options=bq.options, correct=bq.correct,
-            marks=bq.marks, sequence=start + i))
+            marks=bq.marks, sequence=start + i, image_id=bq.image_id))
     await db.commit()
     return {"added": len(chosen), "requested": payload.count, "bank_total": len(bank)}
-
-
-async def _bank_counts(db, school_id: str, subject_id: str) -> dict:
-    """Per-difficulty counts (plus overall average marks) of the active bank
-    questions for one subject — used to validate and size a pool exam."""
-    rows = (await db.execute(select(
-        CBTBankQuestion.difficulty, func.count(), func.avg(CBTBankQuestion.marks),
-    ).where(
-        CBTBankQuestion.school_id == school_id,
-        CBTBankQuestion.subject_id == subject_id,
-        CBTBankQuestion.active.is_(True),
-        CBTBankQuestion.deleted_at.is_(None),
-    ).group_by(CBTBankQuestion.difficulty))).all()
-    counts = {d: 0 for d in DIFFICULTIES}
-    n = 0
-    marks_total = 0.0
-    for diff, cnt, avg in rows:
-        if diff in counts:
-            counts[diff] = cnt
-        n += cnt
-        marks_total += float(avg or 0) * cnt
-    counts["avg_marks"] = (marks_total / n) if n else 1.0
-    return counts
 
 
 @router.post("/exams/{exam_id}/publish", response_model=ExamOut)
@@ -569,7 +563,7 @@ async def publish_exam(exam_id: str, request: Request, db: DbDep,
                                  "start. Change the closing time first.")
 
     if ex.source == SOURCE_POOL:
-        counts = await _bank_counts(db, school_id, ex.subject_id)
+        counts = await bank_counts(db, await exam_bank(db, ex))
         ok, msg = bank_can_fill(counts, ex.pool_size, ex.difficulty_ratio)
         if not ok:
             raise HTTPException(409, msg)
@@ -635,164 +629,6 @@ async def close_exam(exam_id: str, request: Request, db: DbDep,
     await db.refresh(ex)
     subjects, arm_label, components = await _label_maps(db, school_id)
     return _exam_out(ex, subjects, arm_label, components)
-
-
-# ---------- question bank ----------
-async def _bank_question(db, school_id: str, qid: str) -> CBTBankQuestion:
-    q = await db.get(CBTBankQuestion, qid)
-    if q is None or q.school_id != school_id or q.deleted_at is not None:
-        raise HTTPException(404, "Bank question not found")
-    return q
-
-
-async def _assert_subject(db, school_id: str, subject_id: str) -> None:
-    row = await db.get(Subject, subject_id)
-    if row is None or row.school_id != school_id:
-        raise HTTPException(422, "Unknown subject")
-
-
-@router.post("/bank", response_model=BankQuestionOut, status_code=201)
-async def add_bank_question(payload: BankQuestionIn, db: DbDep,
-                            user: Annotated[User, AuthorRoles]):
-    school_id = tenant_scope(user)
-    await _assert_subject(db, school_id, payload.subject_id)
-    await assert_teaches_subject(db, user, school_id, payload.subject_id)
-    if payload.difficulty not in DIFFICULTIES:
-        raise HTTPException(422, "Difficulty must be easy, medium or hard")
-    _validate_question(payload)  # same per-type option/key checks as exam questions
-    q = CBTBankQuestion(school_id=school_id, created_by=user.id, updated_by=user.id,
-                        **payload.model_dump())
-    db.add(q)
-    await db.commit()
-    await db.refresh(q)
-    return q
-
-
-@router.post("/bank/parse")
-async def parse_bank_upload(db: DbDep, user: Annotated[User, AuthorRoles],
-                            file: UploadFile = File(...)):
-    """Extract questions from an uploaded Word/PDF for review before importing.
-    Nothing is saved here — the client previews/edits, then calls /bank/import."""
-    tenant_scope(user)
-    data = await file.read(MAX_UPLOAD_BYTES + 1)     # one byte more is already too much
-    try:
-        parsed = parse_document(file.filename or "", data)
-    except ValueError as e:
-        raise HTTPException(422, str(e))
-    questions = [p.as_dict() for p in parsed]
-    if not questions:
-        raise HTTPException(422, "No questions were found. Check the document "
-                                 "uses numbered questions with A) B) C) options "
-                                 "and an 'Answer:' line.")
-    return {
-        "count": len(questions),
-        "valid": sum(1 for q in questions if not q["issues"]),
-        "questions": questions,
-    }
-
-
-@router.post("/bank/import")
-async def import_bank_questions(payload: BankImportIn, db: DbDep,
-                                user: Annotated[User, AuthorRoles]):
-    """Save a reviewed batch to the bank. Invalid items are skipped with a
-    reason so the teacher can fix them, rather than failing the whole upload."""
-    school_id = tenant_scope(user)
-    await _assert_subject(db, school_id, payload.subject_id)
-    await assert_teaches_subject(db, user, school_id, payload.subject_id)
-    created, errors = 0, []
-    for i, item in enumerate(payload.questions):
-        if item.difficulty not in DIFFICULTIES:
-            errors.append({"index": i, "error": "Difficulty must be easy, medium or hard"})
-            continue
-        try:
-            _validate_question(item)
-        except HTTPException as e:
-            errors.append({"index": i, "error": e.detail})
-            continue
-        db.add(CBTBankQuestion(
-            school_id=school_id, subject_id=payload.subject_id,
-            created_by=user.id, updated_by=user.id,
-            topic=item.topic, difficulty=item.difficulty, type=item.type,
-            text=item.text, options=item.options, correct=item.correct,
-            marks=item.marks))
-        created += 1
-    await db.commit()
-    return {"created": created, "skipped": len(errors), "errors": errors}
-
-
-@router.get("/bank", response_model=list[BankQuestionOut])
-async def list_bank_questions(
-    db: DbDep, user: Annotated[User, AuthorRoles],
-    subject_id: str | None = Query(None), difficulty: str | None = Query(None),
-    topic: str | None = Query(None),
-):
-    school_id = tenant_scope(user)
-    stmt = select(CBTBankQuestion).where(
-        CBTBankQuestion.school_id == school_id,
-        CBTBankQuestion.deleted_at.is_(None))
-    # the bank holds the answers: a teacher sees only the subjects they teach
-    if subject_id:
-        await assert_teaches_subject(db, user, school_id, subject_id)
-        stmt = stmt.where(CBTBankQuestion.subject_id == subject_id)
-    elif user.role == Role.TEACHER:
-        stmt = stmt.where(CBTBankQuestion.subject_id.in_(
-            {a.subject_id for a in await assignments_for(db, school_id, user.id)
-             if a.subject_id}))
-    if difficulty:
-        stmt = stmt.where(CBTBankQuestion.difficulty == difficulty)
-    if topic:
-        stmt = stmt.where(CBTBankQuestion.topic == topic)
-    rows = (await db.execute(stmt.order_by(CBTBankQuestion.created_at.desc()))).scalars().all()
-    subjects, _arm, _comp = await _label_maps(db, school_id)
-    out = []
-    for q in rows:
-        item = BankQuestionOut.model_validate(q)
-        item.subject_name = subjects.get(q.subject_id)
-        out.append(item)
-    return out
-
-
-@router.get("/bank/summary", response_model=BankSummary)
-async def bank_summary(subject_id: str, db: DbDep,
-                       user: Annotated[User, AuthorRoles]):
-    """Difficulty counts for a subject — drives the balancing UI."""
-    school_id = tenant_scope(user)
-    await _assert_subject(db, school_id, subject_id)
-    await assert_teaches_subject(db, user, school_id, subject_id)
-    counts = await _bank_counts(db, school_id, subject_id)
-    return BankSummary(
-        subject_id=subject_id,
-        easy=counts["easy"], medium=counts["medium"], hard=counts["hard"],
-        total=counts["easy"] + counts["medium"] + counts["hard"])
-
-
-@router.patch("/bank/{qid}", response_model=BankQuestionOut)
-async def update_bank_question(qid: str, payload: BankQuestionPatch, db: DbDep,
-                               user: Annotated[User, AuthorRoles]):
-    school_id = tenant_scope(user)
-    q = await _bank_question(db, school_id, qid)
-    await assert_teaches_subject(db, user, school_id, q.subject_id)
-    data = payload.model_dump(exclude_unset=True)
-    if data.get("difficulty") and data["difficulty"] not in DIFFICULTIES:
-        raise HTTPException(422, "Difficulty must be easy, medium or hard")
-    for k, v in data.items():
-        setattr(q, k, v)
-    _validate_question(q)  # re-check the merged question is well-formed
-    q.updated_by = user.id
-    await db.commit()
-    await db.refresh(q)
-    return q
-
-
-@router.delete("/bank/{qid}", status_code=204)
-async def delete_bank_question(qid: str, db: DbDep,
-                               user: Annotated[User, AuthorRoles]):
-    school_id = tenant_scope(user)
-    q = await _bank_question(db, school_id, qid)
-    await assert_teaches_subject(db, user, school_id, q.subject_id)
-    q.deleted_at = _now()
-    q.updated_by = user.id
-    await db.commit()
 
 
 # ==================================================================
@@ -1069,10 +905,7 @@ async def start_exam(exam_id: str, request: Request, db: DbDep,
         # draw this student's unique question set
         if ex.source == SOURCE_POOL:
             bank = (await db.execute(select(CBTBankQuestion).where(
-                CBTBankQuestion.school_id == school_id,
-                CBTBankQuestion.subject_id == ex.subject_id,
-                CBTBankQuestion.active.is_(True),
-                CBTBankQuestion.deleted_at.is_(None)))).scalars().all()
+                *await exam_bank(db, ex)))).scalars().all()
             chosen = select_balanced(bank, ex.pool_size, ex.difficulty_ratio)
         else:
             chosen = await _questions(db, school_id, ex.id)
@@ -1127,6 +960,8 @@ async def start_exam(exam_id: str, request: Request, db: DbDep,
         "watch": watch.standing(ex, attempt) if ex.proctored else None,
         "saved_answers": attempt.answers or {},
         "questions": view,
+        # all at once, so the test goes on when the internet does not
+        "images": await pictures(db, school_id, [q.image_id for q in questions]),
     }
 
 
@@ -1233,12 +1068,14 @@ async def my_attempt(attempt_id: str, db: DbDep, user: Annotated[User, StudentRo
            "submitted_at": a.submitted_at, **seen}
     if seen.get("corrections"):
         marks = a.breakdown or {}
+        paper = await rules.paper_of(db, ex, a)
+        out["images"] = await pictures(db, school_id, [q.image_id for q in paper])
         out["review"] = [{
-            "question": q.text, "your_answer": rules.in_words(q, (a.answers or {}).get(q.id)),
+            "image_id": q.image_id, "question": q.text, "your_answer": rules.in_words(q, (a.answers or {}).get(q.id)),
             "right_answer": rules.in_words(q, q.correct),
             "correct": marks.get(q.id, {}).get("correct", False),
             "marks": marks.get(q.id, {}).get("marks", 0), "max": q.marks,
-        } for q in await rules.paper_of(db, ex, a)]
+        } for q in paper]
     return out
 
 

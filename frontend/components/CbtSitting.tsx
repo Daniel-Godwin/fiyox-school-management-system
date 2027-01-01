@@ -7,7 +7,9 @@ import { num } from "@/lib/cbt";
 import { lockPage } from "@/lib/lockPage";
 import { answered, useSitting, type Kept, type Net, type Question, type Seen } from "@/lib/sitting";
 import { useProctor } from "@/lib/useProctor";
+import CbtPicture from "@/components/CbtPicture";
 import Panel from "@/components/Panel";
+import Rich from "@/components/Rich";
 import { useToast } from "@/components/Toast";
 
 const clock = (s: number) => {
@@ -135,7 +137,7 @@ export default function CbtSitting({ first, onDone, onMoved }: { first: Kept; on
 
       <div ref={page} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto grid max-w-5xl gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
-          <Ask q={q} n={at + 1} of={questions.length} value={answers[q.id]} marked={s.flagged.includes(q.id)}
+          <Ask q={q} src={q.image_id ? started.images[q.image_id] : undefined} n={at + 1} of={questions.length} value={answers[q.id]} marked={s.flagged.includes(q.id)}
                onChoose={choose} onType={(v) => answer(q.id, v)} onClear={() => answer(q.id, null)} onFlag={() => flag(q.id)} />
           <aside className="hidden lg:block"><div className="sticky top-0 rounded-xl border border-line bg-card p-4">
             <h2 className="mb-3 font-semibold">{count} of {questions.length} answered</h2>{grid}</div></aside>
@@ -221,8 +223,8 @@ function Numbers({ title, list, onGo }: { title: string; list: number[]; onGo: (
   );
 }
 
-function Ask({ q, n, of, value, marked, onChoose, onType, onClear, onFlag }: {
-  q: Question; n: number; of: number; value: unknown; marked: boolean;
+function Ask({ q, src, n, of, value, marked, onChoose, onType, onClear, onFlag }: {
+  q: Question; src?: string; n: number; of: number; value: unknown; marked: boolean;
   onChoose: (id: string) => void; onType: (v: string) => void; onClear: () => void; onFlag: () => void;
 }) {
   const many = q.type === "multiple", picked = (Array.isArray(value) ? value : [value]).map(String);
@@ -233,7 +235,9 @@ function Ask({ q, n, of, value, marked, onChoose, onType, onClear, onFlag }: {
         <button onClick={onFlag} aria-pressed={marked} className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 font-medium ${marked ? "border-brass bg-brass/20 text-ink" : "border-line bg-white hover:border-ink"}`}>
           <Flag on={marked} />{marked ? "Marked" : "Mark for review"}</button>
       </div>
-      <h2 className="whitespace-pre-line break-words text-lg font-medium leading-relaxed">{q.text}</h2>
+      <h2 className="whitespace-pre-line break-words text-lg font-medium leading-relaxed"><Rich text={q.text} /></h2>
+      <CbtPicture key={q.id} src={src} />
+      {q.image_id && !src && <p className="text-sm text-sanction">The picture for this question is not on this device. It comes back with the internet: refresh the page.</p>}
       {many && <p className="text-sm text-ink-soft">Choose every right answer.</p>}
       {q.type === "short" ? (
         <input value={typeof value === "string" ? value : ""} onChange={(e) => onType(e.target.value)} maxLength={500} aria-label="Your answer" placeholder="Type your answer"
@@ -246,7 +250,7 @@ function Ask({ q, n, of, value, marked, onChoose, onType, onClear, onFlag }: {
               <label key={o.id} className={`flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border bg-white px-3 py-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink ${on ? "border-ink bg-ink/5" : "border-line hover:border-ink-soft"}`}>
                 <input type={many ? "checkbox" : "radio"} name={q.id} checked={on} onChange={() => onChoose(o.id)} className="sr-only" />
                 <span aria-hidden className={`grid h-8 w-8 shrink-0 place-items-center border text-sm font-semibold ${many ? "rounded-md" : "rounded-full"} ${on ? "border-ink bg-ink text-white" : "border-line text-ink-soft"}`}>{letter(i)}</span>
-                <span className="min-w-0 break-words">{o.text}</span>
+                <span className="min-w-0 break-words"><Rich text={o.text} /></span>
               </label>
             );
           })}

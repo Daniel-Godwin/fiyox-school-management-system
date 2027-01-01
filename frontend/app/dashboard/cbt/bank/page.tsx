@@ -1,310 +1,142 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { useToast, missing } from "@/components/Toast";
-import Panel from "@/components/Panel";
-import CbtBulkImport from "@/components/CbtBulkImport";
+import { bankQuery, noFilter, useBankLists, type BankQ, type Filter, type Summary } from "@/lib/cbtBank";
+import { useImages } from "@/lib/cbtImages";
 import { ask } from "@/components/Ask";
+import CbtBankFilters from "@/components/CbtBankFilters";
+import CbtBankRow from "@/components/CbtBankRow";
+import CbtBulkImport from "@/components/CbtBulkImport";
+import CbtQuestionForm, { box, LEVELS, TERMS, type Draft, type Klass, type Place } from "@/components/CbtQuestionForm";
+import { LoadingRows } from "@/components/Loading";
+import Panel from "@/components/Panel";
+import { useToast } from "@/components/Toast";
+import { EmptyState, PageHeader } from "@/components/ui";
 
-type Subject = { id: string; name: string };
-type Opt = { id: string; text: string };
-type BankQ = {
-  id: string; subject_id: string; topic: string; difficulty: string;
-  type: string; text: string; options: Opt[]; correct: unknown; marks: number;
-  active: boolean;
-};
-type Summary = { easy: number; medium: number; hard: number; total: number };
-
-const DIFFS = ["easy", "medium", "hard"] as const;
-const TYPES = [
-  { v: "single", label: "Single choice" },
-  { v: "multiple", label: "Multiple choice" },
-  { v: "boolean", label: "True / False" },
-  { v: "short", label: "Short answer" },
-];
+const PAGE = 50;
 
 export default function QuestionBank() {
-  const { ok, err } = useToast();
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [subjectId, setSubjectId] = useState("");
+  const toast = useToast();
+  const lists = useBankLists();
+  const [f, setF] = useState<Filter>(noFilter);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [rows, setRows] = useState<BankQ[]>([]);
-  const [filter, setFilter] = useState<string>("");
-  const [saving, setSaving] = useState(false);
+  const [rows, setRows] = useState<BankQ[] | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [panel, setPanel] = useState<"add" | "import" | "sort" | BankQ | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0);       // a new form after each question added
+  const asked = useRef(0);
+  const pics = useImages((rows ?? []).map((r) => r.image_id));
+  const said = (e: unknown, other: string) => toast.err(e instanceof ApiError ? e.message : other);
 
-  // new-question form
-  const [type, setType] = useState("single");
-  const [text, setText] = useState("");
-  const [topic, setTopic] = useState("");
-  const [difficulty, setDifficulty] = useState("medium");
-  const [marks, setMarks] = useState(1);
-  const [options, setOptions] = useState<Opt[]>([{ id: "a", text: "" }, { id: "b", text: "" }]);
-  const [single, setSingle] = useState("a");
-  const [multi, setMulti] = useState<string[]>([]);
-  const [boolAns, setBoolAns] = useState(true);
-  const [shortAns, setShortAns] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [showImport, setShowImport] = useState(false);
-
-  useEffect(() => {
-    api<Subject[]>("/api/academics/subjects").then(setSubjects).catch(() => {});
-  }, []);
-
-  const load = useCallback(async () => {
-    if (!subjectId) { setRows([]); setSummary(null); return; }
-    const q = filter ? `&difficulty=${filter}` : "";
-    const [list, sum] = await Promise.all([
-      api<BankQ[]>(`/api/cbt/bank?subject_id=${subjectId}${q}`),
-      api<Summary>(`/api/cbt/bank/summary?subject_id=${subjectId}`),
-    ]);
-    setRows(list); setSummary(sum);
-  }, [subjectId, filter]);
-
-  useEffect(() => { load().catch(() => {}); }, [load]);
-
-  function reset() {
-    setEditingId(null);
-    setText(""); setTopic(""); setMarks(1); setDifficulty("medium"); setType("single");
-    setOptions([{ id: "a", text: "" }, { id: "b", text: "" }]);
-    setSingle("a"); setMulti([]); setBoolAns(true); setShortAns("");
-  }
-
-  function correctFor(): unknown {
-    if (type === "single") return single;
-    if (type === "multiple") return multi;
-    if (type === "boolean") return boolAns;
-    return shortAns.split(",").map((s) => s.trim()).filter(Boolean);
-  }
-
-  // load an existing question into the form for editing
-  function startEdit(q: BankQ) {
-    setEditingId(q.id);
-    setType(q.type); setText(q.text); setTopic(q.topic);
-    setDifficulty(q.difficulty); setMarks(q.marks);
-    setOptions(q.options.length ? q.options.map((o) => ({ id: o.id, text: o.text }))
-                                : [{ id: "a", text: "" }, { id: "b", text: "" }]);
-    setSingle(q.type === "single" && typeof q.correct === "string" ? q.correct : "a");
-    setMulti(q.type === "multiple" && Array.isArray(q.correct) ? (q.correct as string[]) : []);
-    setBoolAns(q.type === "boolean" ? q.correct === true : true);
-    setShortAns(q.type === "short" && Array.isArray(q.correct) ? (q.correct as string[]).join(", ") : "");
-  }
-
-  async function submit() {
-    if (!subjectId) return err("Choose a subject first");
-    if (missing([[!text.trim(), "question", "Write the question."]])) return;
-    const body: Record<string, unknown> = {
-      subject_id: subjectId, topic: topic.trim(), difficulty, type,
-      text: text.trim(), marks: Number(marks), correct: correctFor(),
-      options: type === "single" || type === "multiple"
-        ? options.filter((o) => o.text.trim()) : [],
-    };
-    setSaving(true);
+  const load = useCallback(async (from = 0) => {
+    if (!f.subject) return;
+    const mine = ++asked.current, q = bankQuery(f, true);
     try {
-      if (editingId) {
-        await api(`/api/cbt/bank/${editingId}`, { method: "PATCH", body: JSON.stringify(body) });
-        ok("Question updated");
-      } else {
-        await api("/api/cbt/bank", { method: "POST", body: JSON.stringify(body) });
-        ok("Added to the bank");
-      }
-      reset();
-      await load();
-    } catch (e) {
-      err(e instanceof ApiError ? e.message : "Could not save the question");
-    } finally { setSaving(false); }
-  }
+      const [list, sum] = await Promise.all([api<BankQ[]>(`/api/cbt/bank?${q}&limit=${PAGE}&offset=${from}`), api<Summary>(`/api/cbt/bank/summary?${q}`)]);
+      if (mine !== asked.current) return;      // the choice has changed meanwhile
+      setRows((had) => from ? [...(had ?? []), ...list] : list);
+      setSummary(sum);
+    } catch (e) { if (mine === asked.current) { toast.err(e instanceof ApiError ? e.message : "Could not load the questions."); setRows((r) => r ?? []); } }
+  }, [f, toast]);
+  useEffect(() => { const t = setTimeout(() => load(), f.search ? 350 : 0); return () => clearTimeout(t); }, [load, f.search]);
 
-  async function remove(id: string) {
-    if (!await ask("Delete this question from the bank?\n\nThis cannot be undone.", { yes: "Delete", danger: true })) return;
+  const choose = (next: Filter) => { if (next.subject !== f.subject) { setRows(null); setSummary(null); } setF(next); setPicked([]); };
+  const klass = (id: string | null) => id ? lists?.classes.find((c) => c.id === id)?.name : "All classes";
+  const here: Place = { class_id: f.klass && f.klass !== "all" ? f.klass : null, term_name: f.term || null };
+  const topics = summary?.topics.map((t) => t.topic) ?? [];
+
+  async function save(q: Draft, place: Place) {
+    setBusy(true);
+    const editing = typeof panel === "object" && panel ? panel.id : null;
     try {
-      await api(`/api/cbt/bank/${id}`, { method: "DELETE" });
-      if (editingId === id) reset();
-      ok("Question deleted");
+      await api(editing ? `/api/cbt/bank/${editing}` : "/api/cbt/bank", { method: editing ? "PATCH" : "POST", body: JSON.stringify({ ...q, ...place, ...(editing ? {} : { subject_id: f.subject }) }) });
+      toast.ok(editing ? "Question saved." : "Added. You can write the next one.");
+      if (editing) setPanel(null); else setRound((n) => n + 1);
       await load();
-    } catch (e) { err(e instanceof ApiError ? e.message : "Could not delete it"); }
+    } catch (e) { said(e, "Could not save the question. Try again."); }
+    setBusy(false);
   }
-
-  const field = "w-full rounded-md border border-line bg-white px-3 py-2 text-sm";
-  const label = "block text-sm font-medium mb-1";
-  const chip = (n: number, l: string, c: string) => (
-    <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
-          style={{ background: `${c}18`, color: c }}>
-      <span className="h-1.5 w-1.5 rounded-full" style={{ background: c }} /> {n} {l}
-    </span>
-  );
-
-  // the same boxes add a question in the page and correct one over it
-  const form = (
-    <>
-      <div className="grid sm:grid-cols-4 gap-3">
-        <div>
-          <label className={label}>Type</label>
-          <select className={field} value={type} onChange={(e) => setType(e.target.value)}>
-            {TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className={label}>Difficulty</label>
-          <select className={field} value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
-            {DIFFS.map((d) => <option key={d} value={d} className="capitalize">{d}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className={label}>Topic</label>
-          <input className={field} value={topic} onChange={(e) => setTopic(e.target.value)}
-                 placeholder="e.g. Fractions" />
-        </div>
-        <div>
-          <label className={label}>Marks</label>
-          <input type="number" min={1} step={0.5} className={field} value={marks}
-                 onChange={(e) => setMarks(Number(e.target.value))} />
-        </div>
-      </div>
-
-      <div>
-        <label className={label}>Question</label>
-        <textarea data-field="question" className={`${field} min-h-[60px]`} value={text}
-                  onChange={(e) => setText(e.target.value)} />
-      </div>
-
-      {(type === "single" || type === "multiple") && (
-        <div className="space-y-2">
-          <label className={label}>Options {type === "single" ? "(pick the correct one)" : "(tick all correct)"}</label>
-          {options.map((o, i) => (
-            <div key={o.id} className="flex items-center gap-2">
-              <input type={type === "single" ? "radio" : "checkbox"} name="correct"
-                     checked={type === "single" ? single === o.id : multi.includes(o.id)}
-                     onChange={() => type === "single" ? setSingle(o.id)
-                       : setMulti(multi.includes(o.id) ? multi.filter((x) => x !== o.id) : [...multi, o.id])} />
-              <span className="text-xs text-ink-soft w-4 uppercase">{o.id}</span>
-              <input className={field} value={o.text}
-                     onChange={(e) => setOptions(options.map((x, j) => j === i ? { ...x, text: e.target.value } : x))}
-                     placeholder={`Option ${o.id.toUpperCase()}`} />
-              {options.length > 2 && (
-                <button type="button" onClick={() => setOptions(options.filter((_, j) => j !== i))}
-                        className="text-sanction text-xs">✕</button>
-              )}
-            </div>
-          ))}
-          {options.length < 6 && (
-            <button type="button"
-                    onClick={() => setOptions([...options, { id: String.fromCharCode(97 + options.length), text: "" }])}
-                    className="text-xs text-ink underline underline-offset-2">+ Add option</button>
-          )}
-        </div>
-      )}
-
-      {type === "boolean" && (
-        <div>
-          <label className={label}>Correct answer</label>
-          <select className={field} value={boolAns ? "true" : "false"}
-                  onChange={(e) => setBoolAns(e.target.value === "true")}>
-            <option value="true">True</option>
-            <option value="false">False</option>
-          </select>
-        </div>
-      )}
-
-      {type === "short" && (
-        <div>
-          <label className={label}>Accepted answers (comma-separated)</label>
-          <input className={field} value={shortAns} onChange={(e) => setShortAns(e.target.value)}
-                 placeholder="e.g. eight, 8" />
-        </div>
-      )}
-
-      <button onClick={submit} disabled={saving}
-              className="btn-primary">
-        {saving ? "Saving…" : editingId ? "Save changes" : "Add to bank"}
-      </button>
-    </>
-  );
+  async function bulk(body: object, done: string) {
+    setBusy(true);
+    try {
+      await api("/api/cbt/bank/bulk", { method: "POST", body: JSON.stringify({ ids: picked, ...body }) });
+      toast.ok(done);
+      setPicked([]);
+      setPanel(null);
+      await load();
+    } catch (e) { said(e, "Could not do that. Try again."); }
+    setBusy(false);
+  }
+  const some = `${picked.length} question${picked.length === 1 ? "" : "s"}`;
+  const all = !!rows?.length && rows.every((r) => picked.includes(r.id));
 
   return (
     <div className="max-w-4xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-bold">Question bank</h1>
-        <p className="text-ink-soft text-sm mt-1">
-          Build a pool of tagged questions. Pool exams draw a balanced, unique set
-          from here for each student.
-        </p>
-      </header>
+      <Link href="/dashboard/cbt" className="text-sm text-ink-soft hover:underline">← All tests</Link>
+      <PageHeader title="Question bank" subtitle="Questions you can use again in any test."
+        actions={f.subject && <><button onClick={() => setPanel("import")} className="btn-secondary">Import questions</button><button onClick={() => setPanel("add")} className="btn-primary">Add a question</button></>} />
 
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-[220px]">
-          <label className={label}>Subject</label>
-          <select className={field} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
-            <option value="">Select subject…</option>
-            {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </div>
-        {summary && (
-          <div className="flex flex-wrap gap-2 pb-1">
-            {chip(summary.easy, "easy", "#1e7a4f")}
-            {chip(summary.medium, "medium", "#c8a24b")}
-            {chip(summary.hard, "hard", "#b4232a")}
-            <span className="text-xs text-ink-soft self-center">{summary.total} total</span>
-          </div>
+      <label className="block max-w-sm text-sm"><span className="mb-1 block font-medium">Subject</span>
+        <select className={box} value={f.subject} onChange={(e) => choose({ ...noFilter, subject: e.target.value })}>
+          <option value="">Choose a subject</option>{lists?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+
+      {f.subject && lists && <>
+        <CbtBankFilters value={f} onChange={choose} classes={lists.classes} summary={summary} />
+        {summary && !f.klass && summary.all_classes > 0 && lists.classes.length > 1 && (
+          <p className="rounded-lg border border-brass/50 bg-brass/10 p-3 text-sm">{summary.all_classes} question{summary.all_classes === 1 ? " is" : "s are"} kept for all classes, so any class can get {summary.all_classes === 1 ? "it" : "them"} in a test.{" "}
+            <button onClick={() => choose({ ...f, klass: "all" })} className="font-medium underline underline-offset-2">Show them and choose a class</button></p>
         )}
-        {subjectId && !showImport && (
-          <button onClick={() => setShowImport(true)}
-                  className="ml-auto btn-secondary">
-            Import from document
-          </button>
-        )}
-      </div>
-
-      {subjectId && showImport && (
-        <CbtBulkImport subjectId={subjectId} onImported={load}
-                       onClose={() => setShowImport(false)} />
-      )}
-
-      {subjectId && (editingId ? (
-        <Panel wide title="Edit question" onClose={reset}>
-          <div className="space-y-4">{form}</div>
-        </Panel>
-      ) : (
-        <div className="bg-card border border-line rounded-xl p-5 space-y-4 card">
-          <p className="text-sm font-medium">Add a question</p>
-          {form}
-        </div>
-      ))}
-
-      {subjectId && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium">Questions</span>
-            <select className="rounded-md border border-line bg-white px-2 py-1 text-xs"
-                    value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="">All difficulties</option>
-              {DIFFS.map((d) => <option key={d} value={d} className="capitalize">{d}</option>)}
-            </select>
+        {rows === null ? <LoadingRows rows={4} /> : rows.length === 0 ? (
+          <EmptyState title={f.klass || f.term || f.topics.length || f.level || f.search ? "No question matches" : "No questions yet"} />
+        ) : <>
+          <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <label className="flex items-center gap-2.5"><input type="checkbox" checked={all} onChange={() => setPicked(all ? [] : rows.map((r) => r.id))} /><span>{picked.length ? `${some} chosen` : `${summary?.total ?? rows.length} questions: ${summary?.easy ?? 0} easy, ${summary?.medium ?? 0} medium, ${summary?.hard ?? 0} hard`}</span></label>
+            {picked.length > 0 && <span className="flex gap-2"><button onClick={() => setPanel("sort")} className="btn-secondary btn-sm">Change class, term or topic</button>
+              <button disabled={busy} className="btn-danger-outline btn-sm" onClick={async () => { if (await ask(`Delete ${some} from the bank?\n\nTests that already use them are not changed.`, { yes: "Delete", danger: true })) bulk({ delete: true }, `${some} deleted.`); }}>Delete</button></span>}
           </div>
-          {rows.length === 0 ? (
-            <p className="text-sm text-ink-soft">No questions yet.</p>
-          ) : rows.map((q) => (
-            <div key={q.id}
-                 className={`bg-card border rounded-lg p-3 flex items-start justify-between gap-3 ${editingId === q.id ? "border-ink" : "border-line"}`}>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-soft mb-0.5">
-                  <span className="capitalize font-medium">{q.difficulty}</span>
-                  {q.topic && <span>· {q.topic}</span>}
-                  <span>· {q.type}</span>
-                  <span>· {q.marks} mark{q.marks === 1 ? "" : "s"}</span>
-                </div>
-                <div className="text-sm break-words">{q.text}</div>
-              </div>
-              <div className="shrink-0 flex items-center gap-3">
-                <button onClick={() => startEdit(q)}
-                        className="text-ink text-xs underline underline-offset-2">Edit</button>
-                <button onClick={() => remove(q.id)}
-                        className="text-sanction text-xs underline underline-offset-2">Delete</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+            {rows.map((q) => (
+              <li key={q.id} className="flex items-start gap-3 px-4 py-3">
+                <input type="checkbox" aria-label="Choose this question" className="!min-h-0 mt-0.5 h-5 w-5 shrink-0" checked={picked.includes(q.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, q.id] : picked.filter((x) => x !== q.id))} />
+                <CbtBankRow q={q} src={q.image_id ? pics[q.image_id] : undefined} klass={klass(q.class_id)} />
+                <button onClick={() => setPanel(q)} className="shrink-0 text-sm underline underline-offset-2">Edit</button>
+              </li>
+            ))}
+          </ul>
+          {summary && rows.length < summary.total && <button onClick={() => load(rows.length)} className="btn-secondary">Show more ({summary.total - rows.length} left)</button>}
+        </>}
+      </>}
+
+      {panel === "import" && <CbtBulkImport subjectId={f.subject} classes={lists!.classes} topics={topics} place={here} onImported={() => load()} onClose={() => setPanel(null)} />}
+      {panel === "add" && <Panel wide title="Add a question" onClose={() => setPanel(null)}><CbtQuestionForm key={round} tags classes={lists!.classes} topics={topics} place={here} busy={busy} action="Add to the bank" onSave={save} onCancel={() => setPanel(null)} /></Panel>}
+      {typeof panel === "object" && panel && <Panel wide title="Edit question" sub="Tests that already use it are not changed." onClose={() => setPanel(null)}>
+        <CbtQuestionForm start={panel} tags classes={lists!.classes} topics={topics} place={{ class_id: panel.class_id, term_name: panel.term_name }} busy={busy} action="Save" onSave={save} onCancel={() => setPanel(null)} /></Panel>}
+      {panel === "sort" && <Sort title={some} classes={lists!.classes} topics={topics} busy={busy} onClose={() => setPanel(null)} onSave={(b) => bulk(b, `${some} changed.`)} />}
     </div>
+  );
+}
+
+const SAME = "same";
+function Sort({ title, classes, topics, busy, onClose, onSave }: { title: string; classes: Klass[]; topics: string[]; busy: boolean; onClose: () => void; onSave: (b: object) => void }) {
+  const [klass, setKlass] = useState(SAME), [term, setTerm] = useState(SAME), [topic, setTopic] = useState(""), [level, setLevel] = useState(SAME);
+  const body = { ...(klass !== SAME && { class_id: klass || null }), ...(term !== SAME && { term_name: term || null }), ...(topic.trim() && { topic: topic.trim() }), ...(level !== SAME && { difficulty: level }) };
+  const pick = (label: string, value: string, set: (v: string) => void, any: string | null, list: [string, string][]) => (
+    <label className="block text-sm"><span className="mb-1 block font-medium">{label}</span>
+      <select className={box} value={value} onChange={(e) => set(e.target.value)}><option value={SAME}>Leave as it is</option>{any && <option value="">{any}</option>}{list.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+  );
+  return (
+    <Panel title={`Change ${title}`} onClose={onClose}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave(body); }}>
+        {pick("Class", klass, setKlass, "All classes", classes.map((c) => [c.id, c.name]))}
+        {pick("Term", term, setTerm, "Any term", Object.entries(TERMS))}
+        <label className="block text-sm"><span className="mb-1 block font-medium">Topic</span><input list="sort-topics" maxLength={120} className={box} placeholder="Leave as it is" value={topic} onChange={(e) => setTopic(e.target.value)} />
+          <datalist id="sort-topics">{topics.map((t) => <option key={t} value={t} />)}</datalist></label>
+        {pick("Level", level, setLevel, null, LEVELS.map((l) => [l, l[0].toUpperCase() + l.slice(1)]))}
+        <button type="submit" disabled={busy || !Object.keys(body).length} className="btn-primary w-full sm:w-auto">{busy ? "Saving…" : "Change"}</button>
+      </form>
+    </Panel>
   );
 }

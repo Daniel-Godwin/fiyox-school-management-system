@@ -1,5 +1,6 @@
 """Fees & payments — lifecycle, derived balances, idempotency, debt gate."""
 from sqlalchemy import select
+from app.services.payments import school_today
 from tests.conftest import headers
 
 
@@ -159,10 +160,9 @@ async def test_debt_gate_blocks_parent_until_paid(ctx):
 async def test_end_of_day_reconciliation_names_every_naira(ctx):
     """Both the admin and the bursar can record payments — reconciliation makes
     the drawer count against a named, referenced list so cash cannot drift."""
-    from datetime import date
     client, ids = ctx
     ah = await headers(client, "admin@gss-ikeja.ng", "admin123")
-    today = str(date.today())
+    today = str(school_today())
 
     cat = (await client.post("/api/fees/categories", headers=ah,
            json={"name": "School Fees"})).json()

@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, currentUserId } from "@/lib/api";
 
 export type Option = { id: string; text: string };
-export type Question = { id: string; type: string; text: string; marks: number; options: Option[] };
+export type Question = { id: string; type: string; text: string; marks: number; options: Option[]; image_id: string | null };
 export type Started = {
   attempt_id: string; student: string;
   exam: { id: string; title: string; instructions: string; duration_minutes: number; total_marks: number; proctored?: boolean; max_violations?: number };
   deadline_at: string; server_now: string; watch: Standing | null;
-  saved_answers: Record<string, unknown>; questions: Question[];
+  saved_answers: Record<string, unknown>; questions: Question[]; images: Record<string, string>;
 };
 /** What the server has counted in a watched sitting. */
 export type Standing = { copies: number; leaves: number; devices: number; limit: number; locked: boolean; ended: boolean };
@@ -26,7 +26,7 @@ type Clock = { deadline: number; server: number; mono: number; ahead: number };
 export type Net = "saved" | "saving" | "offline" | "signin";
 
 // each person's own, on a computer that a whole class may share
-type Part = "paper" | "work" | "watch";
+type Part = "paper" | "work" | "watch" | "pictures";
 const key = (exam: string, part: Part) => `fiyox_cbt_${currentUserId()}_${exam}_${part}`;
 function read<T>(exam: string, part: Part): T | null {
   try { return JSON.parse(localStorage.getItem(key(exam, part)) ?? "null") as T | null; } catch { return null; }
@@ -36,15 +36,21 @@ function write(exam: string, part: Part, value: unknown) {
 }
 function drop(exam: string, part: Part) { try { localStorage.removeItem(key(exam, part)); } catch { /* nothing was kept */ } }
 /** Done with this test here. What was seen goes separately; see sendEvents. */
-export function forget(exam: string) { drop(exam, "paper"); drop(exam, "work"); }
+export function forget(exam: string) { drop(exam, "paper"); drop(exam, "work"); drop(exam, "pictures"); }
 
 /** The test as it was left on this device, for when there is no internet. */
 export type Kept = { started: Started; ahead: number | null };     // null: fresh from the server
-export const kept = (exam: string) => read<Kept>(exam, "paper");
+export function kept(exam: string): Kept | null {
+  const p = read<Kept>(exam, "paper");
+  return p && { ...p, started: { ...p.started, images: read<Record<string, string>>(exam, "pictures") ?? {} } };
+}
+/** The pictures are kept once, on their own: the rest is written every half
+ *  minute, and must still fit if the pictures do not. */
+const keepPaper = (exam: string, k: Kept) => write(exam, "paper", { ...k, started: { ...k.started, images: {} } });
 /** The newest count, so a refresh without internet does not forgive a warning. */
 export function keepStanding(exam: string, watch: Standing) {
   const p = kept(exam);
-  if (p) write(exam, "paper", { ...p, started: { ...p.started, watch } } satisfies Kept);
+  if (p) keepPaper(exam, { ...p, started: { ...p.started, watch } });
 }
 
 export function answered(v: unknown): boolean {
@@ -162,7 +168,7 @@ export function useSitting(first: Kept, on: { done: (r: Seen) => void; moreTime:
   const setClock = useCallback((deadline: string, server: string) => {
     const d = Date.parse(deadline), s = Date.parse(server), had = clock.current.deadline;
     clock.current = { deadline: d, server: s, mono: performance.now(), ahead: Date.now() - s };
-    write(exam, "paper", { started: { ...started, deadline_at: deadline, watch: kept(exam)?.started.watch ?? started.watch }, ahead: clock.current.ahead } satisfies Kept);
+    keepPaper(exam, { started: { ...started, deadline_at: deadline, watch: kept(exam)?.started.watch ?? started.watch }, ahead: clock.current.ahead });
     if (had && d > had + 1000) now.current.on.moreTime(Math.round((d - had) / 60_000));
   }, [exam, started]);
 
@@ -249,6 +255,7 @@ export function useSitting(first: Kept, on: { done: (r: Seen) => void; moreTime:
     if (first.ahead === null) setClock(started.deadline_at, started.server_now);
     else clock.current = { deadline: Date.parse(started.deadline_at), server: 0, mono: 0, ahead: first.ahead };
     write(exam, "work", now.current.work);
+    if (first.ahead === null) write(exam, "pictures", started.images);
     navigator.serviceWorker?.controller?.postMessage({ type: "fiyox-keep-page", url: window.location.pathname });
     const tick = () => {
       const secs = Math.max(0, Math.ceil((clock.current.deadline - serverTime()) / 1000));
