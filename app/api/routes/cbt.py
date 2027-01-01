@@ -446,6 +446,7 @@ async def add_question(exam_id: str, payload: QuestionIn, request: Request, db: 
                     updated_by=user.id,
                     type=payload.type, text=payload.text, options=payload.options,
                     correct=payload.correct, marks=payload.marks, sequence=seq,
+                    topic=payload.topic.strip(),
                     image_id=payload.image_id)
     db.add(q)
     await db.flush()
@@ -477,6 +478,8 @@ async def update_question(exam_id: str, qid: str, payload: QuestionIn,
     before = {"text": q.text, "correct": q.correct, "marks": q.marks}
     q.type, q.text, q.options = payload.type, payload.text, payload.options
     q.correct, q.marks, q.image_id = payload.correct, payload.marks, payload.image_id
+    if "topic" in payload.model_fields_set:
+        q.topic = payload.topic.strip()
     if payload.sequence:
         q.sequence = payload.sequence
     q.updated_by = user.id
@@ -554,7 +557,7 @@ async def add_questions_from_bank(exam_id: str, payload: FromBankIn, db: DbDep,
         db.add(CBTQuestion(
             school_id=school_id, exam_id=exam_id, created_by=user.id, updated_by=user.id,
             type=bq.type, text=bq.text, options=bq.options, correct=bq.correct,
-            marks=bq.marks, sequence=start + i, image_id=bq.image_id))
+            marks=bq.marks, sequence=start + i, image_id=bq.image_id, topic=bq.topic or ""))
     await db.commit()
     return {"added": len(chosen), "requested": payload.count, "bank_total": len(bank)}
 

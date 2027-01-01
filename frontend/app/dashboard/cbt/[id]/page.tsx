@@ -12,6 +12,7 @@ import CbtSettings, { type Settings } from "@/components/CbtSettings";
 import CbtTimes, { goodPin, timesFrom } from "@/components/CbtTimes";
 import CbtBankPicker from "@/components/CbtBankPicker";
 import CbtBankRow from "@/components/CbtBankRow";
+import CbtPrint from "@/components/CbtPrint";
 import CbtPool, { type Pool } from "@/components/CbtPool";
 import CbtQuestionForm, { TERMS, type Draft } from "@/components/CbtQuestionForm";
 import { useImages } from "@/lib/cbtImages";
@@ -130,10 +131,11 @@ export default function CBTBuilder() {
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not save. Try again."); }
     setBusy(false);
   }
+  const topics = [...new Set(exam.questions.map((q) => q.topic).filter((t): t is string => !!t))];
   async function saveQuestion(q: Draft, qid: string | null) {
     setBusy(true);
     try {
-      await api(`/api/cbt/exams/${id}/questions${qid ? `/${qid}` : ""}`, { method: qid ? "PATCH" : "POST", body: JSON.stringify({ type: q.type, text: q.text, options: q.options, correct: q.correct, marks: q.marks, image_id: q.image_id }) });
+      await api(`/api/cbt/exams/${id}/questions${qid ? `/${qid}` : ""}`, { method: qid ? "PATCH" : "POST", body: JSON.stringify({ type: q.type, text: q.text, options: q.options, correct: q.correct, marks: q.marks, image_id: q.image_id, topic: q.topic ?? "" }) });
       ok(qid ? "Question saved." : "Question added. You can write the next one.");
       setEditingId(null);
       load();
@@ -164,6 +166,7 @@ export default function CBTBuilder() {
               Monitor live
             </Link>
           )}
+          {(isPool || exam.questions.length > 0) && <CbtPrint examId={id} title={exam.title} />}
           <Link href={`/dashboard/cbt/${id}/results`}
                 className="rounded-md border border-ledger text-ledger px-4 py-2 text-sm font-medium hover:bg-ledger hover:text-white">
             Results
@@ -266,7 +269,7 @@ export default function CBTBuilder() {
             <button onClick={() => setPicking(true)} className="btn-secondary">Add from the question bank</button>
           </div>
         )}
-        {adding && <div className="rounded-lg border border-line bg-card p-4"><CbtQuestionForm key={exam.questions.length} busy={busy} action="Add to the test" onSave={(q) => saveQuestion(q, null)} onCancel={() => setAdding(false)} /></div>}
+        {adding && <div className="rounded-lg border border-line bg-card p-4"><CbtQuestionForm key={exam.questions.length} askTopic topics={topics} busy={busy} action="Add to the test" onSave={(q) => saveQuestion(q, null)} onCancel={() => setAdding(false)} /></div>}
 
         {exam.questions.length === 0 && !adding && (
           <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-5">
@@ -277,7 +280,7 @@ export default function CBTBuilder() {
         <ol className="space-y-2">
           {exam.questions.map((q, i) => (
             <li key={q.id} className="rounded-lg border border-line bg-card p-4">
-              {editingId === q.id ? <CbtQuestionForm start={q} busy={busy} action="Save" onSave={(d) => saveQuestion(d, q.id)} onCancel={() => setEditingId(null)} /> : (
+              {editingId === q.id ? <CbtQuestionForm start={q} askTopic topics={topics} busy={busy} action="Save" onSave={(d) => saveQuestion(d, q.id)} onCancel={() => setEditingId(null)} /> : (
                 <div className="flex items-start gap-3">
                   <span className="text-sm text-ink-soft tabular">{i + 1}.</span>
                   <CbtBankRow q={q} src={q.image_id ? pics[q.image_id] : undefined} />

@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { failure } from "@/lib/approvals";
 import { classWith, num, type Results, type Row } from "@/lib/cbt";
 import CbtPaper from "@/components/CbtPaper";
+import CbtPrint from "@/components/CbtPrint";
 import CbtRelease from "@/components/CbtRelease";
 import CbtWorthALook from "@/components/CbtWorthALook";
 import { LoadingPage } from "@/components/Loading";
@@ -51,7 +52,10 @@ export default function CBTResults() {
     <div className="max-w-4xl space-y-5">
       <Link href="/dashboard/cbt" className="text-sm text-ink-soft hover:underline">← All tests</Link>
       <PageHeader title={data.title} subtitle={`${data.status === "closed" ? "Closed" : data.status === "draft" ? "Draft" : "Open"}. ${num(data.total_marks)} marks${data.component ? `, counts as ${data.component.name}` : ", practice only"}.`}
-        actions={<Link href={`/dashboard/cbt/${id}/monitor`} className="btn-secondary btn-sm">Warnings and time</Link>} />
+        actions={<>
+          {data.submitted > 0 && <Link href={`/dashboard/cbt/${id}/insights`} className="btn-primary">How the class did</Link>}
+          <CbtPrint examId={id} title={data.title} />
+          <Link href={`/dashboard/cbt/${id}/monitor`} className="btn-secondary">Warnings and time</Link></>} />
 
       {data.rows.length === 0 ? <EmptyState title="No one has sat this test yet" /> : <>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

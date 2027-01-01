@@ -28,8 +28,8 @@ export function answerOf(q: { type: string; options: Opt[]; correct: unknown }):
 }
 
 /** One question: for a test, for the bank, or to correct one being imported. */
-export default function CbtQuestionForm({ start, place, classes, topics = [], tags = false, busy, action, onSave, onCancel }: {
-  start?: Draft | null; place?: Place; classes?: Klass[]; topics?: string[]; tags?: boolean; busy: boolean; action: string;
+export default function CbtQuestionForm({ start, place, classes, topics = [], tags = false, askTopic = false, busy, action, onSave, onCancel }: {
+  start?: Draft | null; place?: Place; classes?: Klass[]; topics?: string[]; tags?: boolean; askTopic?: boolean; busy: boolean; action: string;
   onSave: (q: Draft, place: Place) => void; onCancel?: () => void;
 }) {
   const toast = useToast();
@@ -130,6 +130,12 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
           <span className="mt-1 block text-xs text-ink-soft">You see this while marking. Students never see it.</span></label>
       )}
 
+      {askTopic && !tags && (
+        <label className="block text-sm"><span className="mb-1 block font-medium">Topic (optional)</span>
+          <input type="text" list="cbt-topics" maxLength={120} className={`${box} max-w-sm`} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Fractions" />
+          <datalist id="cbt-topics">{topics.map((t) => <option key={t} value={t} />)}</datalist>
+          <span className="mt-1 block text-xs text-ink-soft">After the test you see how the class did in each topic.</span></label>
+      )}
       {tags && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {classes && <label className="block text-sm"><span className="mb-1 block font-medium">Class</span>
