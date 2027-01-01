@@ -171,6 +171,7 @@ class CBTQuestion(Base, UUIDMixin, TimestampMixin, TenantMixin):
     options: Mapped[list] = mapped_column(JSON, default=list)
     correct: Mapped[dict | list | str | bool] = mapped_column(JSON, default=dict)
     marks: Mapped[float] = mapped_column(Float, default=1.0)
+    topic: Mapped[str] = mapped_column(String(120), default="", server_default="")
     sequence: Mapped[int] = mapped_column(Integer, default=0)
     image_id: Mapped[str | None] = mapped_column(
         ForeignKey("cbt_images.id", ondelete="SET NULL"))

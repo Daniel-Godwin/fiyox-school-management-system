@@ -16,6 +16,7 @@ class QuestionIn(BaseModel):
     marks: float = 1.0
     sequence: int = 0
     image_id: str | None = None
+    topic: str = Field("", max_length=120)
 
 
 class QuestionOut(BaseModel):
@@ -29,6 +30,7 @@ class QuestionOut(BaseModel):
     marks: float
     sequence: int
     image_id: str | None = None
+    topic: str = ""
 
 
 class ExamIn(BaseModel):
