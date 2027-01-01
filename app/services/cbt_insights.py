@@ -42,7 +42,7 @@ def by_question(papers: list[tuple[CBTAttempt, list]], topics: dict[str, str]) -
     for a, questions in papers:
         for q in questions:
             m = (a.breakdown or {}).get(q.id)
-            if m is None or m.get("pending"):
+            if m is None or m.get("pending") or m.get("skipped"):
                 continue
             x = seen.setdefault(q.id, {"q": q, "asked": 0, "right": 0, "empty": 0,
                                        "share": 0.0, "said": Counter()})

@@ -101,9 +101,24 @@ def mark(a: CBTAttempt, questions: list, keep_teacher: bool = False,
 def add_up(a: CBTAttempt, breakdown: dict) -> None:
     """Every change of a mark ends here, so the score and what is left to mark
     always agree with the marks."""
+    if a.theory_choose:
+        breakdown = _choose(breakdown, a.theory_choose)
+        a.max_score = sum(b["max"] for b in breakdown.values() if not b.get("skipped"))
     a.breakdown = breakdown
-    a.score = round(sum(b["marks"] for b in breakdown.values()), 2)
+    a.score = round(sum(b["marks"] for b in breakdown.values() if not b.get("skipped")), 2)
     a.to_mark = sum(bool(b.get("pending")) for b in breakdown.values())
+
+
+def _choose(breakdown: dict, most: int) -> dict:
+    """Students answer any `most` theory questions. The rest are skipped: they
+    take nothing from the score. If more were written, the best ones count."""
+    theory = [k for k, b in breakdown.items() if b.get("theory")]
+    # an answer still to be marked may be the best, so it counts until it is marked
+    order = sorted(theory, key=lambda k: (not breakdown[k].get("pending"), -breakdown[k]["marks"],
+                                          not breakdown[k].get("written"), theory.index(k)))
+    skipped = set(order[most:])
+    return {k: {**{x: v for x, v in b.items() if x != "skipped"}, **({"skipped": True} if k in skipped else {})}
+            for k, b in breakdown.items()}
 
 
 def give_mark(a: CBTAttempt, qid: str, marks: float, **more) -> None:

@@ -115,6 +115,9 @@ class CBTExam(Base, UUIDMixin, TimestampMixin, TenantMixin):
     pool_topics: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
     pool_term: Mapped[str | None] = mapped_column(String(10))
 
+    # students answer any this many of the theory questions; 0 means all
+    theory_choose: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
     # cached on publish so lists/results need not re-sum the questions
     total_marks: Mapped[float] = mapped_column(Float, default=0.0)
     question_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -257,6 +260,8 @@ class CBTAttempt(Base, UUIDMixin, TimestampMixin, TenantMixin):
     breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
     score: Mapped[float] = mapped_column(Float, default=0.0)
     max_score: Mapped[float] = mapped_column(Float, default=0.0)
+    # the test's rule at the start: any this many theory answers count, the best ones
+    theory_choose: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # written answers no teacher has marked yet; the score is not final until 0
     to_mark: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # true when submitted because the timer ran out rather than by the student

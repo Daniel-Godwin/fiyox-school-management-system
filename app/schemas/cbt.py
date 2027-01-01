@@ -54,6 +54,7 @@ class ExamIn(BaseModel):
     difficulty_ratio: dict = Field(default_factory=dict)
     pool_topics: list[str] | None = Field(None, max_length=50)
     pool_term: Term | None = None
+    theory_choose: int = Field(0, ge=0, le=50)      # 0: answer all of them
     # anti-cheat: on for a test that counts, unless the teacher turns it off
     proctored: bool | None = None
     max_violations: int = Field(3, ge=1, le=20)
@@ -76,6 +77,7 @@ class ExamPatch(BaseModel):
     difficulty_ratio: dict | None = None
     pool_topics: list[str] | None = Field(None, max_length=50)
     pool_term: Term | None = None
+    theory_choose: int | None = Field(None, ge=0, le=50)
     proctored: bool | None = None
     max_violations: int | None = Field(None, ge=1, le=20)
     pin: str | None = Field(None, pattern=PIN)
@@ -107,6 +109,7 @@ class ExamOut(BaseModel):
     difficulty_ratio: dict = Field(default_factory=dict)
     pool_topics: list[str] | None = None
     pool_term: str | None = None
+    theory_choose: int = 0
     proctored: bool = False
     max_violations: int = 3
     # resolved labels for display (filled by the route, not the ORM)

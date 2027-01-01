@@ -210,3 +210,82 @@ def test_theory_is_read_from_text_and_excel():
     assert rows[-1].type == "theory" and rows[-1].marks == 6 and not rows[-1].issues
     bare = parse_text("1. Write about your school. [essay]")[0]
     assert (bare.type, bare.correct, bare.issues) == ("theory", "", [])
+
+
+# ------------------------------------------------------- answer any few of them
+async def _choice(client, ids, th, choose=2, marks=(5, 5, 5), **more):
+    exam = await _make_exam(client, ids, th, theory_choose=choose, **more)
+    made = []
+    for q in (OBJ, *({**WHY, "text": f"Theory {i}", "marks": m} for i, m in enumerate(marks))):
+        made.append((await client.post(f"/api/cbt/exams/{exam}/questions", headers=th, json=q)).json()["id"])
+    return exam, made, await client.post(f"/api/cbt/exams/{exam}/publish", headers=th)
+
+
+async def test_students_choose_which_theory_to_answer(ctx):
+    client, ids = ctx
+    th = await _teacher(client)
+    exam, (obj, one, two, three), r = await _choice(client, ids, th)
+    assert r.status_code == 200 and (r.json()["total_marks"], r.json()["question_count"]) == (12, 3)
+    sh = await _student_login(client, ids)
+    b = (await client.get(f"/api/cbt/exams/{exam}/briefing", headers=sh)).json()
+    assert (b["theory_choose"], b["theory_count"], b["total_marks"]) == (2, 3, 12)
+    a = await _start(client, sh, exam)
+    await client.post(f"/api/cbt/attempts/{a}/submit", headers=sh,
+                      json={"answers": {obj: "b", one: "First", three: "Third"}})
+    await _mark(client, th, a, one, 4)
+    await _mark(client, th, a, three, 5)
+    row = await _get(ids, CBTAttempt, a)
+    assert (row.score, row.max_score, row.to_mark) == (11, 12, 0) and row.breakdown[two]["skipped"]
+    await client.post(f"/api/cbt/exams/{exam}/close", headers=th)
+    seen = (await client.get(f"/api/cbt/attempts/{a}", headers=sh)).json()
+    assert (seen["score"], seen["max_score"]) == (11, 12)
+    assert [x["question"] for x in seen["review"] if x["skipped"]] == ["Theory 1"]
+    # a question nobody had to answer says nothing about the class
+    d = (await client.get(f"/api/cbt/exams/{exam}/insights", headers=th)).json()
+    assert two not in {x["id"] for x in d["questions"]}
+    todo = (await client.get(f"/api/cbt/exams/{exam}/marking", headers=th)).json()
+    assert sum(q["empty"] for q in todo["questions"]) == 0
+
+
+async def test_too_few_lose_marks_and_too_many_count_the_best(ctx):
+    client, ids = ctx
+    th = await _teacher(client)
+    exam, (obj, one, two, three), _ = await _choice(client, ids, th)
+    _, a, _ = await _write(client, ids, exam, {obj: "b", two: "Only this"})
+    await _mark(client, th, a, two, 5)
+    row = await _get(ids, CBTAttempt, a)
+    assert (row.score, row.max_score) == (7, 12)
+    _, b, _ = await _write(client, ids, exam, {one: "x", two: "y", three: "z"}, idx=1)
+    assert (await _get(ids, CBTAttempt, b)).to_mark == 3
+    for q, m in ((one, 1), (two, 3), (three, 5)):
+        await _mark(client, th, b, q, m)
+    row = await _get(ids, CBTAttempt, b)
+    assert (row.score, row.max_score) == (8, 12) and row.breakdown[one]["skipped"]
+    await _mark(client, th, b, one, 4)                      # now a better one
+    row = await _get(ids, CBTAttempt, b)
+    assert row.score == 9 and row.breakdown[two]["skipped"] and "skipped" not in row.breakdown[one]
+
+
+async def test_a_choice_must_be_fair_before_publishing(ctx):
+    client, ids = ctx
+    th = await _teacher(client)
+    _, _, r = await _choice(client, ids, th, marks=(5, 6, 5))
+    assert r.status_code == 409 and "same marks" in r.json()["detail"]
+    exam, _, r = await _choice(client, ids, th, choose=3)
+    assert r.status_code == 409 and "only 3" in r.json()["detail"]
+    url = f"/api/cbt/exams/{exam}"
+    assert (await client.patch(url, headers=th, json={"theory_choose": 0})).status_code == 200
+    r = await client.post(f"{url}/publish", headers=th)
+    assert r.json()["total_marks"] == 17
+    assert (await client.patch(url, headers=th, json={"theory_choose": 1})).status_code == 409    # live now
+
+
+async def test_the_printed_paper_says_how_many_to_answer(ctx):
+    import io
+    from pypdf import PdfReader
+    client, ids = ctx
+    th = await _teacher(client)
+    exam, _, _ = await _choice(client, ids, th)
+    r = await client.get(f"/api/cbt/exams/{exam}/paper.pdf", headers=th)
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages).split())
+    assert "Answer any 2 of the 3 theory questions" in text and "out of 12" in text and "3 questions to answer" in text

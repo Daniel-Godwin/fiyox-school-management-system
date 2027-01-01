@@ -7,7 +7,7 @@ export type Option = { id: string; text: string };
 export type Question = { id: string; type: string; text: string; marks: number; options: Option[]; image_id: string | null };
 export type Started = {
   attempt_id: string; student: string;
-  exam: { id: string; title: string; instructions: string; duration_minutes: number; total_marks: number; proctored?: boolean; max_violations?: number };
+  exam: { id: string; title: string; instructions: string; duration_minutes: number; total_marks: number; theory_choose?: number; proctored?: boolean; max_violations?: number };
   deadline_at: string; server_now: string; watch: Standing | null;
   saved_answers: Record<string, unknown>; questions: Question[]; images: Record<string, string>;
 };

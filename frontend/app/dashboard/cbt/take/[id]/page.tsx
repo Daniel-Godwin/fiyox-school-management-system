@@ -16,7 +16,7 @@ import { useToast } from "@/components/Toast";
 type Review = Seen & {
   exam_title: string; status: string;
   images?: Record<string, string>;
-  review?: { image_id: string | null; question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number; type: string; comment: string }[];
+  review?: { image_id: string | null; question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number; type: string; comment: string; skipped: boolean }[];
 };
 
 /** The score, or in plain words why there is none to see. */
@@ -54,7 +54,7 @@ function ReviewScreen({ id }: { id: string }) {
               <p className="mt-1 break-words whitespace-pre-line">Your answer: {x.your_answer ? <Rich text={x.your_answer} /> : "none"}</p>
               {x.marks < x.max && x.right_answer && <p className="break-words">Right answer: <b><Rich text={x.right_answer} /></b></p>}
               {x.comment && <p className="mt-1 break-words">Your teacher says: <b>{x.comment}</b></p>}
-              <p className={`mt-1 font-medium ${x.correct ? "text-ledger" : x.type === "theory" && x.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>{num(x.marks)} of {num(x.max)} mark{x.max === 1 ? "" : "s"}</p>
+              <p className={`mt-1 font-medium ${x.correct ? "text-ledger" : x.type === "theory" && x.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>{x.skipped ? <span className="font-normal text-ink-soft">{x.your_answer ? "Not counted. Your best answers count." : "You did not choose this question."}</span> : <>{num(x.marks)} of {num(x.max)} mark{x.max === 1 ? "" : "s"}</>}</p>
             </li>
           ))}
         </ol>
