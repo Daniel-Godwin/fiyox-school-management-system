@@ -29,7 +29,7 @@ from app.schemas.users import (
 from app.schemas.cbt import (
     QuestionIn, QuestionOut, ExamIn, ExamPatch, ExamOut, ExamDetailOut, SubmitIn,
     BankQuestionIn, BankQuestionPatch, BankQuestionOut, BankSummary, EventsIn,
-    BankBulkIn, PasteIn, AllowanceIn, StartIn, ExtendIn, ImportItem, BankImportIn, FromBankIn, MarkIn, KeyIn, LateIn,
+    BankBulkIn, PasteIn, AllowanceIn, StartIn, ExtendIn, ImportItem, BankImportIn, FromBankIn, MarkIn, TheoryMarkIn, KeyIn, LateIn,
     SendScoresIn, ApproveScoresIn, ReturnScoresIn,
 )
 from app.schemas.admissions import (

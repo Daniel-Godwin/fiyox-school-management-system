@@ -29,7 +29,7 @@ from app.models.results import AssessmentComponent
 from app.models.cbt import (
     CBTAllowance, CBTExam, CBTQuestion, CBTAttempt, CBTBankQuestion, CBTViolation,
     EXAM_DRAFT, EXAM_PUBLISHED, EXAM_CLOSED,
-    Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, QUESTION_TYPES,
+    Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, Q_THEORY, QUESTION_TYPES,
     ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_STUDENT, BY_TEACHER, BY_TIME,
     SCORES_APPROVED, SCORES_SENT,
     EXAM_SOURCES, SOURCE_POOL,
@@ -167,6 +167,10 @@ def _validate_question(p: QuestionIn) -> None:
         accepted = [str(x).strip() for x in (p.correct or []) if str(x).strip()]
         if not accepted:
             raise HTTPException(422, "Give at least one accepted answer")
+    elif p.type == Q_THEORY:
+        p.options, p.correct = [], p.correct or ""      # the marking guide, if there is one
+        if not isinstance(p.correct, str) or len(p.correct) > 5000:
+            raise HTTPException(422, "The marking guide is too long")
 
 
 # ---------- label helpers ----------
@@ -302,7 +306,13 @@ async def list_exams(db: DbDep, user: Annotated[User, ViewRoles]):
                 if (e.subject_id, e.arm_id) in pairs or e.created_by == user.id]
 
     subjects, arm_label, components = await _label_maps(db, school_id)
-    return [_exam_out(e, subjects, arm_label, components) for e in rows]
+    left = dict((await db.execute(select(CBTAttempt.exam_id, func.sum(CBTAttempt.to_mark)).where(
+        CBTAttempt.school_id == school_id, CBTAttempt.to_mark > 0)
+        .group_by(CBTAttempt.exam_id))).all())
+    out = [_exam_out(e, subjects, arm_label, components) for e in rows]
+    for o in out:
+        o.to_mark = left.get(o.id, 0)
+    return out
 
 
 @router.get("/exams/{exam_id}", response_model=ExamDetailOut)
@@ -660,11 +670,13 @@ async def _what_student_sees(db, ex: CBTExam, a: CBTAttempt, owing: bool | None 
         return {"state": "writing"}
     late = bool(a.late_answers) and a.late_accepted is None
     if not rules.score_open(ex):
-        return {"state": "waiting", "late_waiting": late}
+        return {"state": "waiting", "late_waiting": late, "marking": a.to_mark > 0}
     if owing is None:
         owing = await rules.owes(db, ex.school_id, a.student_id, ex.term_id)
     if owing:
         return {"state": "withheld"}
+    if a.to_mark:                   # a practice test with written answers
+        return {"state": "waiting", "late_waiting": late, "marking": True}
     # marks the teacher has only asked for are not the student's yet
     final = rules.final_score(ex, a) if ex.scores_status == SCORES_APPROVED else a.score
     return {"state": "shown", "score": final, "max_score": a.max_score,
@@ -737,7 +749,11 @@ def _build_attempt_order(ex: CBTExam, questions: list) -> tuple[list, dict]:
     """Freeze a unique question + option order for one sitting."""
     qs = list(questions)
     if ex.shuffle_questions:
+        # the theory part comes last, in the order the teacher gave it
+        theory = [q for q in qs if q.type == Q_THEORY]
+        qs = [q for q in qs if q.type != Q_THEORY]
         shuffle(qs)
+        qs += theory
     question_order = [q.id for q in qs]
     option_orders: dict = {}
     if ex.shuffle_options:
@@ -1072,9 +1088,11 @@ async def my_attempt(attempt_id: str, db: DbDep, user: Annotated[User, StudentRo
         out["images"] = await pictures(db, school_id, [q.image_id for q in paper])
         out["review"] = [{
             "image_id": q.image_id, "question": q.text, "your_answer": rules.in_words(q, (a.answers or {}).get(q.id)),
-            "right_answer": rules.in_words(q, q.correct),
+            # a marking guide is written for teachers
+            "right_answer": "" if q.type == Q_THEORY else rules.in_words(q, q.correct),
             "correct": marks.get(q.id, {}).get("correct", False),
             "marks": marks.get(q.id, {}).get("marks", 0), "max": q.marks,
+            "type": q.type, "comment": marks.get(q.id, {}).get("comment", ""),
         } for q in paper]
     return out
 

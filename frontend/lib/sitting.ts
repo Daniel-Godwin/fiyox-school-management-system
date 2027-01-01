@@ -15,7 +15,7 @@ export type Started = {
 export type Standing = { copies: number; leaves: number; devices: number; limit: number; locked: boolean; ended: boolean };
 /** What a student may know about a finished sitting. */
 export type Seen = {
-  state: "writing" | "waiting" | "withheld" | "shown"; late_waiting?: boolean;
+  state: "writing" | "waiting" | "withheld" | "shown"; late_waiting?: boolean; marking?: boolean;
   score?: number; max_score?: number; percent?: number; extra_marks?: number; corrections?: boolean;
 };
 type Answers = Record<string, unknown>;

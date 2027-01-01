@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.api.routes.cbt import (
     AuthorRoles, ViewRoles, _assert_can_manage, _exam, _ip, _log, _managed_attempt,
@@ -15,6 +15,7 @@ from app.api.routes.cbt import (
 from app.core.acting import actor_id
 from app.core.deps import DbDep, require_roles, tenant_scope
 from app.models.cbt import (
+    Q_THEORY,
     ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, EXAM_CLOSED, SCORES_APPROVED,
     SCORES_OPEN, SCORES_RETURNED, SCORES_SENT, SOURCE_POOL, CBTAttempt,
     CBTAllowance, CBTBankQuestion, CBTExam, CBTQuestion,
@@ -22,7 +23,7 @@ from app.models.cbt import (
 from app.models.results import AssessmentComponent
 from app.models.school import Role, User
 from app.models.student import Student
-from app.schemas import ApproveScoresIn, KeyIn, LateIn, MarkIn, ReturnScoresIn, SendScoresIn
+from app.schemas import ApproveScoresIn, KeyIn, LateIn, MarkIn, ReturnScoresIn, SendScoresIn, TheoryMarkIn
 from app.services import cbt_scores as rules, cbt_watch as watch
 from app.services.analytics import PASS_MARK
 from app.services.cbt_bank import pictures
@@ -70,18 +71,22 @@ def _late_waiting(a: CBTAttempt) -> bool:
 
 @router.get("/waiting")
 async def waiting(db: DbDep, user: Annotated[User, ViewRoles]):
-    """How many tests need this person: scores to approve, or returned to them."""
+    """How many tests need this person: scores to approve, returned to them, or
+    written answers of their own test to mark."""
     school_id = tenant_scope(user)
     stmt = select(func.count()).select_from(CBTExam).where(
         CBTExam.school_id == school_id, CBTExam.deleted_at.is_(None))
     me = user.id
+    mine = or_(CBTExam.created_by == me, CBTExam.scores_sent_by == me)
+    # written answers to mark, once the class has finished
+    marking = and_(mine, CBTExam.status == EXAM_CLOSED, CBTExam.id.in_(select(
+        CBTAttempt.exam_id).where(CBTAttempt.school_id == school_id, CBTAttempt.to_mark > 0)))
     if user.role in APPROVERS:
-        stmt = stmt.where(CBTExam.scores_status == SCORES_SENT,
-                          func.coalesce(CBTExam.created_by, "") != me,
-                          func.coalesce(CBTExam.scores_sent_by, "") != me)
+        stmt = stmt.where(or_(marking, and_(
+            CBTExam.scores_status == SCORES_SENT, func.coalesce(CBTExam.created_by, "") != me,
+            func.coalesce(CBTExam.scores_sent_by, "") != me)))
     elif user.role == Role.TEACHER:
-        stmt = stmt.where(CBTExam.scores_status == SCORES_RETURNED,
-                          or_(CBTExam.created_by == me, CBTExam.scores_sent_by == me))
+        stmt = stmt.where(or_(marking, and_(CBTExam.scores_status == SCORES_RETURNED, mine)))
     else:
         return {"count": 0}
     return {"count": (await db.execute(stmt)).scalar_one()}
@@ -125,7 +130,9 @@ async def exam_results(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
             "submitted_at": a.submitted_at, "auto_submitted": a.auto_submitted,
             "ended_by": a.ended_by, "violations": a.violation_count or 0,
             "late_waiting": _late_waiting(a),
-            "corrected": any(b.get("by_teacher") for b in (a.breakdown or {}).values()),
+            "corrected": any(b.get("by_teacher") and not b.get("theory")
+                             for b in (a.breakdown or {}).values()),
+            "to_mark": a.to_mark or 0,
             "counts": a.id in best,
             "for_sheet": goes_in,
             # a score already in that column which this test did not put there
@@ -138,6 +145,8 @@ async def exam_results(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
     is_sent = ex.scores_status == SCORES_SENT
     return {
         "exam_id": ex.id, "title": ex.title, "total_marks": ex.total_marks,
+        "to_mark": sum(a.to_mark or 0 for a in attempts),
+        "has_theory": any(b.get("theory") for a in attempts for b in (a.breakdown or {}).values()),
         "status": ex.status, "sittings": len(rows), "submitted": len(finished),
         "average_percent": (round(sum(r["percent"] for r in finished) / len(finished), 1)
                             if finished else None),
@@ -179,6 +188,8 @@ async def worth_a_look(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
     return {
         "alike": [{**x, "students": [names.get(i, "—") for i in x["students"]]}
                   for x in watch.alike(papers, best)],
+        "writing": [{**x, "students": [names.get(i, "—") for i in x["students"]]}
+                    for x in watch.same_writing(papers, best)],
         "fast": [{**x, "student": names.get(x["student"], "—")} for x in watch.too_fast(best)],
         "one_device": [sorted(names.get(i, "—") for i in s) for s in watch.one_device(attempts)],
     }
@@ -209,6 +220,8 @@ async def attempt_paper(attempt_id: str, db: DbDep, user: Annotated[User, ViewRo
             "correct": marks.get(q.id, {}).get("correct", False),
             "marks": marks.get(q.id, {}).get("marks", 0),
             "by_teacher": marks.get(q.id, {}).get("by_teacher", False),
+            "pending": marks.get(q.id, {}).get("pending", False),
+            "comment": marks.get(q.id, {}).get("comment", ""),
         } for q in questions],
     }
 
@@ -232,8 +245,11 @@ async def decide_late(attempt_id: str, payload: LateIn, request: Request, db: Db
         raise HTTPException(409, "No late answers are waiting for this student")
     before, a.late_accepted = a.score, payload.accept
     if payload.accept:
+        paper = await rules.paper_of(db, ex, a)
+        # a written answer that has changed is read again
+        again = {q.id for q in paper if q.type == Q_THEORY and q.id in a.late_answers}
         a.answers = {**(a.answers or {}), **a.late_answers}
-        rules.mark(a, await rules.paper_of(db, ex, a), keep_teacher=True)
+        rules.mark(a, paper, keep_teacher=True, except_for=again)
     await _log(db, request, user, ex, "update", {
         "late_answers": {"old": "waiting", "new": "accepted" if payload.accept else "refused"},
         "score": {"old": before, "new": a.score}}, a)
@@ -252,15 +268,80 @@ async def mark_answer(attempt_id: str, payload: MarkIn, request: Request, db: Db
     if payload.marks > was["max"]:
         raise HTTPException(422, f"This question carries {was['max']:g} marks at most")
     before = a.score
-    a.breakdown = {**a.breakdown, payload.question_id: {
-        **was, "marks": payload.marks, "correct": payload.marks >= was["max"],
-        "by_teacher": True}}
-    a.score = round(sum(b["marks"] for b in a.breakdown.values()), 2)
+    rules.give_mark(a, payload.question_id, payload.marks)
     await _log(db, request, user, ex, "update", {
         "mark": {"old": was["marks"], "new": payload.marks},
         "score": {"old": before, "new": a.score}, "reason": payload.reason}, a)
     await db.commit()
     return {"score": a.score, "max_score": a.max_score}
+
+
+# ------------------------------------------------------------ written answers
+@router.get("/exams/{exam_id}/marking")
+async def marking(exam_id: str, db: DbDep, user: Annotated[User, AuthorRoles],
+                  question_id: str | None = None):
+    """The theory questions with how many answers are left on each, and every
+    answer to one of them: the one asked for, or the first that needs marking."""
+    school_id = tenant_scope(user)
+    ex = await _exam(db, school_id, exam_id)
+    await _assert_can_manage(db, user, school_id, ex)
+    await rules.settle(db, school_id, ex.id)
+    questions: dict[str, dict] = {}
+    answers: dict[str, list] = {}
+    attempts = [a for a in await _attempts(db, ex) if a.status == ATTEMPT_SUBMITTED]
+    names = {s.id: f"{s.first_name} {s.last_name}".strip() for s in (await db.execute(
+        select(Student).where(Student.id.in_({a.student_id for a in attempts})))).scalars()}
+    for a in attempts:
+        for q in await rules.paper_of(db, ex, a):
+            if q.type != Q_THEORY:
+                continue
+            m = (a.breakdown or {}).get(q.id, {})
+            x = questions.setdefault(q.id, {
+                "id": q.id, "text": q.text, "image_id": q.image_id, "max": q.marks,
+                "guide": q.correct or "", "left": 0, "answered": 0, "empty": 0})
+            said = str((a.answers or {}).get(q.id) or "")
+            if not said.strip():
+                x["empty"] += 1
+                continue
+            x["answered"] += 1
+            x["left"] += bool(m.get("pending"))
+            answers.setdefault(q.id, []).append({
+                "attempt_id": a.id, "student": names.get(a.student_id, "—"),
+                "attempt_no": a.attempt_no, "answer": said,
+                "marks": None if m.get("pending") else m.get("marks", 0),
+                "comment": m.get("comment", "")})
+    shown = questions.get(question_id or "") or next(
+        (q for q in questions.values() if q["left"]), next(iter(questions.values()), None))
+    return {
+        "exam_id": ex.id, "title": ex.title, "questions": list(questions.values()),
+        "left": sum(q["left"] for q in questions.values()),
+        "can_edit": ex.scores_status in (SCORES_OPEN, SCORES_RETURNED),
+        "writing": ex.status != EXAM_CLOSED,
+        "question_id": shown["id"] if shown else None,
+        "answers": answers.get(shown["id"], []) if shown else [],
+        "images": await pictures(db, school_id, [shown["image_id"]] if shown else []),
+    }
+
+
+@router.post("/attempts/{attempt_id}/theory")
+async def mark_theory(attempt_id: str, payload: TheoryMarkIn, request: Request, db: DbDep,
+                      user: Annotated[User, AuthorRoles]):
+    """Mark one written answer, or change its mark."""
+    a, ex = await _to_mark(db, tenant_scope(user), user, attempt_id)
+    was = (a.breakdown or {}).get(payload.question_id)
+    if was is None or not was.get("theory"):
+        raise HTTPException(404, "That question is not on this student's paper")
+    if payload.marks > was["max"]:
+        raise HTTPException(422, f"This question carries {was['max']:g} marks at most")
+    old = None if was.get("pending") else was["marks"]
+    words = payload.comment.strip()
+    if old != payload.marks or words != was.get("comment", ""):
+        rules.give_mark(a, payload.question_id, payload.marks, comment=words)
+        await _log(db, request, user, ex, "update", {
+            "written_answer": {"old": old, "new": payload.marks},
+            **({"comment": words[:200]} if words else {})}, a)
+    await db.commit()
+    return {"score": a.score, "max_score": a.max_score, "to_mark": a.to_mark}
 
 
 @router.post("/exams/{exam_id}/correct-key")
@@ -280,6 +361,8 @@ async def correct_key(exam_id: str, payload: KeyIn, request: Request, db: DbDep,
             continue
         if sample is None:
             sample = SimpleNamespace(**mine)
+            if sample.type == Q_THEORY and not payload.everyone:
+                raise HTTPException(422, "Written answers are marked one by one")
             if not payload.everyone:
                 _validate_question(SimpleNamespace(**{**mine, "correct": payload.correct}))
         if not payload.everyone:
@@ -288,9 +371,7 @@ async def correct_key(exam_id: str, payload: KeyIn, request: Request, db: DbDep,
             continue
         before = a.score
         if payload.everyone:
-            a.breakdown = {**(a.breakdown or {}), qid: {
-                "correct": True, "marks": mine["marks"], "max": mine["marks"], "by_teacher": True}}
-            a.score = round(sum(b["marks"] for b in a.breakdown.values()), 2)
+            rules.give_mark(a, qid, mine["marks"])
         else:
             rules.mark(a, await rules.paper_of(db, ex, a), keep_teacher=True, except_for={qid})
         changed += a.score != before
@@ -341,6 +422,9 @@ async def send_scores(exam_id: str, payload: SendScoresIn, request: Request, db:
                                  "later. Wait, or take back the later start first.")
     if any(_late_waiting(a) for a in attempts):
         raise HTTPException(409, "Some late answers are waiting. Accept or refuse them first.")
+    if left := sum(a.to_mark or 0 for a in attempts):
+        raise HTTPException(409, f"{left} written answer{'s are' if left > 1 else ' is'} not "
+                                 "marked yet. Mark them first.")
     extra, why = round(payload.extra_marks, 2), payload.extra_reason.strip()
     if extra and extra >= max(a.max_score for a in attempts):
         raise HTTPException(422, "The extra marks cannot be as much as the whole test.")

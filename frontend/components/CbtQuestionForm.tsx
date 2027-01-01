@@ -13,7 +13,7 @@ export type Draft = { type: string; text: string; options: Opt[]; correct: unkno
 export type Klass = { id: string; name: string };
 /** Where a question belongs in the bank. */
 export type Place = { class_id: string | null; term_name: string | null };
-export const TYPES: Record<string, string> = { single: "One right answer", multiple: "Several right answers", boolean: "True or false", short: "Short answer" };
+export const TYPES: Record<string, string> = { single: "One right answer", multiple: "Several right answers", boolean: "True or false", short: "Short answer", theory: "Theory, marked by you" };
 export const LEVELS = ["easy", "medium", "hard"] as const;
 export const TERMS: Record<string, string> = { first: "First term", second: "Second term", third: "Third term" };
 export const box = "w-full rounded-md border border-line bg-white px-3 py-2 text-sm";
@@ -21,6 +21,7 @@ export const box = "w-full rounded-md border border-line bg-white px-3 py-2 text
 /** The right answer, in words. */
 export function answerOf(q: { type: string; options: Opt[]; correct: unknown }): string {
   if (q.type === "boolean") return q.correct === true ? "True" : q.correct === false ? "False" : "";
+  if (q.type === "theory") return "";
   if (q.type === "short") return ((q.correct as string[]) ?? []).join(" or ");
   const ids = q.type === "multiple" ? (q.correct as string[]) ?? [] : [q.correct];
   return q.options.filter((o) => ids.includes(o.id)).map((o) => o.text).join(", ");
@@ -39,6 +40,7 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
   const [right, setRight] = useState<string[]>(start?.type === "multiple" ? (start.correct as string[]) ?? [] : start?.type === "single" && start.correct ? [String(start.correct)] : []);
   const [truth, setTruth] = useState<boolean | null>(start?.type === "boolean" && typeof start.correct === "boolean" ? start.correct : null);
   const [short, setShort] = useState(start?.type === "short" ? ((start.correct as string[]) ?? []).join("; ") : "");
+  const [guide, setGuide] = useState(start?.type === "theory" ? String(start.correct ?? "") : "");
   const [topic, setTopic] = useState(start?.topic ?? "");
   const [level, setLevel] = useState(start?.difficulty ?? "medium");
   const [where, setWhere] = useState<Place>(place ?? { class_id: null, term_name: null });
@@ -70,7 +72,7 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
       [choices && !good.length, "q-option", "Mark the right answer."], [type === "boolean" && truth === null, "q-truth", "Choose True or False."],
       [type === "short" && !accepted.length, "q-short", "Write the answer."], [!(n > 0 && n <= 100), "q-marks", "From 1 to 100."]])) return;
     onSave({ type, text: text.trim(), marks: n, image_id: image, options: choices ? full : [], topic: topic.trim(), difficulty: level,
-      correct: type === "single" ? good[0] : type === "multiple" ? good : type === "boolean" ? truth : accepted }, where);
+      correct: type === "single" ? good[0] : type === "multiple" ? good : type === "boolean" ? truth : type === "theory" ? guide.trim() : accepted }, where);
   }
 
   return (
@@ -120,6 +122,12 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
         <label className="block text-sm"><span className="mb-1 block font-medium">Answers you accept</span>
           <input data-field="q-short" type="text" className={box} value={short} onChange={(e) => setShort(e.target.value)} placeholder="e.g. carbon dioxide; CO2" />
           <span className="mt-1 block text-xs text-ink-soft">Put ; between them. Capital letters and extra spaces do not matter.</span></label>
+      )}
+
+      {type === "theory" && (
+        <label className="block text-sm"><span className="mb-1 block font-medium">Marking guide (optional)</span>
+          <textarea className={`${box} min-h-24`} maxLength={5000} value={guide} onChange={(e) => setGuide(e.target.value)} placeholder="e.g. 2 marks for each way, 1 mark for each reason" />
+          <span className="mt-1 block text-xs text-ink-soft">You see this while marking. Students never see it.</span></label>
       )}
 
       {tags && (

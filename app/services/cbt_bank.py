@@ -7,10 +7,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academics import ClassArm
-from app.models.cbt import DIFFICULTIES, CBTBankQuestion, CBTExam, CBTImage
+from app.models.cbt import Q_THEORY, DIFFICULTIES, CBTBankQuestion, CBTExam, CBTImage
 from app.services.photos import MAX_BYTES, MAX_PIXELS, data_uri
 
 ALL_CLASSES = "all"         # questions kept for every class
+OBJECTIVE = "objective"     # every kind that Fiyox marks by itself
 WIDE, TALL = 900, 700       # as large as a phone or a printed page needs
 LIGHT = 45_000              # what a picture should weigh, in bytes
 
@@ -41,7 +42,9 @@ def bank_where(school_id: str, subject_id=None, class_id=None, term=None, topics
         out.append(q.topic.in_(topics))
     if difficulty:
         out.append(q.difficulty == difficulty)
-    if kind:
+    if kind == OBJECTIVE:
+        out.append(q.type != Q_THEORY)
+    elif kind:
         out.append(q.type == kind)
     if search and search.strip():
         word = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -51,11 +54,12 @@ def bank_where(school_id: str, subject_id=None, class_id=None, term=None, topics
 
 async def exam_bank(db: AsyncSession, ex: CBTExam, topics=None, term=None) -> list:
     """The conditions for the questions this test may use: its subject, its
-    class, and the topics and term the teacher chose."""
+    class, and the topics and term the teacher chose. Theory is only ever added
+    by hand: nobody should find marking to do that they did not ask for."""
     arm = await db.get(ClassArm, ex.arm_id)
     return bank_where(ex.school_id, ex.subject_id, arm.class_id if arm else None,
                       term if term is not None else ex.pool_term,
-                      topics if topics is not None else ex.pool_topics, active=True)
+                      topics if topics is not None else ex.pool_topics, kind=OBJECTIVE, active=True)
 
 
 async def bank_counts(db: AsyncSession, where: list) -> dict:

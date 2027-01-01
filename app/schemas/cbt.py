@@ -97,6 +97,7 @@ class ExamOut(BaseModel):
     question_count: int
     status: str
     scores_status: str = "open"
+    to_mark: int = 0                    # written answers waiting for the teacher
     component_id: str | None = None
     shuffle_options: bool = True
     source: str = "manual"
@@ -269,6 +270,13 @@ class MarkIn(BaseModel):
     question_id: str
     marks: float = Field(ge=0, le=100, allow_inf_nan=False)
     reason: str = Field(min_length=3, max_length=200)
+
+
+class TheoryMarkIn(BaseModel):
+    """The mark for one written answer, with a word to the student if wanted."""
+    question_id: str
+    marks: float = Field(ge=0, le=100, allow_inf_nan=False)
+    comment: str = Field("", max_length=1000)
 
 
 class KeyIn(BaseModel):

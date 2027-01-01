@@ -50,7 +50,8 @@ export default function CbtRelease({ data, onChanged }: { data: Results; onChang
   const [title, text] = lines[s.status];
   const stop = data.submitted === 0 ? null
     : data.status !== "closed" || writing ? "Close the test before you send the scores."
-    : late ? `${late} student${late === 1 ? " has" : "s have"} late answers waiting. Open the paper and accept or refuse them first.` : null;
+    : late ? `${late} student${late === 1 ? " has" : "s have"} late answers waiting. Open the paper and accept or refuse them first.`
+    : data.to_mark ? "Mark the written answers before you send the scores." : null;
 
   return (
     <section className={`rounded-xl border bg-card p-4 space-y-3 ${s.status === "returned" ? "border-sanction/40" : s.status === "approved" ? "border-ledger/40" : "border-line"}`}>

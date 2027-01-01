@@ -13,7 +13,7 @@ export default function CbtBankRow({ q, src, klass }: { q: Draft & { term_name?:
     <div className="min-w-0 flex-1 space-y-0.5 text-sm">
       <p className="font-medium break-words whitespace-pre-line"><Rich text={q.text} /></p>
       <CbtPicture src={src} small />
-      <p className="break-words text-ledger"><Rich text={answerOf(q)} /></p>
+      {q.type === "theory" ? <p className="text-ink-soft">Theory, marked by the teacher</p> : <p className="break-words text-ledger"><Rich text={answerOf(q)} /></p>}
       <p className="break-words text-xs text-ink-soft first-letter:uppercase">{tags}</p>
     </div>
   );

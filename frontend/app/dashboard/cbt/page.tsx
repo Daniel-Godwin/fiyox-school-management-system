@@ -16,7 +16,7 @@ type Me = { role: string };
 type StaffExam = {
   id: string; title: string; subject_name: string | null; class_label: string | null;
   status: string; total_marks: number; question_count: number;
-  duration_minutes: number; scores_status: ScoresStatus; opens_at: string | null; closes_at: string | null;
+  duration_minutes: number; scores_status: ScoresStatus; to_mark: number; opens_at: string | null; closes_at: string | null;
 };
 
 type AvailExam = {
@@ -25,7 +25,7 @@ type AvailExam = {
   open_now: boolean; can_start: boolean; attempts_used: number; max_attempts: number;
   in_progress_attempt: string | null; last_attempt_id: string | null;
   last_status: string | null; closed: boolean; start_until: string | null;
-  result: { state: "writing" | "waiting" | "withheld" | "shown"; attempt_id: string; score?: number; max_score?: number; percent?: number } | null;
+  result: { state: "writing" | "waiting" | "withheld" | "shown"; marking?: boolean; attempt_id: string; score?: number; max_score?: number; percent?: number } | null;
   opens_at: string | null; closes_at: string | null;
 };
 
@@ -56,7 +56,7 @@ function Outcome({ r }: { r: NonNullable<AvailExam["result"]> }) {
   if (r.state === "shown") return <span className="font-semibold tabular">{num(r.score!)}/{num(r.max_score!)} ({r.percent}%)</span>;
   return <span className="text-sm text-ink-soft">{r.state === "withheld"
     ? "Withheld for unpaid fees. Please see the bursar."
-    : "Submitted. Your score will appear after it is approved."}</span>;
+    : r.marking ? "Submitted. Your teacher is marking your written answers." : "Submitted. Your score will appear after it is approved."}</span>;
 }
 
 function Dates({ e }: { e: AvailExam }) {
@@ -191,7 +191,7 @@ export default function CBTLanding() {
       <PageHeader icon={<NavIcon name="cbt" className="h-5 w-5" />}
         title="Computer-based tests"
         subtitle={canAuthor
-          ? "Build timed objective tests, publish them to a class, and let Fiyox mark every sitting automatically."
+          ? "Set timed tests for your classes. Fiyox marks the objective questions, and you mark the written ones."
           : "Oversight of every test set in the school, and how each class performed."}
         actions={canAuthor && (
           <>
@@ -249,7 +249,8 @@ export default function CBTLanding() {
                   <td className="px-3 py-3 text-center tabular">{e.question_count}</td>
                   <td className="px-3 py-3 text-center tabular">{e.total_marks}</td>
                   <td className="px-3 py-3"><Badge status={e.status} />
-                    {SCORES[e.scores_status] && <div className={`mt-1 text-xs font-medium ${SCORES[e.scores_status]![1]}`}>{SCORES[e.scores_status]![0]}</div>}</td>
+                    {SCORES[e.scores_status] && <div className={`mt-1 text-xs font-medium ${SCORES[e.scores_status]![1]}`}>{SCORES[e.scores_status]![0]}</div>}
+                    {e.to_mark > 0 && canAuthor && <Link href={`/dashboard/cbt/${e.id}/marking`} className="mt-1 block text-xs font-medium text-brass-ink underline underline-offset-2">{e.to_mark} to mark</Link>}</td>
                   <td className="px-3 py-3">
                     <div className="flex justify-end gap-3 whitespace-nowrap">
                       {canAuthor && (

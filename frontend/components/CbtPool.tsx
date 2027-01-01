@@ -28,7 +28,7 @@ export default function CbtPool({ subjectId, classId, value, onChange, onEnough 
   useEffect(() => {
     if (!subjectId) return;
     let live = true;
-    const list = key ? key.split("\n") : NONE, ask = (t: string[]) => api<Summary>(`/api/cbt/bank/summary?${bankQuery({ subject: subjectId, klass: classId, term, topics: t })}`);
+    const list = key ? key.split("\n") : NONE, ask = (t: string[]) => api<Summary>(`/api/cbt/bank/summary?${bankQuery({ subject: subjectId, klass: classId, term, topics: t, kind: "objective" })}`);
     Promise.all([ask(NONE), list.length ? ask(list) : null]).then(([a, b]) => { if (live) { setWide(a); setSum(b ?? a); } }).catch(() => {});
     return () => { live = false; };
   }, [subjectId, classId, term, key]);
@@ -58,6 +58,7 @@ export default function CbtPool({ subjectId, classId, value, onChange, onEnough 
               className={`rounded-full border px-3 py-1 text-left ${on ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-ink"}`}>{t.topic} ({t.count})</button>;
           })}</div></fieldset>
       )}
+      <p className="text-ink-soft">Theory questions are not drawn by chance. To use them, write your own test and add them to it.</p>
       {sum && (
         <p className={enough ? "text-ledger" : "text-sanction"}>{enough
           ? `The bank has ${sum.total} matching questions, enough for this test.${short ? " Some levels are short, so other levels fill the gap." : ""}`

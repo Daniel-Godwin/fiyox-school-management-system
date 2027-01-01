@@ -9,6 +9,7 @@ import Panel from "@/components/Panel";
 import Rich from "@/components/Rich";
 import { LoadingRows } from "@/components/Loading";
 import { missing, useToast } from "@/components/Toast";
+import CbtTheoryMark from "@/components/CbtTheoryMark";
 import { Badge } from "@/components/ui";
 
 type Question = Paper["questions"][number];
@@ -65,21 +66,25 @@ export default function CbtPaper({ examId, attemptId, canEdit, onClose, onChange
               <li key={q.id} className="py-3 first:pt-0">
                 <div className="flex items-start justify-between gap-3">
                   <p className="min-w-0 text-sm font-medium break-words whitespace-pre-line"><span className="text-ink-soft">{i + 1}.</span> <Rich text={q.text} /></p>
-                  <span className={`shrink-0 text-sm font-semibold tabular ${q.marks >= q.max ? "text-ledger" : q.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>
-                    {num(q.marks)}/{num(q.max)}</span>
+                  <span className={`shrink-0 text-sm font-semibold tabular ${q.pending ? "text-brass-ink" : q.marks >= q.max ? "text-ledger" : q.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>
+                    {q.pending ? "To mark" : `${num(q.marks)}/${num(q.max)}`}</span>
                 </div>
                 {q.image_id && <CbtPicture src={paper.images[q.image_id]} small />}
                 <dl className="mt-1 text-sm break-words">
-                  <div><dt className="inline text-ink-soft">Answered: </dt><dd className="inline">{q.answer ? <Rich text={q.answer} /> : <span className="text-ink-soft">nothing</span>}</dd></div>
+                  <div><dt className="inline text-ink-soft">Answered: </dt><dd className="inline whitespace-pre-line">{q.answer ? <Rich text={q.answer} /> : <span className="text-ink-soft">nothing</span>}</dd></div>
                   {q.late_answer !== null && !paper.late?.accepted && <div><dt className="inline text-ink-soft">Late answer: </dt><dd className="inline">{q.late_answer || "nothing"}</dd></div>}
-                  {q.marks < q.max && <div><dt className="inline text-ink-soft">Right answer: </dt><dd className="inline"><Rich text={q.right_answer} /></dd></div>}
+                  {(q.type === "theory" ? q.right_answer : q.marks < q.max) && <div><dt className="inline text-ink-soft">{q.type === "theory" ? "Marking guide: " : "Right answer: "}</dt><dd className="inline whitespace-pre-line"><Rich text={q.right_answer} /></dd></div>}
                 </dl>
-                {q.by_teacher && <Badge tone="info" className="mt-1">Marked by the teacher</Badge>}
+                {q.comment && !(canEdit && open?.id === q.id) && <p className="text-sm break-words"><span className="text-ink-soft">Comment: </span>{q.comment}</p>}
+                {q.by_teacher && q.type !== "theory" && <Badge tone="info" className="mt-1">Marked by the teacher</Badge>}
                 {canEdit && (open?.id !== q.id ? (
                   <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                    <button onClick={() => setOpen({ id: q.id, what: "mark" })} className="text-ink underline underline-offset-2">Change this mark</button>
-                    <button onClick={() => setOpen({ id: q.id, what: "key" })} className="text-ink underline underline-offset-2">Correct the answer for everyone</button>
+                    <button onClick={() => setOpen({ id: q.id, what: "mark" })} className="text-ink underline underline-offset-2">{q.pending ? "Mark this answer" : "Change this mark"}</button>
+                    <button onClick={() => setOpen({ id: q.id, what: "key" })} className="text-ink underline underline-offset-2">{q.type === "theory" ? "The question is bad" : "Correct the answer for everyone"}</button>
                   </div>
+                ) : open.what === "mark" && q.type === "theory" ? (
+                  <div className="mt-2"><CbtTheoryMark attemptId={attemptId} questionId={q.id} max={q.max} marks={q.pending ? null : q.marks} comment={q.comment}
+                    onSaved={() => { toast.ok("Mark saved."); setOpen(null); load(); onChanged(); }} /></div>
                 ) : open.what === "mark" ? (
                   <MarkForm q={q} busy={busy} onClose={() => setOpen(null)}
                             onSave={(marks, reason) => send(`/api/cbt/attempts/${attemptId}/mark`, { question_id: q.id, marks, reason }, () => "Mark changed.")} />
@@ -138,7 +143,7 @@ function KeyForm({ q, busy, onSave, onClose }: {
   q: Question; busy: boolean; onSave: (body: { correct?: unknown; everyone?: boolean; reason: string }) => void; onClose: () => void;
 }) {
   const [key, setKey] = useState<unknown>(q.type === "short" ? ((q.key as string[]) ?? []).join(", ") : q.key);
-  const [everyone, setEveryone] = useState(false);
+  const [everyone, setEveryone] = useState(q.type === "theory");
   const [why, setWhy] = useState("");
   const many = Array.isArray(key) ? key as string[] : [];
   const options = q.type === "boolean" ? [{ id: true, text: "True" }, { id: false, text: "False" }] : q.options;
@@ -166,11 +171,11 @@ function KeyForm({ q, busy, onSave, onClose }: {
         </fieldset>
       )}
       <label className="flex items-start gap-2.5 text-sm">
-        <input type="checkbox" className="mt-1" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />
+        <input type="checkbox" className="mt-1" checked={everyone} disabled={q.type === "theory"} onChange={(e) => setEveryone(e.target.checked)} />
         The question itself is bad. Give everyone its {num(q.max)} mark{q.max === 1 ? "" : "s"}.
       </label>
       <Why value={why} onChange={setWhy} />
-      <Buttons busy={busy} yes="Mark every paper again" onClose={onClose} />
+      <Buttons busy={busy} yes={q.type === "theory" ? "Give everyone the marks" : "Mark every paper again"} onClose={onClose} />
     </form>
   );
 }
