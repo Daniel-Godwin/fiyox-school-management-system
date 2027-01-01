@@ -29,7 +29,7 @@ export default function MathBar() {
   const press = (what: string) => ({ onPointerDown: (e: React.PointerEvent) => e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault(), onClick: () => put(what) });
   const key = "grid h-9 min-w-9 place-items-center rounded-md border border-line bg-white px-2 text-sm hover:border-ink";
   return (
-    <div role="toolbar" aria-label="Maths and science signs" className="flex flex-wrap gap-1.5">
+    <div role="toolbar" aria-label="Maths and science signs" className="flex flex-wrap items-center gap-1.5">
       {SHAPES.map(([w, name, show]) => <button key={w} type="button" aria-label={name} title={name} className={key} {...press(w)}>{show}</button>)}
       {(more ? SIGNS : SIGNS.slice(0, 4)).map((s) => <button key={s} type="button" className={key} {...press(s)}>{s}</button>)}
       <button type="button" aria-expanded={more} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => setMore(!more)} className="px-2 text-sm underline underline-offset-2">{more ? "Fewer signs" : "More signs"}</button>
