@@ -51,7 +51,7 @@ export default function AnnualReportsPage() {
 
   async function openAnnual(r: Row) {
     setPdfBusy(r.student_id);
-    try { await openPdf(`/api/results/annual/${r.student_id}/pdf?session_id=${sessionId}`); }
+    try { await openPdf(`/api/results/annual/${r.student_id}/pdf?session_id=${sessionId}`, "annual report"); }
     catch (e) { err(e instanceof ApiError ? e.message : "Could not open the report"); }
     setPdfBusy(null);
   }

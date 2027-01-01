@@ -16,13 +16,12 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (
-    Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
-from app.services.branding import data_uri_to_bytes
 from app.services.due import nice
+from app.services.report_pdf import _image_flowable
 
 
 def _brand(hexstr: str | None) -> colors.Color:
@@ -30,24 +29,6 @@ def _brand(hexstr: str | None) -> colors.Color:
         return colors.HexColor(hexstr)
     except Exception:
         return colors.HexColor("#0B1F3A")
-
-
-def _image_flowable(uri: str | None, max_w: float, max_h: float):
-    """Render a stored data-URI asset (logo/signature/stamp) at a bounded size,
-    preserving aspect ratio. Returns None when the asset is absent or invalid,
-    so the receipt degrades gracefully for a school that hasn't uploaded one."""
-    raw = data_uri_to_bytes(uri)
-    if not raw:
-        return None
-    try:
-        reader = ImageReader(BytesIO(raw))
-        iw, ih = reader.getSize()
-        if not iw or not ih:
-            return None
-        scale = min(max_w / iw, max_h / ih)
-        return Image(BytesIO(raw), width=iw * scale, height=ih * scale)
-    except Exception:
-        return None
 
 
 def _t(value) -> str:

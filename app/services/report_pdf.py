@@ -6,6 +6,7 @@ centre of gravity, a summary that places the child against the class, then the
 two comments that give the numbers meaning, closed by the principal's
 signature and the school stamp.
 """
+from functools import lru_cache
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -16,8 +17,9 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
+from PIL import Image as Picture
 from reportlab.platypus import (
-    Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 from app.services.branding import data_uri_to_bytes
@@ -30,19 +32,54 @@ def _brand(hexstr: str | None) -> colors.Color:
         return colors.HexColor("#0B1F3A")
 
 
-def _image_flowable(uri: str | None, max_w: float, max_h: float):
+@lru_cache(maxsize=24)
+def _asset(uri: str, max_w: float, max_h: float):
+    """A crest, signature or stamp made ready once: no sharper than print needs
+    (300 dots an inch), and kept, because a class uses the same three on every
+    card. Returns (reader, width, height)."""
     raw = data_uri_to_bytes(uri)
     if not raw:
         return None
     try:
-        reader = ImageReader(BytesIO(raw))
-        iw, ih = reader.getSize()
+        pic = Picture.open(BytesIO(raw))
+        iw, ih = pic.size
         if not iw or not ih:
             return None
         scale = min(max_w / iw, max_h / ih)
-        return Image(BytesIO(raw), width=iw * scale, height=ih * scale)
+        w, h = iw * scale, ih * scale
+        dots = (max(1, round(w / 72 * 300)), max(1, round(h / 72 * 300)))
+        if dots[0] < iw:
+            pic = pic.convert("RGBA").resize(dots, Picture.Resampling.LANCZOS)
+        buf = BytesIO()
+        pic.save(buf, "PNG")
+        reader = ImageReader(BytesIO(buf.getvalue()))
+        reader.getRGBData()
+        return reader, w, h
     except Exception:
         return None
+
+
+class _Asset(Flowable):
+    """One of those pictures on the page. The file holds it once."""
+    _fixedWidth = _fixedHeight = 1
+
+    def __init__(self, reader, width: float, height: float):
+        super().__init__()
+        self.hAlign = "CENTER"
+        self.reader, self.drawWidth, self.drawHeight = reader, width, height
+
+    def wrap(self, *_):
+        return self.drawWidth, self.drawHeight
+
+    def draw(self):
+        self.canv.drawImage(self.reader, 0, 0, self.drawWidth, self.drawHeight, mask="auto")
+
+
+def _image_flowable(uri: str | None, max_w: float, max_h: float):
+    """The picture at a bounded size, or None when the school has not uploaded
+    one or it cannot be read."""
+    ready = _asset(uri, max_w, max_h) if uri else None
+    return _Asset(*ready) if ready else None
 
 
 _HEAD_FONT = "Helvetica-Bold"
@@ -85,11 +122,25 @@ def _score_columns(components: list[dict], slack: float) -> list[tuple[str, floa
 
 
 def build_report_pdf(data: dict) -> bytes:
+    return build_class_pdf([data], f"Report card - {data['student']['name']}")
+
+
+def build_class_pdf(cards: list[dict], title: str) -> bytes:
+    """Every card in one document, each child on a new page."""
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4,
                             topMargin=12 * mm, bottomMargin=12 * mm,
-                            leftMargin=14 * mm, rightMargin=14 * mm,
-                            title=f"Report card - {data['student']['name']}")
+                            leftMargin=14 * mm, rightMargin=14 * mm, title=title)
+    story: list = []
+    for n, data in enumerate(cards):
+        if n:
+            story.append(PageBreak())
+        story.extend(_card(data))
+    doc.build(story)
+    return buf.getvalue()
+
+
+def _card(data: dict) -> list:
     school = data["school"]
     brand = _brand(school.get("color"))
     styles = getSampleStyleSheet()
@@ -110,10 +161,10 @@ def build_report_pdf(data: dict) -> bytes:
 
     # letterhead
     logo = _image_flowable(school.get("logo_url"), 22 * mm, 22 * mm)
-    head_text = [Paragraph(school["name"], s_name)]
+    head_text = [Paragraph(escape(school["name"]), s_name)]
     addr = " - ".join(x for x in [school.get("address"), school.get("state")] if x)
     if addr:
-        head_text.append(Paragraph(addr, s_addr))
+        head_text.append(Paragraph(escape(addr), s_addr))
     show_positions = data.get("show_positions", True)
     head_text.append(Paragraph(data.get("title_label", "STUDENT REPORT CARD"), s_band))
 
@@ -135,7 +186,7 @@ def build_report_pdf(data: dict) -> bytes:
     if data["term"].get("session"):
         term_name += f", {data['term']['session']}"
     meta = [
-        [Paragraph(f"<b>Name:</b> {st['name']}", small),
+        [Paragraph(f"<b>Name:</b> {escape(st['name'])}", small),
          Paragraph(f"<b>Admission No:</b> {st['admission_number']}", small),
          Paragraph(f"<b>Class:</b> {st['class']}", small)],
         [Paragraph(f"<b>Term:</b> {term_name}", small),
@@ -184,6 +235,8 @@ def build_report_pdf(data: dict) -> bytes:
     widths = [36 * mm] + [w for _, w, _ in score_cols] + tail_widths
     widths.append(max(18 * mm, 182 * mm - sum(widths)))
 
+    # closer rows for a long subject list, so the card stays on one sheet
+    gap = 4 if len(rows) <= 10 else 2.5 if len(rows) <= 14 else 0.6
     grid = Table(rows, colWidths=widths, repeatRows=1)
     grid.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), brand),
@@ -200,8 +253,8 @@ def build_report_pdf(data: dict) -> bytes:
         ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1),
          [colors.white, colors.HexColor("#F4F6FA")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), gap),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), gap),
     ]))
     story.append(grid)
     story.append(Spacer(1, 8))
@@ -342,8 +395,8 @@ def build_report_pdf(data: dict) -> bytes:
 
     # comments — plain, no surrounding box
     comments = data.get("comments") or {}
-    ft = comments.get("form_teacher") or "-"
-    pc = comments.get("principal") or "-"
+    ft = escape(comments.get("form_teacher") or "-")
+    pc = escape(comments.get("principal") or "-")
     story.append(Paragraph("<b>Form teacher's comment:</b>", small))
     story.append(Paragraph(ft, cmt))
     story.append(Spacer(1, 5))
@@ -370,7 +423,7 @@ def build_report_pdf(data: dict) -> bytes:
     # signature + stamp
     sig = _image_flowable(school.get("signature_url"), 45 * mm, 16 * mm)
     stamp = _image_flowable(school.get("stamp_url"), 26 * mm, 26 * mm)
-    principal = school.get("principal_name")
+    principal = escape(school.get("principal_name") or "")
 
     sig_top = sig if sig else Spacer(1, 14 * mm)
     sig_block = Table([[sig_top],
@@ -409,6 +462,4 @@ def build_report_pdf(data: dict) -> bytes:
 
     story.append(Spacer(1, 4))
     story.append(Paragraph("Generated by Fiyox School Management System.", s_addr))
-
-    doc.build(story)
-    return buf.getvalue()
+    return story
