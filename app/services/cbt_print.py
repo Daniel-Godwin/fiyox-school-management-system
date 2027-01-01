@@ -140,6 +140,13 @@ def code_of(paper: list[tuple]) -> str:
     return hashlib.sha256(seen.encode()).hexdigest()[:5].upper()
 
 
+def _full(paper: list[tuple], choose: int) -> tuple[int, int, float]:
+    """(questions to answer, theory questions on the paper, full marks)."""
+    theory = [q.marks for q, _ in paper if q.type == Q_THEORY]
+    spare = sorted(theory, reverse=True)[choose:] if choose else []
+    return len(paper) - len(spare), len(theory), sum(q.marks for q, _ in paper) - sum(spare)
+
+
 def _num(n: float) -> str:
     return f"{n:g}"
 
@@ -250,7 +257,8 @@ def question_paper(t: dict, school: dict, paper: list[tuple], images: dict[str, 
     buf = BytesIO()
     doc, kind = _document(buf, t, school, f"{t['title']}, paper {t['version']}")
     st = _styles(school.get("color"))
-    total = sum(q.marks for q, _ in paper)
+    answer, theory, total = _full(paper, t.get("choose", 0))
+    chosen = f"Answer any {t['choose']} of the {theory} theory questions" if answer < len(paper) else ""
     story = _head(t, school, st, escape(t["title"]))
     line = ParagraphStyle("line", parent=st["q"], leading=20)
     who = Table([[Paragraph("Name:", line), "", Paragraph("Admission no:", line), ""],
@@ -261,8 +269,10 @@ def question_paper(t: dict, school: dict, paper: list[tuple], images: dict[str, 
                              ("LEFTPADDING", (0, 0), (-1, -1), 0), ("LEFTPADDING", (2, 0), (2, -1), 8),
                              ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
     story += [who, Spacer(1, 7), Paragraph(
-        f"Time: {t['minutes']} minutes. {len(paper)} question{'' if len(paper) == 1 else 's'}, {_marks(total)}. "
+        f"Time: {t['minutes']} minutes. {answer} question{'' if answer == 1 else 's'} to answer, {_marks(total)}. "
         f"Paper {t['version']}.", st["q"])]
+    if chosen:
+        story.append(Paragraph(f"<b>{chosen}.</b>", st["q"]))
     if t["instructions"].strip():
         story.append(Paragraph(rich(t["instructions"].strip()), st["q"]))
     story.append(Spacer(1, 6))
@@ -274,7 +284,7 @@ def question_paper(t: dict, school: dict, paper: list[tuple], images: dict[str, 
         if both and i == 1:
             lead = [Paragraph("Section A: objective questions", st["part"])]
         elif both and q.type == Q_THEORY and not theory_began:
-            lead = [Paragraph("Section B: theory questions", st["part"])]
+            lead = [Paragraph("Section B: theory questions" + (f". Answer any {t['choose']}" if chosen else ""), st["part"])]
         theory_began = theory_began or q.type == Q_THEORY
         more = " Choose every right answer." if q.type == Q_MULTIPLE else ""
         parts = [Paragraph(f"{rich(q.text.strip())} <font color='#4A5568' size='8.5'>({_marks(q.marks)}){more}</font>",
@@ -315,7 +325,7 @@ def answer_sheet(t: dict, school: dict, paper: list[tuple]) -> bytes:
             words = words[:88] + "…"
         rows.append([Paragraph(f"{i}", st["q"]), Paragraph(said, st["q"]), Paragraph(rich(words), st["sub"]),
                      Paragraph(_num(q.marks), st["q"])])
-    rows.append(["", Paragraph("<b>Total</b>", st["q"]), "", Paragraph(f"<b>{_num(sum(q.marks for q, _ in paper))}</b>", st["q"])])
+    rows.append(["", Paragraph("<b>Total</b>" + (f"<br/>Any {t['choose']} theory answers count" if t.get("choose") else ""), st["q"]), "", Paragraph(f"<b>{_num(_full(paper, t.get('choose', 0))[2])}</b>", st["q"])])
     table = Table(rows, repeatRows=1, colWidths=[12 * mm, 70 * mm, WIDTH - 102 * mm, 20 * mm])
     table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), _brand(school.get("color"))),
                                ("VALIGN", (0, 0), (-1, -1), "TOP"),

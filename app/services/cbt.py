@@ -65,7 +65,7 @@ def grade(questions: list[CBTQuestion], answers: dict) -> tuple[float, float, di
         if q.type == Q_THEORY:
             breakdown[q.id]["theory"] = True
             if str(answers.get(q.id) or "").strip():
-                breakdown[q.id]["pending"] = True
+                breakdown[q.id]["pending"] = breakdown[q.id]["written"] = True
     return score, max_score, breakdown
 
 

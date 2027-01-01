@@ -15,6 +15,7 @@ import CbtBankRow from "@/components/CbtBankRow";
 import CbtPrint from "@/components/CbtPrint";
 import CbtPool, { type Pool } from "@/components/CbtPool";
 import CbtQuestionForm, { TERMS, type Draft } from "@/components/CbtQuestionForm";
+import { num } from "@/lib/cbt";
 import { useImages } from "@/lib/cbtImages";
 import Panel from "@/components/Panel";
 import { fromBox, when } from "@/lib/when";
@@ -25,7 +26,7 @@ type Exam = Settings & {
   total_marks: number; question_count: number; questions: Question[];
   component_name: string | null;
   arm_id: string; pool_topics: string[] | null; pool_term: string | null;
-  source: string; pool_size: number; difficulty_ratio: Record<string, number>;
+  theory_choose: number; source: string; pool_size: number; difficulty_ratio: Record<string, number>;
 };
 type Component = { id: string; name: string; max_score: number };
 const poolOf = (e: Exam): Pool => ({ size: e.pool_size, ratio: e.difficulty_ratio, topics: e.pool_topics ?? [], term: e.pool_term ?? "" });
@@ -120,6 +121,12 @@ export default function CBTBuilder() {
       await api(`/api/cbt/exams/${id}/questions/${qid}`, { method: "DELETE" });
       load();
     } catch (e) { err(e instanceof ApiError ? e.message : "Could not delete"); }
+  }
+  const theory = exam.questions.filter((q) => q.type === "theory");
+  const uneven = exam.theory_choose > 0 && new Set(theory.map((q) => q.marks)).size > 1;
+  async function setChoose(n: number) {
+    try { await api(`/api/cbt/exams/${id}`, { method: "PATCH", body: JSON.stringify({ theory_choose: n }) }); ok("Saved."); load(); }
+    catch (e) { err(e instanceof ApiError ? e.message : "Could not save. Try again."); }
   }
   async function savePool() {
     if (!pool) return;
@@ -277,6 +284,20 @@ export default function CBTBuilder() {
           </p>
         )}
 
+        {(theory.length > 1 || exam.theory_choose > 0) && (
+          <div className="rounded-lg border border-line bg-card p-4 text-sm">
+            {isDraft ? <>
+              <label className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><span className="font-medium">Theory questions to answer</span>
+                <select value={exam.theory_choose} onChange={(e) => setChoose(Number(e.target.value))} className="rounded-md border border-line bg-white px-3 py-2">
+                  <option value={0}>All {theory.length}</option>
+                  {Array.from({ length: Math.max(theory.length - 1, exam.theory_choose) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Any {n} of {theory.length}</option>)}
+                </select></label>
+              {exam.theory_choose >= theory.length && exam.theory_choose > 0 ? <p className="mt-2 text-sanction">There are only {theory.length} theory questions. Add more, or choose a smaller number.</p>
+                : uneven ? <p className="mt-2 text-sanction">When students choose, every theory question must carry the same marks.</p>
+                : exam.theory_choose > 0 && <p className="mt-2 text-ink-soft">The test is out of {num(exam.questions.reduce((n, q) => n + q.marks, 0) - (theory.length - exam.theory_choose) * (theory[0]?.marks ?? 0))} marks.</p>}
+            </> : <p>{exam.theory_choose ? `Students answer any ${exam.theory_choose} of the ${theory.length} theory questions.` : `Students answer all ${theory.length} theory questions.`}</p>}
+          </div>
+        )}
         <ol className="space-y-2">
           {exam.questions.map((q, i) => (
             <li key={q.id} className="rounded-lg border border-line bg-card p-4">

@@ -6,7 +6,7 @@ import { num } from "@/lib/cbt";
 import { when } from "@/lib/when";
 
 export type Briefing = {
-  id: string; title: string; subject_name: string | null; instructions: string; question_count: number; total_marks: number;
+  id: string; title: string; subject_name: string | null; instructions: string; theory_choose: number; theory_count: number; question_count: number; total_marks: number;
   duration_minutes: number; minutes_now: number; extra_minutes: number; needs_pin: boolean; attempts_left: number; max_attempts: number; proctored: boolean; max_violations: number;
   shows_score: boolean; server_now: string; opens_at: string | null; closes_at: string | null; cannot_start: "not_yet" | "closed" | "used" | null;
   in_progress: string | null; elsewhere: boolean; last_attempt_id: string | null;
@@ -38,6 +38,7 @@ export default function CbtBriefing({ b, busy, wrong, onStart }: { b: Briefing; 
         {b.instructions && <div><h2 className="font-semibold">Instructions</h2><p className="mt-1 whitespace-pre-line break-words">{b.instructions}</p></div>}
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li>{b.in_progress ? "The clock is already running." : "The clock starts when you press Start test, and it does not stop if you leave."}</li>
+          {b.theory_choose > 0 && <li><b>Answer any {b.theory_choose} of the {b.theory_count} theory questions.</b></li>}
           {b.extra_minutes > 0 && <li>Your teacher gave you {b.extra_minutes} extra minutes. They are included above.</li>}
           {!b.in_progress && minutes < b.duration_minutes && <li><b>The test closes soon, so you have {minutes} minute{minutes === 1 ? "" : "s"}, not {b.duration_minutes}.</b></li>}
           <li>Every answer is saved as you give it. If the internet goes off, carry on: your answers stay on this device and are sent when it is back.</li>

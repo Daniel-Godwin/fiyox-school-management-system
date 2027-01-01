@@ -82,7 +82,7 @@ async def _on_paper(db, ex: CBTExam, version: str) -> tuple[dict, dict, list]:
     name = getattr(term.name, "value", term.name) if term else ""
     about = {"title": ex.title, "subject": subjects.get(ex.subject_id, ""), "class": arm_label(ex.arm_id),
              "term": f"{str(name).capitalize()} term" if name else "", "minutes": ex.duration_minutes,
-             "instructions": ex.instructions or "", "version": version, "code": cbt_print.code_of(paper)}
+             "instructions": ex.instructions or "", "choose": ex.theory_choose or 0, "version": version, "code": cbt_print.code_of(paper)}
     return about, {"name": s.name, "color": s.primary_color, "logo_url": s.logo_url}, paper
 
 

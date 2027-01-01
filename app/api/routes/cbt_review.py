@@ -222,6 +222,7 @@ async def attempt_paper(attempt_id: str, db: DbDep, user: Annotated[User, ViewRo
             "by_teacher": marks.get(q.id, {}).get("by_teacher", False),
             "pending": marks.get(q.id, {}).get("pending", False),
             "comment": marks.get(q.id, {}).get("comment", ""),
+            "skipped": marks.get(q.id, {}).get("skipped", False),
         } for q in questions],
     }
 
@@ -301,7 +302,7 @@ async def marking(exam_id: str, db: DbDep, user: Annotated[User, AuthorRoles],
                 "guide": q.correct or "", "left": 0, "answered": 0, "empty": 0})
             said = str((a.answers or {}).get(q.id) or "")
             if not said.strip():
-                x["empty"] += 1
+                x["empty"] += not m.get("skipped")
                 continue
             x["answered"] += 1
             x["left"] += bool(m.get("pending"))

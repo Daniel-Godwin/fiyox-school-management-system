@@ -7,6 +7,7 @@ import { num } from "@/lib/cbt";
 import { lockPage } from "@/lib/lockPage";
 import { answered, useSitting, type Kept, type Net, type Question, type Seen } from "@/lib/sitting";
 import { useProctor } from "@/lib/useProctor";
+import { ask } from "@/components/Ask";
 import CbtPicture from "@/components/CbtPicture";
 import Panel from "@/components/Panel";
 import Rich from "@/components/Rich";
@@ -91,9 +92,15 @@ export default function CbtSitting({ first, onDone, onMoved }: { first: Kept; on
     return () => window.removeEventListener("keydown", keys);
   }, [panel, s.sending, held, guard.warning, at, goTo, q, choose, flag]);
 
-  const open = questions.map((x, i) => i).filter((i) => !answered(answers[questions[i].id]));
+  // "answer any 3 of 5": the theory questions a student need not answer
+  const theory = questions.filter((x) => x.type === "theory"), few = exam.theory_choose ?? 0;
+  const wrote = theory.filter((x) => answered(answers[x.id])).length;
+  const full = few > 0 && wrote >= few, need = questions.length - (few ? theory.length - few : 0);
+  const empty = questions.map((x, i) => i).filter((i) => !answered(answers[questions[i].id]));
+  const open = empty.filter((i) => !few || questions[i].type !== "theory");
+  const openTheory = few && !full ? empty.filter((i) => questions[i].type === "theory") : [];
   const marked = questions.map((x, i) => i).filter((i) => s.flagged.includes(questions[i].id));
-  const count = questions.length - open.length;
+  const count = Math.min(need, questions.length - empty.length - Math.max(0, few ? wrote - few : 0));
   const left = s.left ?? 0;
   const go = (i: number) => { goTo(i); setPanel(null); };
   const lastOne = at === questions.length - 1;
@@ -140,16 +147,17 @@ export default function CbtSitting({ first, onDone, onMoved }: { first: Kept; on
       <div ref={page} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto grid max-w-5xl gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
           <Ask q={q} src={q.image_id ? started.images[q.image_id] : undefined} n={at + 1} of={questions.length} value={answers[q.id]} marked={s.flagged.includes(q.id)}
+               rule={q.type === "theory" && few ? { choose: few, of: theory.length, full: full && !answered(answers[q.id]) } : undefined}
                onChoose={choose} onType={(v) => answer(q.id, v)} onClear={() => answer(q.id, null)} onFlag={() => flag(q.id)} />
           <aside className="hidden lg:block"><div className="sticky top-0 rounded-xl border border-line bg-card p-4">
-            <h2 className="mb-3 font-semibold">{count} of {questions.length} answered</h2>{grid}</div></aside>
+            <h2 className="mb-3 font-semibold">{count} of {need} answered</h2>{grid}</div></aside>
         </div>
       </div>
 
       <footer className="border-t border-line bg-card px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
           <button onClick={() => goTo(at - 1)} disabled={at === 0} className="btn-secondary">Previous</button>
-          <button onClick={() => setPanel("list")} className="btn-ghost tabular lg:hidden" aria-label={`All questions, ${count} of ${questions.length} answered`}>{count}/{questions.length} answered</button>
+          <button onClick={() => setPanel("list")} className="btn-ghost tabular lg:hidden" aria-label={`All questions, ${count} of ${need} answered`}>{count}/{need} answered</button>
           <div className="flex gap-2">
             <button onClick={() => setPanel("submit")} className={lastOne ? "btn-primary" : "btn-secondary hidden lg:inline-flex"}>Submit test</button>
             {!lastOne && <button onClick={() => goTo(at + 1)} className="btn-primary">Next</button>}
@@ -164,15 +172,16 @@ export default function CbtSitting({ first, onDone, onMoved }: { first: Kept; on
       )}
 
       {panel === "list" && !held && (
-        <Panel title={`${count} of ${questions.length} answered`} onClose={() => setPanel(null)}>
+        <Panel title={`${count} of ${need} answered`} onClose={() => setPanel(null)}>
           {grid}<button onClick={() => setPanel("submit")} className="btn-primary mt-5 w-full">Submit test</button>
         </Panel>
       )}
       {panel === "submit" && !s.sending && !held && (
         <Panel title="Submit your test?" sub="You cannot change your answers after this." onClose={() => setPanel(null)}>
           <div className="space-y-4">
-            {open.length === 0 && marked.length === 0 && <p>You answered all {questions.length} questions.</p>}
+            {open.length === 0 && !openTheory.length && marked.length === 0 && <p>You answered all {need} questions.</p>}
             <Numbers title={open.length === 1 ? "1 question has no answer" : `${open.length} questions have no answer`} list={open} onGo={go} />
+            <Numbers title={`Answer ${few - wrote} more theory question${few - wrote === 1 ? "" : "s"}. You may choose from these`} list={openTheory} onGo={go} />
             <Numbers title={marked.length === 1 ? "1 question is marked for review" : `${marked.length} questions are marked for review`} list={marked} onGo={go} />
             <div className="flex flex-col gap-2 sm:flex-row-reverse sm:justify-start">
               <button onClick={() => { setPanel(null); s.submit(); }} className="btn-primary">Submit test</button>
@@ -225,8 +234,8 @@ function Numbers({ title, list, onGo }: { title: string; list: number[]; onGo: (
   );
 }
 
-function Ask({ q, src, n, of, value, marked, onChoose, onType, onClear, onFlag }: {
-  q: Question; src?: string; n: number; of: number; value: unknown; marked: boolean;
+function Ask({ q, src, n, of, value, marked, rule, onChoose, onType, onClear, onFlag }: {
+  q: Question; src?: string; n: number; of: number; value: unknown; marked: boolean; rule?: { choose: number; of: number; full: boolean };
   onChoose: (id: string) => void; onType: (v: string) => void; onClear: () => void; onFlag: () => void;
 }) {
   const many = q.type === "multiple", picked = (Array.isArray(value) ? value : [value]).map(String);
@@ -241,13 +250,16 @@ function Ask({ q, src, n, of, value, marked, onChoose, onType, onClear, onFlag }
       <CbtPicture key={q.id} src={src} />
       {q.image_id && !src && <p className="text-sm text-sanction">The picture for this question is not on this device. It comes back with the internet: refresh the page.</p>}
       {many && <p className="text-sm text-ink-soft">Choose every right answer.</p>}
-      {q.type === "theory" ? (
+      {rule && <p className="rounded-lg border border-line bg-white px-4 py-2 text-sm"><b>Answer any {rule.choose} of the {rule.of} theory questions.</b>
+        {rule.full && ` You have already answered ${rule.choose}. To answer this one instead, first remove one of the others.`}</p>}
+      {rule?.full ? null : q.type === "theory" ? (
         <div className="space-y-2">
           <textarea value={typeof value === "string" ? value : ""} onChange={(e) => onType(e.target.value)} maxLength={10000} rows={9} aria-label="Your answer" placeholder="Write your answer"
                     autoComplete="off" autoCorrect="off" spellCheck={false} className="w-full select-text rounded-xl border border-line bg-white px-4 py-3 text-base leading-relaxed [field-sizing:content]" style={{ minHeight: "14rem" }} />
           <MathBar />
           {typeof value === "string" && hasMaths(value) && <p className="rounded-lg border border-line bg-white px-4 py-2 whitespace-pre-line break-words"><span className="text-ink-soft">Your teacher sees: </span><Rich text={value} /></p>}
           <p className="text-sm text-ink-soft">{typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean).length : 0} words. Your teacher marks this answer.</p>
+          {rule && answered(value) && <button onClick={async () => { if (await ask("Remove this answer?\n\nWhat you wrote for this question is deleted.", { yes: "Remove it", danger: true })) onClear(); }} className="text-sm text-sanction underline underline-offset-2">Remove this answer</button>}
         </div>
       ) : q.type === "short" ? (
         <input value={typeof value === "string" ? value : ""} onChange={(e) => onType(e.target.value)} maxLength={500} aria-label="Your answer" placeholder="Type your answer"

@@ -329,7 +329,7 @@ async def get_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]):
 # itself as soon as the test is published
 AFTER_START = {"title", "instructions", "closes_at", "pin", "max_attempts",
                "component_id", "show_results_immediately"}
-OF_THE_PAPER = {"source", "pool_size", "difficulty_ratio", "pool_topics", "pool_term"}
+OF_THE_PAPER = {"source", "pool_size", "difficulty_ratio", "pool_topics", "pool_term", "theory_choose"}
 
 
 def _same(a, b) -> bool:
@@ -587,9 +587,20 @@ async def publish_exam(exam_id: str, request: Request, db: DbDep,
         qs = await _questions(db, school_id, exam_id)
         if not qs:
             raise HTTPException(409, "Add at least one question before publishing")
-        ex.total_marks = sum(q.marks for q in qs)
-        ex.question_count = len(qs)
-        audit_changes = {"questions": len(qs), "total_marks": ex.total_marks}
+        theory = [q for q in qs if q.type == Q_THEORY]
+        if ex.theory_choose:
+            if ex.theory_choose >= len(theory):
+                raise HTTPException(409, f"Students choose {ex.theory_choose} theory questions, but there "
+                                         f"{'is' if len(theory) == 1 else 'are'} only {len(theory)}. Add more, "
+                                         "or let students answer all of them.")
+            if len({q.marks for q in theory}) > 1:
+                raise HTTPException(409, "When students choose, every theory question must carry the "
+                                         "same marks.")
+        spare = theory[ex.theory_choose:] if ex.theory_choose else []
+        ex.total_marks = sum(q.marks for q in qs) - sum(q.marks for q in spare)
+        ex.question_count = len(qs) - len(spare)
+        audit_changes = {"questions": len(qs), "total_marks": ex.total_marks,
+                         **({"theory_to_answer": ex.theory_choose} if spare else {})}
 
     ex.status = EXAM_PUBLISHED
     ex.updated_by = user.id
@@ -875,10 +886,12 @@ async def briefing(exam_id: str, db: DbDep, user: Annotated[User, StudentRole],
         elif left <= 0:
             why = "used"
     subject = await db.get(Subject, ex.subject_id)
+    theory = (sum(q.type == Q_THEORY for q in await _questions(db, school_id, ex.id))
+              if ex.theory_choose else 0)
     return {
         "id": ex.id, "title": ex.title, "subject_name": subject.name if subject else None,
         "instructions": ex.instructions, "question_count": ex.question_count,
-        "total_marks": ex.total_marks,
+        "total_marks": ex.total_marks, "theory_choose": ex.theory_choose or 0, "theory_count": theory,
         "duration_minutes": ex.duration_minutes + (al.extra_minutes if al else 0),
         "extra_minutes": al.extra_minutes if al else 0, "needs_pin": bool(ex.pin),
         "minutes_now": max(1, round((_allowed_until(ex, al, now) - now).total_seconds() / 60)),
@@ -939,6 +952,7 @@ async def start_exam(exam_id: str, request: Request, db: DbDep,
             attempt_no=len(attempts) + 1, started_at=now, deadline_at=deadline,
             status=ATTEMPT_IN_PROGRESS, answers={},
             question_order=question_order, option_orders=option_orders,
+            theory_choose=ex.theory_choose or 0,
             paper=rules.freeze([by_id[i] for i in question_order]))
         db.add(attempt)
         try:
@@ -973,6 +987,7 @@ async def start_exam(exam_id: str, request: Request, db: DbDep,
         "exam": {"id": ex.id, "title": ex.title, "instructions": ex.instructions,
                  "duration_minutes": ex.duration_minutes,
                  "total_marks": attempt.max_score or ex.total_marks,
+                 "theory_choose": attempt.theory_choose or 0,
                  "proctored": ex.proctored, "max_violations": ex.max_violations},
         "deadline_at": _utc(attempt.deadline_at),
         "server_now": _now(),
@@ -1096,6 +1111,7 @@ async def my_attempt(attempt_id: str, db: DbDep, user: Annotated[User, StudentRo
             "correct": marks.get(q.id, {}).get("correct", False),
             "marks": marks.get(q.id, {}).get("marks", 0), "max": q.marks,
             "type": q.type, "comment": marks.get(q.id, {}).get("comment", ""),
+            "skipped": marks.get(q.id, {}).get("skipped", False),
         } for q in paper]
     return out
 
@@ -1138,7 +1154,7 @@ async def monitor_exam(exam_id: str, db: DbDep, user: Annotated[User, ViewRoles]
                          "total": ex.question_count, "remaining": None,
                          "violations": 0, "flagged": False})
             continue
-        total = len(a.question_order or []) or ex.question_count
+        total = (ex.question_count if a.theory_choose else len(a.question_order or [])) or ex.question_count
         answered = sum(1 for v in (a.answers or {}).values()
                        if v not in (None, "", []))
         remaining = None

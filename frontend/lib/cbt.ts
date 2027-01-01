@@ -22,7 +22,7 @@ export type Paper = {
   images: Record<string, string>;
   questions: {
     image_id: string | null; id: string; type: string; text: string; options: { id: string; text: string }[]; key: unknown; max: number;
-    right_answer: string; answer: string; late_answer: string | null; correct: boolean; marks: number; by_teacher: boolean; pending: boolean; comment: string;
+    right_answer: string; answer: string; late_answer: string | null; correct: boolean; marks: number; by_teacher: boolean; pending: boolean; skipped: boolean; comment: string;
   }[];
 };
 

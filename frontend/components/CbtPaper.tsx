@@ -66,8 +66,8 @@ export default function CbtPaper({ examId, attemptId, canEdit, onClose, onChange
               <li key={q.id} className="py-3 first:pt-0">
                 <div className="flex items-start justify-between gap-3">
                   <p className="min-w-0 text-sm font-medium break-words whitespace-pre-line"><span className="text-ink-soft">{i + 1}.</span> <Rich text={q.text} /></p>
-                  <span className={`shrink-0 text-sm font-semibold tabular ${q.pending ? "text-brass-ink" : q.marks >= q.max ? "text-ledger" : q.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>
-                    {q.pending ? "To mark" : `${num(q.marks)}/${num(q.max)}`}</span>
+                  <span className={`shrink-0 text-sm font-semibold tabular ${q.skipped ? "text-ink-soft" : q.pending ? "text-brass-ink" : q.marks >= q.max ? "text-ledger" : q.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>
+                    {q.skipped && !q.answer ? "Not chosen" : q.skipped ? `${num(q.marks)}/${num(q.max)}, not counted` : q.pending ? "To mark" : `${num(q.marks)}/${num(q.max)}`}</span>
                 </div>
                 {q.image_id && <CbtPicture src={paper.images[q.image_id]} small />}
                 <dl className="mt-1 text-sm break-words">
