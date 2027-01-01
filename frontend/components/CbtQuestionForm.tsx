@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { sendImage, useImages } from "@/lib/cbtImages";
 import CbtPicture from "@/components/CbtPicture";
@@ -47,6 +47,9 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
   const [image, setImage] = useState<string | null>(start?.image_id ?? null);
   const [sending, setSending] = useState(false);
   const pics = useImages([image]);
+  // straight to the question, where there is a keyboard
+  const first = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (window.matchMedia("(pointer: fine)").matches) first.current?.focus(); }, []);
   const choices = type === "single" || type === "multiple";
 
   function another() {
@@ -76,30 +79,45 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
   }
 
   return (
-    <form noValidate onSubmit={save} className="space-y-4">
-      <div className="grid grid-cols-[1fr_5.5rem] gap-3">
+    <form noValidate onSubmit={save} className="space-y-3">
+      <div className={`grid grid-cols-2 gap-x-2 gap-y-3 ${tags ? classes ? "sm:grid-cols-[1.5fr_4.25rem_1fr_1.1fr_1.2fr_1fr]" : "sm:grid-cols-[1.5fr_4.25rem_1.4fr_1fr]" : askTopic ? "!grid-cols-[1fr_5rem] sm:!grid-cols-[1fr_5rem_1fr]" : ""}`}>
         <label className="block text-sm"><span className="mb-1 block font-medium">Kind of question</span>
           <select className={box} value={type} onChange={(e) => { setType(e.target.value); if (e.target.value === "single") setRight(right.slice(0, 1)); }}>
             {Object.entries(TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="block text-sm"><span className="mb-1 block font-medium">Marks</span>
           <input data-field="q-marks" type="number" inputMode="decimal" min={0.5} step="any" className={box} value={marks} onChange={(e) => setMarks(e.target.value)} /></label>
+        {tags && classes && <>
+          <label className="block text-sm"><span className="mb-1 block font-medium">Class</span>
+            <select className={box} value={where.class_id ?? ""} onChange={(e) => setWhere({ ...where, class_id: e.target.value || null })}>
+              <option value="">All classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="block text-sm"><span className="mb-1 block font-medium">Term</span>
+            <select className={box} value={where.term_name ?? ""} onChange={(e) => setWhere({ ...where, term_name: e.target.value || null })}>
+              <option value="">Any term</option>{Object.entries(TERMS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label></>}
+        {(tags || askTopic) && <label className={`block text-sm ${tags ? "" : "col-span-2 sm:col-span-1"}`}><span className="mb-1 block font-medium">Topic{!tags && " (optional)"}</span>
+          <input type="text" list="cbt-topics" maxLength={120} className={box} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Fractions" />
+          <datalist id="cbt-topics">{topics.map((t) => <option key={t} value={t} />)}</datalist></label>}
+        {tags && <label className="block text-sm"><span className="mb-1 block font-medium">Level</span>
+          <select className={`${box} capitalize`} value={level} onChange={(e) => setLevel(e.target.value)}>{LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>}
       </div>
       <div className="space-y-2">
         <label className="block text-sm"><span className="mb-1 block font-medium">Question</span>
-          <textarea data-field="q-text" className={`${box} min-h-20`} value={text} onChange={(e) => setText(e.target.value)} /></label>
-        <MathBar />
-        {hasMaths(text) && <p className="rounded-md bg-paper px-3 py-2 text-sm whitespace-pre-line break-words"><span className="text-ink-soft">Shows as: </span><Rich text={text} /></p>}
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+          <textarea ref={first} data-field="q-text" rows={2} className={`${box} block [field-sizing:content]`} style={{ minHeight: "3.75rem", maxHeight: "12rem" }} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        {hasMaths(text) && <p className="rounded-md bg-paper px-3 py-1.5 text-sm whitespace-pre-line break-words"><span className="text-ink-soft">Shows as: </span><Rich text={text} /></p>}
         {image && <CbtPicture src={pics[image]} small />}
-        <label className={`btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-ink ${sending ? "pointer-events-none opacity-60" : ""}`}>
-          {sending ? "Sending…" : image ? "Change the picture" : "Add a picture"}
-          <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={sending} onChange={(e) => { picture(e.target.files?.[0]); e.target.value = ""; }} /></label>
-        {image && <button type="button" onClick={() => setImage(null)} className="underline underline-offset-2">Remove it</button>}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <MathBar />
+          <label className={`relative btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-ink sm:ml-auto ${sending ? "pointer-events-none opacity-60" : ""}`}>
+            {sending ? "Sending…" : image ? "Change the picture" : "Add a picture"}
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={sending} onChange={(e) => { picture(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          {image && <button type="button" onClick={() => setImage(null)} className="underline underline-offset-2">Remove it</button>}
+        </div>
       </div>
 
       {choices && (
-        <fieldset className="space-y-2 text-sm"><legend className="mb-1 font-medium">{type === "single" ? "Options. Mark the right one." : "Options. Tick every right one."}</legend>
+        <fieldset className="text-sm"><legend className="sr-only">Options</legend>
+          <div className="mb-1 flex items-center justify-between gap-3"><p className="font-medium">{type === "single" ? "Options. Mark the right one." : "Options. Tick every right one."}</p>
+            {options.length < 8 && <button type="button" onClick={another} className="shrink-0 underline underline-offset-2">Add an option</button>}</div>
+          <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
           {options.map((o, i) => (
             <div key={o.id} className="flex items-center gap-2.5">
               <input type={type === "single" ? "radio" : "checkbox"} name="right" aria-label={`Option ${i + 1} is right`} checked={right.includes(o.id)} onChange={() => tick(o.id)} className="!min-h-0 h-5 w-5 shrink-0" />
@@ -110,7 +128,7 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
               {options.length > 2 && <button type="button" aria-label={`Remove option ${i + 1}`} onClick={() => { setOptions(options.filter((x) => x.id !== o.id)); setRight(right.filter((x) => x !== o.id)); }} className="px-1.5 text-lg leading-none text-ink-soft hover:text-sanction">×</button>}
             </div>
           ))}
-          {options.length < 8 && <button type="button" onClick={another} className="underline underline-offset-2">Add an option</button>}
+          </div>
         </fieldset>
       )}
       {type === "boolean" && (
@@ -126,32 +144,11 @@ export default function CbtQuestionForm({ start, place, classes, topics = [], ta
 
       {type === "theory" && (
         <label className="block text-sm"><span className="mb-1 block font-medium">Marking guide (optional)</span>
-          <textarea className={`${box} min-h-24`} maxLength={5000} value={guide} onChange={(e) => setGuide(e.target.value)} placeholder="e.g. 2 marks for each way, 1 mark for each reason" />
+          <textarea className={box} rows={3} maxLength={5000} value={guide} onChange={(e) => setGuide(e.target.value)} placeholder="e.g. 2 marks for each way, 1 mark for each reason" />
           <span className="mt-1 block text-xs text-ink-soft">You see this while marking. Students never see it.</span></label>
       )}
 
-      {askTopic && !tags && (
-        <label className="block text-sm"><span className="mb-1 block font-medium">Topic (optional)</span>
-          <input type="text" list="cbt-topics" maxLength={120} className={`${box} max-w-sm`} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Fractions" />
-          <datalist id="cbt-topics">{topics.map((t) => <option key={t} value={t} />)}</datalist>
-          <span className="mt-1 block text-xs text-ink-soft">After the test you see how the class did in each topic.</span></label>
-      )}
-      {tags && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {classes && <label className="block text-sm"><span className="mb-1 block font-medium">Class</span>
-            <select className={box} value={where.class_id ?? ""} onChange={(e) => setWhere({ ...where, class_id: e.target.value || null })}>
-              <option value="">All classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
-          {classes && <label className="block text-sm"><span className="mb-1 block font-medium">Term</span>
-            <select className={box} value={where.term_name ?? ""} onChange={(e) => setWhere({ ...where, term_name: e.target.value || null })}>
-              <option value="">Any term</option>{Object.entries(TERMS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
-          <label className="block text-sm"><span className="mb-1 block font-medium">Topic</span>
-            <input type="text" list="cbt-topics" maxLength={120} className={box} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Fractions" />
-            <datalist id="cbt-topics">{topics.map((t) => <option key={t} value={t} />)}</datalist></label>
-          <label className="block text-sm"><span className="mb-1 block font-medium">Level</span>
-            <select className={`${box} capitalize`} value={level} onChange={(e) => setLevel(e.target.value)}>{LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
+      <div className="sticky -bottom-5 z-10 -mx-1 flex flex-wrap gap-2 bg-card px-1 pb-5 pt-2 sm:static sm:pb-0 sm:pt-1">
         <button type="submit" disabled={busy || sending} className="btn-primary">{busy ? "Saving…" : action}</button>
         {onCancel && <button type="button" onClick={onCancel} disabled={busy} className="btn-secondary">Cancel</button>}
       </div>

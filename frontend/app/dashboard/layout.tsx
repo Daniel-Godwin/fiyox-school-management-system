@@ -400,7 +400,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <main className="dash-canvas flex-1 lg:min-h-0 p-4 sm:p-5 lg:p-7 max-w-full overflow-x-hidden lg:overflow-y-auto">
+        <main className="dash-canvas relative flex-1 lg:min-h-0 p-4 sm:p-5 lg:p-7 max-w-full overflow-x-hidden lg:overflow-y-auto">
           {user.must_change_password && !acting ? (
             <ForcePasswordChange onDone={refreshUser} />
           ) : (

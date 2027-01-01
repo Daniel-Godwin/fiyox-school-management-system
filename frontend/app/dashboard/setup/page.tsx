@@ -11,6 +11,13 @@ import { ask } from "@/components/Ask";
 import Tabs, { useTab } from "@/components/Tabs";
 import { LoadFailed, LoadingRows } from "@/components/Loading";
 
+/** The school year and term that a Nigerian school is in today: first from
+ *  August, second from January, third from mid-April. */
+function thisTerm(d = new Date()) {
+  const m = d.getMonth(), y = d.getFullYear() - (m < 7 ? 1 : 0);
+  return { session_name: `${y}/${y + 1}`, term: m >= 7 ? "first" : m < 3 || (m === 3 && d.getDate() < 15) ? "second" : "third" };
+}
+
 const SECTIONS = [
   ["overview", "Overview"], ["classes", "Classes and subjects"], ["grading", "Grading"],
   ["report", "Report cards"], ["rules", "Rules and numbers"], ["payments", "Payments and SMS"],
@@ -78,13 +85,12 @@ export default function SetupPage() {
   const [failed, setFailed] = useState(false);
 
   // quick setup form
-  const [qs, setQs] = useState({
-    session_name: "2025/2026",
-    term: "first",
+  const [qs, setQs] = useState(() => ({
+    ...thisTerm(),
     classes: "JSS1, JSS2, JSS3",
     arms: "A",
     subjects: "Mathematics, English Language, Basic Science",
-  });
+  }));
 
   // individual adds
   const [newClass, setNewClass] = useState({ name: "", category: "junior" });

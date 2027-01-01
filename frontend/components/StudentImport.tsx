@@ -71,6 +71,9 @@ export default function StudentImport({ onImported }: { onImported: () => void }
 
   const attention = report?.results.filter((r) => r.status !== "created" || r.reason) ?? [];
 
+  // the choice is only asked when the file names a class or arm Fiyox does not know
+  const unknown = createClasses || attention.some((r) => /^no class called | has no arm /.test(r.reason ?? ""));
+
   return (
     <>
       <button onClick={() => setOpen(true)} className="btn-secondary">Import a class list</button>
@@ -123,14 +126,14 @@ export default function StudentImport({ onImported }: { onImported: () => void }
                   )}
                 </ul>
               )}
-              <label className="flex items-start gap-2 text-sm">
+              {unknown && <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={createClasses} disabled={busy !== null} className="mt-0.5 h-4 w-4"
                        onChange={(e) => {
                          setCreateClasses(e.target.checked);
                          if (file) void check(file, e.target.checked);
                        }} />
-                <span>Create classes and arms that are in the file but not yet in Fiyox</span>
-              </label>
+                <span>Create the classes and arms that are in the file but not yet in Fiyox<span className="block text-ink-soft">Check the spelling first. A name typed wrongly would become a new class.</span></span>
+              </label>}
               <div className="flex flex-wrap gap-3">
                 <button onClick={run} disabled={busy !== null || report.created === 0} className="btn-primary">
                   {busy === "import" ? "Adding…" : `Add ${count(report.created, "student")}`}

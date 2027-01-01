@@ -151,7 +151,7 @@ export default function CBTBuilder() {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-5xl space-y-6">
       <div className="text-sm">
         <Link href="/dashboard/cbt" className="text-ink-soft hover:underline">← All tests</Link>
       </div>
@@ -163,7 +163,7 @@ export default function CBTBuilder() {
             {exam.subject_name ?? "—"} · {exam.class_label ?? "—"} · {exam.duration_minutes} min ·
             {" "}{isPool && isDraft
               ? `${exam.pool_size} from the bank`
-              : `${exam.question_count} questions · ${exam.total_marks} marks`}
+              : isDraft ? `${exam.questions.length} question${exam.questions.length === 1 ? "" : "s"}` : `${exam.question_count} questions · ${exam.total_marks} marks`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -174,10 +174,7 @@ export default function CBTBuilder() {
             </Link>
           )}
           {(isPool || exam.questions.length > 0) && <CbtPrint examId={id} title={exam.title} />}
-          <Link href={`/dashboard/cbt/${id}/results`}
-                className="rounded-md border border-ledger text-ledger px-4 py-2 text-sm font-medium hover:bg-ledger hover:text-white">
-            Results
-          </Link>
+          {!isDraft && <Link href={`/dashboard/cbt/${id}/results`} className="btn-secondary">Results</Link>}
           {isDraft ? (
             <button onClick={publish} disabled={busy || !canPublish}
                     title={!canPublish
@@ -212,45 +209,25 @@ export default function CBTBuilder() {
         </p>
       )}
 
-      <CbtSettings exam={exam} onSaved={load} />
+      <CbtSettings exam={exam} onSaved={load}>
+        {/* the Score Entry column this test fills */}
+        <div className="lg:border-l lg:border-line lg:pl-6">
+          <label className="block"><span className="mb-1 block text-xs text-ink-soft">Counts towards</span>
+            <select value={exam.component_id ?? ""} disabled={exam.scores_status === "sent" || exam.scores_status === "approved"} onChange={(e) => setComponent(e.target.value)}
+                    className="w-full max-w-xs rounded-md border border-line bg-white px-3 py-2 text-sm">
+              <option value="">Practice only (not in results)</option>
+              {components.map((c) => <option key={c.id} value={c.id}>{c.name} (max {c.max_score})</option>)}
+            </select></label>
+          <p className={`mt-1 text-xs ${!exam.component_id && !isDraft ? "text-sanction" : "text-ink-soft"}`}>{exam.component_id
+            ? "Scores go to Score Entry after the principal or admin approves them." : "These scores do not enter any result."}</p>
+          {/* scores left out because the term results were locked at the time */}
+          {exam.scores_status === "approved" && exam.component_id && (
+            <button onClick={syncScores} disabled={syncing} title="Use this if some students' results were locked when the scores were approved."
+                    className="mt-2 text-sm underline underline-offset-2">{syncing ? "Sending…" : "Send approved scores again"}</button>
+          )}
+        </div>
+      </CbtSettings>
       {!isDraft && <CbtExtraTime examId={id} canEdit={exam.scores_status === "open" || exam.scores_status === "returned"} />}
-
-      {/* result-sheet mapping */}
-      <div className={`rounded-lg border p-4 ${!exam.component_id && !isDraft ? "border-sanction/40 bg-sanction/5" : "border-line bg-card"}`}>
-        <p className="text-sm font-medium">Assessment category (Score Entry column)</p>
-        <select value={exam.component_id ?? ""}
-                disabled={exam.scores_status === "sent" || exam.scores_status === "approved"}
-                onChange={(e) => setComponent(e.target.value)}
-                className="mt-2 w-full max-w-sm rounded-md border border-line bg-white px-3 py-2 text-sm">
-          <option value="">Practice only (not in results)</option>
-          {components.map((c) => (
-            <option key={c.id} value={c.id}>{c.name} (max {c.max_score})</option>
-          ))}
-        </select>
-        {exam.component_id ? (
-          <p className="text-xs text-ink-soft mt-1">
-            Each student&apos;s score is scaled to{" "}
-            <span className="font-medium text-ledger">{exam.component_name}</span> and put
-            in Score Entry once the principal or admin approves the scores.
-          </p>
-        ) : (
-          <p className="text-xs mt-1 text-sanction">
-            This test is not recording scores anywhere. Pick a category above so each
-            student&apos;s result lands in the right Score Entry column.
-          </p>
-        )}
-        {/* scores left out because the term results were locked at the time */}
-        {exam.scores_status === "approved" && exam.component_id && (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button onClick={syncScores} disabled={syncing} className="btn-secondary btn-sm">
-              {syncing ? "Sending…" : "Send approved scores again"}
-            </button>
-            <span className="text-xs text-ink-soft">
-              Use this if some students&apos; results were locked when the scores were approved.
-            </span>
-          </div>
-        )}
-      </div>
 
       {isPool && (
         <section className="space-y-3 rounded-lg border border-line bg-card p-4">
@@ -266,17 +243,14 @@ export default function CBTBuilder() {
       {/* manual exams: author questions directly on the exam */}
       {!isPool && (
       <section className="space-y-3">
-        <h2 className="font-semibold">
-          Questions ({exam.questions.length})
-        </h2>
-
-        {isDraft && !adding && (
-          <div className="flex flex-wrap gap-2">
-            <button onClick={() => { setEditingId(null); setAdding(true); }} className="btn-primary">Write a question</button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Questions ({exam.questions.length})</h2>
+          {isDraft && <div className="flex flex-wrap gap-2">
             <button onClick={() => setPicking(true)} className="btn-secondary">Add from the question bank</button>
-          </div>
-        )}
-        {adding && <div className="rounded-lg border border-line bg-card p-4"><CbtQuestionForm key={exam.questions.length} askTopic topics={topics} busy={busy} action="Add to the test" onSave={(q) => saveQuestion(q, null)} onCancel={() => setAdding(false)} /></div>}
+            <button onClick={() => { setEditingId(null); setAdding(true); }} className="btn-primary">Write a question</button>
+          </div>}
+        </div>
+        {adding && <Panel wide title={`Question ${exam.questions.length + 1}`} onClose={() => setAdding(false)}><CbtQuestionForm key={exam.questions.length} askTopic topics={topics} busy={busy} action="Add to the test" onSave={(q) => saveQuestion(q, null)} onCancel={() => setAdding(false)} /></Panel>}
 
         {exam.questions.length === 0 && !adding && (
           <p className="text-sm text-ink-soft border border-dashed border-line rounded-lg p-5">
@@ -300,8 +274,9 @@ export default function CBTBuilder() {
         )}
         <ol className="space-y-2">
           {exam.questions.map((q, i) => (
-            <li key={q.id} className="rounded-lg border border-line bg-card p-4">
-              {editingId === q.id ? <CbtQuestionForm start={q} askTopic topics={topics} busy={busy} action="Save" onSave={(d) => saveQuestion(d, q.id)} onCancel={() => setEditingId(null)} /> : (
+            <li key={q.id} className="rounded-lg border border-line bg-card px-4 py-2.5">
+              {editingId === q.id && <Panel wide title={`Question ${i + 1}`} onClose={() => setEditingId(null)}><CbtQuestionForm start={q} askTopic topics={topics} busy={busy} action="Save" onSave={(d) => saveQuestion(d, q.id)} onCancel={() => setEditingId(null)} /></Panel>}
+              {(
                 <div className="flex items-start gap-3">
                   <span className="text-sm text-ink-soft tabular">{i + 1}.</span>
                   <CbtBankRow q={q} src={q.image_id ? pics[q.image_id] : undefined} />

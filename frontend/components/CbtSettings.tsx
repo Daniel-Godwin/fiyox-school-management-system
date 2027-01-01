@@ -15,7 +15,7 @@ export type Settings = {
 };
 
 /** The test's settings at a glance, and the form that changes them. */
-export default function CbtSettings({ exam, onSaved }: { exam: Settings; onSaved: () => void }) {
+export default function CbtSettings({ exam, onSaved, children }: { exam: Settings; onSaved: () => void; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const done = exam.scores_status === "sent" || exam.scores_status === "approved";
   const rows: [string, string][] = [
@@ -27,14 +27,17 @@ export default function CbtSettings({ exam, onSaved }: { exam: Settings; onSaved
     ["Watched for cheating", exam.proctored ? "Yes" : "No"],
   ];
   return (
-    <section className="rounded-lg border border-line bg-card p-4">
+    <section className="rounded-lg border border-line bg-card px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-semibold">Settings</h2>
         {!done && <button onClick={() => setOpen(true)} className="btn-secondary btn-sm">Change settings</button>}
       </div>
-      <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-        {rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-b border-line pb-1.5"><dt className="text-ink-soft">{k}</dt><dd className="text-right font-medium tabular">{v}</dd></div>)}
-      </dl>
+      <div className={children ? "mt-2 grid gap-x-8 gap-y-3 lg:grid-cols-[1.5fr_1fr]" : "mt-2"}>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+          {rows.map(([k, v]) => <div key={k}><dt className="text-xs text-ink-soft">{k}</dt><dd className="font-medium tabular break-words">{v}</dd></div>)}
+        </dl>
+        {children}
+      </div>
       {exam.instructions && <p className="mt-3 text-sm break-words whitespace-pre-line"><span className="text-ink-soft">Instructions: </span>{exam.instructions}</p>}
       {open && <Form exam={exam} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); onSaved(); }} />}
     </section>
