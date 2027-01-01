@@ -226,7 +226,7 @@ async def bank_summary(db: DbDep, user: Annotated[User, AuthorRoles], chosen: Ch
     counts = await bank_counts(db, chosen.where(school_id))
     q = CBTBankQuestion
     wide = bank_where(school_id, chosen.subject_id, chosen.class_id, chosen.term,
-                      only_class=chosen.only_class)
+                      kind=chosen.kind, only_class=chosen.only_class)
     topics = (await db.execute(select(q.topic, func.count(q.id)).where(*wide, q.topic != "")
                                .group_by(q.topic).order_by(q.topic))).all()
     loose = (await db.execute(select(func.count(q.id)).where(

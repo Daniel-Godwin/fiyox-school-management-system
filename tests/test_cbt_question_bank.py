@@ -218,7 +218,7 @@ def _xlsx(rows):
 
 def test_the_template_reads_back_without_a_problem():
     qs = parse_document("t.xlsx", template_xlsx())
-    assert [q.type for q in qs] == ["single", "multiple", "boolean", "short", "single"]
+    assert [q.type for q in qs] == ["single", "multiple", "boolean", "short", "single", "theory"]
     assert not any(q.issues or q.notes for q in qs)
     assert (qs[0].correct, qs[1].correct, qs[2].correct, qs[3].correct) == (
         "b", ["a", "c"], True, ["carbon dioxide", "CO2"])
@@ -336,7 +336,7 @@ async def test_the_template_and_a_file_through_the_door(ctx):
     assert r.status_code == 200 and r.content[:2] == b"PK"
     r = await client.post("/api/cbt/bank/parse", headers=th, data={"subject_id": ids["subject_id"]},
                           files={"file": ("t.xlsx", r.content)})
-    assert r.json()["valid"] == 5
+    assert r.json()["valid"] == 6
     sh = await _student_login(client, ids)
     for how, url in (("get", "/api/cbt/bank/template"), ("post", "/api/cbt/bank/parse-text")):
         assert (await client.request(how.upper(), url, headers=sh, json={"text": "x"})).status_code == 403

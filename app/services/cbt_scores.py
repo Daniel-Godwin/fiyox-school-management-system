@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.cbt import (
     ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_STUDENT, BY_TIME, EXAM_CLOSED,
-    Q_BOOLEAN, Q_MULTIPLE, Q_SINGLE, SCORES_APPROVED, SCORES_OPEN,
+    Q_BOOLEAN, Q_MULTIPLE, Q_SINGLE, Q_THEORY, SCORES_APPROVED, SCORES_OPEN,
     SCORES_RETURNED, SOURCE_POOL, CBTAttempt, CBTBankQuestion, CBTExam, CBTQuestion,
 )
 from app.models.results import AssessmentComponent, ScoreEntry
@@ -25,7 +25,8 @@ from app.services.cbt import grade
 
 GRACE = timedelta(minutes=2)        # a slow connection is not the student's fault
 LATE_WINDOW = timedelta(hours=24)   # how long late answers are still taken in
-MAX_ANSWER = 500                    # characters in a typed answer
+MAX_ANSWER = 500                    # characters in a short answer
+MAX_THEORY = 10_000                 # and in a written one: about four pages
 
 
 def utc(dt: datetime | None) -> datetime | None:
@@ -66,7 +67,8 @@ def clean_answers(questions: list, answers: dict | None) -> dict:
                 known = {str(o.get("id")) for o in q.options or []}
                 out[q.id] = [str(x) for x in v if str(x) in known]
         elif v is None or isinstance(v, (str, int, float, bool)):
-            out[q.id] = v[:MAX_ANSWER] if isinstance(v, str) else v
+            most = MAX_THEORY if q.type == Q_THEORY else MAX_ANSWER
+            out[q.id] = v[:most] if isinstance(v, str) else v
     return out
 
 
@@ -93,8 +95,23 @@ def mark(a: CBTAttempt, questions: list, keep_teacher: bool = False,
     given = {qid: b for qid, b in (a.breakdown or {}).items()
              if keep_teacher and b.get("by_teacher") and qid not in (except_for or set())}
     _, a.max_score, breakdown = grade(questions, a.answers or {})
-    a.breakdown = {**breakdown, **given}
-    a.score = round(sum(b["marks"] for b in a.breakdown.values()), 2)
+    add_up(a, {**breakdown, **given})
+
+
+def add_up(a: CBTAttempt, breakdown: dict) -> None:
+    """Every change of a mark ends here, so the score and what is left to mark
+    always agree with the marks."""
+    a.breakdown = breakdown
+    a.score = round(sum(b["marks"] for b in breakdown.values()), 2)
+    a.to_mark = sum(bool(b.get("pending")) for b in breakdown.values())
+
+
+def give_mark(a: CBTAttempt, qid: str, marks: float, **more) -> None:
+    """The teacher's own mark for one answer."""
+    all_marks = a.breakdown or {}
+    was = {k: v for k, v in all_marks.get(qid, {"max": marks}).items() if k != "pending"}
+    add_up(a, {**all_marks, qid: {**was, "marks": marks, "correct": marks >= was["max"],
+                                    "by_teacher": True, **more}})
 
 
 async def finish(db: AsyncSession, ex: CBTExam, a: CBTAttempt, ended_by: str) -> None:

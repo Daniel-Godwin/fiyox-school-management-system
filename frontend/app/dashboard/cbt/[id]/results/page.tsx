@@ -20,6 +20,7 @@ const ENDED: Record<string, string> = {
 function Notes({ r }: { r: Row }) {
   return (
     <span className="flex flex-wrap gap-1 empty:hidden">
+      {r.to_mark > 0 && <Badge tone="warning">{r.to_mark} answer{r.to_mark === 1 ? "" : "s"} to mark</Badge>}
       {r.late_waiting && <Badge tone="danger">Late answers waiting</Badge>}
       {r.typed !== null && <Badge tone="warning">Typed score: {num(r.typed)}</Badge>}
       {r.corrected && <Badge tone="info">Mark changed</Badge>}
@@ -60,6 +61,14 @@ export default function CBTResults() {
           <Kpi label="Did not sit" value={String(data.not_sat.length)} />
         </div>
 
+        {data.has_theory && data.scores.can_edit && (
+          <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 ${data.to_mark ? "border-brass/50" : "border-line"}`}>
+            <div><h2 className="font-semibold">{data.to_mark ? `${data.to_mark} written answer${data.to_mark === 1 ? "" : "s"} to mark` : "Every written answer is marked"}</h2>
+              {data.to_mark > 0 && <p className="text-sm text-ink-soft">Scores and the class average below are not complete until you finish.</p>}</div>
+            <Link href={`/dashboard/cbt/${id}/marking`} className={data.to_mark ? "btn-primary btn-sm" : "btn-secondary btn-sm"}>{data.to_mark ? "Mark answers" : "Look at the marks"}</Link>
+          </section>
+        )}
+
         <CbtRelease data={data} onChanged={load} />
 
         <CbtWorthALook examId={id} />
@@ -75,9 +84,9 @@ export default function CBTResults() {
                 </div>
                 {done ? <>
                   <p className="w-14 font-semibold tabular sm:w-20 sm:text-right">{num(r.score)}/{num(r.max_score)}
-                    <span className={`block text-xs font-medium ${r.percent >= data.pass_mark ? "text-ledger" : "text-sanction"}`}>{r.percent}%</span></p>
-                  {extra > 0 && <p className="w-14 tabular sm:w-20 sm:text-right">{num(r.final)}/{num(r.max_score)}<span className="block text-xs text-ink-soft">Final</span></p>}
-                  {data.component && r.for_sheet !== null && <p className="w-14 tabular sm:w-20 sm:text-right">{num(r.typed !== null && !data.scores.replace_typed ? r.typed : r.for_sheet)}/{num(data.component.max_score)}<span className="block text-xs text-ink-soft">{data.component.name}</span></p>}
+                    <span className={`block text-xs font-medium ${r.to_mark ? "text-brass-ink" : r.percent >= data.pass_mark ? "text-ledger" : "text-sanction"}`}>{r.to_mark ? "so far" : `${r.percent}%`}</span></p>
+                  {extra > 0 && !r.to_mark && <p className="w-14 tabular sm:w-20 sm:text-right">{num(r.final)}/{num(r.max_score)}<span className="block text-xs text-ink-soft">Final</span></p>}
+                  {data.component && r.for_sheet !== null && !r.to_mark && <p className="w-14 tabular sm:w-20 sm:text-right">{num(r.typed !== null && !data.scores.replace_typed ? r.typed : r.for_sheet)}/{num(data.component.max_score)}<span className="block text-xs text-ink-soft">{data.component.name}</span></p>}
                   <button onClick={() => setPaper(r.attempt_id)} aria-label={`Open the paper of ${r.student_name}`} className="btn-secondary btn-sm ml-auto">Open paper</button>
                 </> : <Badge tone="warning">Writing now</Badge>}
               </li>

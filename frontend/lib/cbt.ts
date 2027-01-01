@@ -3,12 +3,12 @@ export type Row = {
   attempt_id: string; student_id: string; student_name: string; attempt_no: number; status: string;
   score: number; max_score: number; final: number; percent: number; submitted_at: string | null;
   ended_by: "student" | "time" | "teacher" | "rules" | null; auto_submitted: boolean; violations: number;
-  late_waiting: boolean; corrected: boolean; counts: boolean; for_sheet: number | null; typed: number | null;
+  late_waiting: boolean; corrected: boolean; to_mark: number; counts: boolean; for_sheet: number | null; typed: number | null;
 };
 export type ScoresStatus = "open" | "sent" | "returned" | "approved";
 export type Results = {
   exam_id: string; title: string; total_marks: number; status: string; sittings: number; submitted: number;
-  pass_mark: number; rows: Row[]; component: { name: string; max_score: number } | null; not_sat: string[];
+  to_mark: number; has_theory: boolean; pass_mark: number; rows: Row[]; component: { name: string; max_score: number } | null; not_sat: string[];
   scores: {
     status: ScoresStatus; extra_marks: number; extra_reason: string; replace_typed: boolean; note: string;
     sent_by: string | null; sent_at: string | null; decided_by: string | null; decided_at: string | null;
@@ -22,7 +22,7 @@ export type Paper = {
   images: Record<string, string>;
   questions: {
     image_id: string | null; id: string; type: string; text: string; options: { id: string; text: string }[]; key: unknown; max: number;
-    right_answer: string; answer: string; late_answer: string | null; correct: boolean; marks: number; by_teacher: boolean;
+    right_answer: string; answer: string; late_answer: string | null; correct: boolean; marks: number; by_teacher: boolean; pending: boolean; comment: string;
   }[];
 };
 
@@ -31,7 +31,7 @@ export const num = (n: number) => String(Math.round(n * 100) / 100);
 
 /** The class with some marks added to everyone, never above full marks. */
 export function classWith(rows: Row[], extra: number, passMark: number) {
-  const p = rows.filter((r) => r.counts && r.max_score > 0)
+  const p = rows.filter((r) => r.counts && r.max_score > 0 && !r.to_mark)
     .map((r) => Math.min(r.score + extra, r.max_score) / r.max_score * 100);
   if (!p.length) return null;
   const passed = p.filter((x) => x >= passMark).length;

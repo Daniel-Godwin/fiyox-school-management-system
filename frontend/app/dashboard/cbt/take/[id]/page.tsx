@@ -16,7 +16,7 @@ import { useToast } from "@/components/Toast";
 type Review = Seen & {
   exam_title: string; status: string;
   images?: Record<string, string>;
-  review?: { image_id: string | null; question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number }[];
+  review?: { image_id: string | null; question: string; your_answer: string; right_answer: string; correct: boolean; marks: number; max: number; type: string; comment: string }[];
 };
 
 /** The score, or in plain words why there is none to see. */
@@ -27,7 +27,7 @@ function Score({ r }: { r: Seen }) {
     {!r.corrections && " The corrections open when the test is closed."}</>;
   if (r.state === "withheld") return <>Withheld for unpaid fees. Please see the bursar.</>;
   if (r.state === "writing") return <>This test is not finished yet.</>;
-  return <>Your score will appear after it is approved.
+  return <>{r.marking ? "Your teacher is marking your written answers. Your score appears after that." : "Your score will appear after it is approved."}
     {r.late_waiting && " Some answers arrived after time was up. Your teacher will decide if they count."}</>;
 }
 
@@ -48,12 +48,13 @@ function ReviewScreen({ id }: { id: string }) {
       {r.review && (
         <ol className="space-y-2">
           {r.review.map((x, i) => (
-            <li key={i} className={`rounded-lg border p-3 text-sm ${x.correct ? "border-ledger/30 bg-ledger/5" : "border-sanction/30 bg-sanction/5"}`}>
+            <li key={i} className={`rounded-lg border p-3 text-sm ${x.type === "theory" ? "border-line bg-card" : x.correct ? "border-ledger/30 bg-ledger/5" : "border-sanction/30 bg-sanction/5"}`}>
               <p className="font-medium break-words whitespace-pre-line">{i + 1}. <Rich text={x.question} /></p>
               {x.image_id && <CbtPicture src={r.images?.[x.image_id]} small />}
-              <p className="mt-1 break-words">Your answer: {x.your_answer ? <Rich text={x.your_answer} /> : "none"}</p>
-              {x.marks < x.max && <p className="break-words">Right answer: <b><Rich text={x.right_answer} /></b></p>}
-              <p className={`mt-1 font-medium ${x.correct ? "text-ledger" : "text-sanction"}`}>{num(x.marks)} of {num(x.max)} mark{x.max === 1 ? "" : "s"}</p>
+              <p className="mt-1 break-words whitespace-pre-line">Your answer: {x.your_answer ? <Rich text={x.your_answer} /> : "none"}</p>
+              {x.marks < x.max && x.right_answer && <p className="break-words">Right answer: <b><Rich text={x.right_answer} /></b></p>}
+              {x.comment && <p className="mt-1 break-words">Your teacher says: <b>{x.comment}</b></p>}
+              <p className={`mt-1 font-medium ${x.correct ? "text-ledger" : x.type === "theory" && x.marks > 0 ? "text-brass-ink" : "text-sanction"}`}>{num(x.marks)} of {num(x.max)} mark{x.max === 1 ? "" : "s"}</p>
             </li>
           ))}
         </ol>

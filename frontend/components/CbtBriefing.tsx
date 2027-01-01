@@ -40,7 +40,7 @@ export default function CbtBriefing({ b, busy, wrong, onStart }: { b: Briefing; 
           <li>{b.in_progress ? "The clock is already running." : "The clock starts when you press Start test, and it does not stop if you leave."}</li>
           {b.extra_minutes > 0 && <li>Your teacher gave you {b.extra_minutes} extra minutes. They are included above.</li>}
           {!b.in_progress && minutes < b.duration_minutes && <li><b>The test closes soon, so you have {minutes} minute{minutes === 1 ? "" : "s"}, not {b.duration_minutes}.</b></li>}
-          <li>Every answer is saved as you choose it. If the internet goes off, carry on: your answers stay on this device and are sent when it is back.</li>
+          <li>Every answer is saved as you give it. If the internet goes off, carry on: your answers stay on this device and are sent when it is back.</li>
           <li>You can go back and change an answer until you submit. When time is up, the test submits itself.</li>
           {b.max_attempts > 1 && !b.in_progress && <li>You can take this test {b.attempts_left} more time{b.attempts_left === 1 ? "" : "s"}.</li>}
           {!b.shows_score && <li>Your score appears after it is approved.</li>}

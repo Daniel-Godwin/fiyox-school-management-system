@@ -74,7 +74,7 @@ export default function CbtBulkImport({ subjectId, classes, topics, place, onImp
               <input type="file" accept=".xlsx,.csv,.docx,.pdf" className="sr-only" disabled={busy} onChange={(e) => { file(e.target.files?.[0]); e.target.value = ""; }} /></label>
           </div>
         </> : <>
-          <label className="block"><span className="mb-1 block">Number each question, put A) B) C) before the options, and write an “Answer:” line. Cells copied from Excel also work.</span>
+          <label className="block"><span className="mb-1 block">Number each question, put A) B) C) before the options, and write an “Answer:” line. For theory, write [theory] after the question and your marking guide after “Answer:”. Cells copied from Excel also work.</span>
             <textarea className={`${box} min-h-52 font-mono`} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={"1. What is 15% of 200? [easy]\nA) 20   B) 30   C) 35\nAnswer: B"} /></label>
           <button type="button" disabled={busy || !pasted.trim()} onClick={() => read("/api/cbt/bank/parse-text", JSON.stringify({ text: pasted, subject_id: subjectId }))} className="btn-primary">{busy ? "Reading…" : "Read the questions"}</button>
         </>}

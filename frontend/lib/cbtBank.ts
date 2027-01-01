@@ -4,7 +4,7 @@ import type { Draft, Klass } from "@/components/CbtQuestionForm";
 
 export type BankQ = Draft & { id: string; subject_id: string; class_id: string | null; term_name: string | null; topic: string; difficulty: string };
 export type Summary = { easy: number; medium: number; hard: number; total: number; topics: { topic: string; count: number }[]; all_classes: number };
-export type Filter = { subject: string; klass: string; term: string; topics: string[]; level: string; search: string };
+export type Filter = { subject: string; klass: string; term: string; topics: string[]; level: string; search: string; kind?: "objective" };
 export const noFilter: Filter = { subject: "", klass: "", term: "", topics: [], level: "", search: "" };
 
 /** The same question to the list and to the count. `exact`: a class's own
@@ -17,6 +17,7 @@ export function bankQuery(f: Partial<Filter>, exact = false): string {
   f.topics?.forEach((t) => q.append("topic", t));
   if (f.level) q.set("difficulty", f.level);
   if (f.search?.trim()) q.set("q", f.search.trim());
+  if (f.kind) q.set("type", f.kind);
   if (exact) q.set("only_class", "true");
   return q.toString();
 }

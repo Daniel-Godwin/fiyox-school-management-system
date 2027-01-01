@@ -9,7 +9,8 @@ may share a line):
 
 Several correct letters ("Answer: A, C") make a multiple-answer question,
 True/False options a true-or-false one, and an answer without options a short
-answer. A spreadsheet has one question a row, under the headings in COLUMNS.
+answer. [theory] after a question makes it one the teacher marks, with the
+marking guide after "Answer:". A spreadsheet has one question a row, under the headings in COLUMNS.
 
 Superscripts and subscripts in Word are kept as ^{2} and _{2}, the way Fiyox
 writes them. Pictures and equations cannot be read: the question says so, and
@@ -32,9 +33,10 @@ _NEXT_OPTION = re.compile(r"\s+(?=\(?[B-Hb-h][\.\)]\s*\S)")
 _LETTERS = re.compile(r"^\(?[A-H1-8]\)?\.?(?:\s*(?:,|;|&|/|and|\s)\s*\(?[A-H1-8]\)?\.?)*$", re.I)
 _LETTER_THEN_TEXT = re.compile(r"^\(?([A-H1-8])[\.\)]\s*\S", re.I)
 LOST_PICTURE, LOST_EQUATION = "\ue000", "\ue001"       # marks left where one was
-_ANSWER = re.compile(r"^\s*(?:ans(?:wer)?|correct(?:\s*answer)?|key)\s*[:\-\.]?\s*(.+?)\s*$", re.I)
+_ANSWER = re.compile(r"^\s*(?:ans(?:wer)?|correct(?:\s*answer)?|key|(?:marking\s*)?guide)\s*[:\-\.]?\s*(.+?)\s*$", re.I)
 _DIFF = re.compile(r"[\[\(]\s*(easy|medium|hard)\s*[\]\)]", re.I)
 _MARKS = re.compile(r"[\[\(]\s*(\d+(?:\.\d+)?)\s*(?:marks?|mks?|pts?|points?)\s*[\]\)]", re.I)
+_THEORY = re.compile(r"[\[\(]\s*(theory|essay)\s*[\]\)]", re.I)
 _TOPIC = re.compile(r"[\[\(]\s*topic\s*[:\-]\s*([^\]\)]+)[\]\)]", re.I)
 
 
@@ -134,7 +136,7 @@ def _block_to_question(lines: list[str]) -> ParsedQuestion:
     options: list[str] = []
     markers: list[str] = []
     answer = ""
-    tags = {"difficulty": "medium", "topic": "", "marks": 1.0}
+    tags = {"difficulty": "medium", "topic": "", "marks": 1.0, "theory": False}
     lost: list[str] = []
 
     def clean(s: str) -> str:
@@ -144,7 +146,7 @@ def _block_to_question(lines: list[str]) -> ParsedQuestion:
             lost.append("Check the equation, it may not have been read well")
         s = s.replace(LOST_PICTURE, "").replace(LOST_EQUATION, "")
         for rx, key, make in ((_DIFF, "difficulty", str.lower), (_MARKS, "marks", float),
-                              (_TOPIC, "topic", str.strip)):
+                              (_TOPIC, "topic", str.strip), (_THEORY, "theory", bool)):
             m = rx.search(s)
             if m:
                 tags[key] = make(m.group(1))
@@ -155,7 +157,7 @@ def _block_to_question(lines: list[str]) -> ParsedQuestion:
     # "1. Question? A) x B) y" all on one line
     m = re.search(r"\s\(?[Aa][\.\)]\s*\S.*\s\(?[Bb][\.\)]\s*\S", stem[0])
     rest = list(lines[1:])
-    if m:
+    if m and not tags["theory"]:
         stem, rest = [stem[0][:m.start()].strip()], [stem[0][m.start():].strip(), *rest]
 
     for line in rest:
@@ -164,6 +166,12 @@ def _block_to_question(lines: list[str]) -> ParsedQuestion:
         am = _ANSWER.match(line)
         if am:
             answer = clean(am.group(1))
+            continue
+        if tags["theory"]:          # (a), (b) are parts of it, not options
+            if answer:
+                answer += "\n" + clean(line)
+            else:
+                stem.append(clean(line))
             continue
         if _OPTION.match(line):
             for part in _NEXT_OPTION.split(line.strip()):
@@ -202,7 +210,8 @@ def _which(answer: str, options: list[str], markers: list[str]) -> list[int]:
 
 
 def build(text: str, options: list[str], answer: str, *, markers: list[str] | None = None,
-          difficulty: str = "medium", topic: str = "", marks: float = 1.0) -> ParsedQuestion:
+          difficulty: str = "medium", topic: str = "", marks: float = 1.0,
+          theory: bool = False) -> ParsedQuestion:
     """One question from its parts, saying what is wrong with it."""
     issues: list[str] = []
     markers = markers or [chr(65 + i) for i in range(len(options))]
@@ -210,7 +219,9 @@ def build(text: str, options: list[str], answer: str, *, markers: list[str] | No
     picked = _which(answer, options, markers) if answer else []
     low = [o.strip().lower() for o in options]
     correct: object
-    if not options and answer.strip().lower() in ("true", "false"):
+    if theory:                      # the answer, if any, is the marking guide
+        kind, opts, correct = "theory", [], answer.strip()[:5000]
+    elif not options and answer.strip().lower() in ("true", "false"):
         kind, opts, correct = "boolean", [], answer.strip().lower() == "true"
     elif len(options) == 2 and set(low) == {"true", "false"}:
         kind, opts = "boolean", []
@@ -245,6 +256,7 @@ COLUMNS = {
     "difficulty": ("difficulty", "level"),
     "topic": ("topic",),
     "marks": ("marks", "mark", "score", "points"),
+    "type": ("type", "kind", "question type"),
     **{x: (x, f"option {x}", f"option{x}", str(ord(x) - 96)) for x in "abcdef"},
 }
 
@@ -277,7 +289,8 @@ def _table(rows: list[list[str]]) -> list[ParsedQuestion] | None:
             marks = 1.0
             issues.append(f"“{cell('marks')[:20]}” is not a number of marks, so 1 was used")
         q = build(cell("question"), options, cell("answer"), topic=cell("topic"), marks=marks,
-                  difficulty=level if level in ("easy", "medium", "hard") else "medium")
+                  difficulty=level if level in ("easy", "medium", "hard") else "medium",
+                  theory=cell("type").lower() in ("theory", "essay"))
         if level and level not in ("easy", "medium", "hard"):
             issues.append(f"“{level[:20]}” is not easy, medium or hard, so medium was used")
         if any(not o for o in options):
@@ -329,7 +342,7 @@ def template_xlsx() -> bytes:
     book = Workbook()
     sheet = book.active
     sheet.title = "Questions"
-    head = ["Question", "A", "B", "C", "D", "E", "Answer", "Difficulty", "Topic", "Marks"]
+    head = ["Question", "A", "B", "C", "D", "E", "Answer", "Difficulty", "Topic", "Marks", "Type"]
     sheet.append(head)
     for row in (
         ["What is 15% of 200?", "20", "30", "35", "45", "", "B", "easy", "Percentages", 1],
@@ -338,27 +351,33 @@ def template_xlsx() -> bytes:
         ["Name the gas that plants take in to make food.", "", "", "", "", "",
          "carbon dioxide ; CO2", "medium", "Photosynthesis", 1],
         ["Simplify x^{2} × x^{3}", "x^{5}", "x^{6}", "2x^{5}", "x", "", "A", "hard", "Indices", 1],
+        ["Explain two ways to prevent malaria.", "", "", "", "", "",
+         "2 marks for each way, 1 mark for each reason", "medium", "Health", 6, "theory"],
     ):
         sheet.append(row)
     for cell in sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="0B1F3A")
-    for col, wide in zip("ABCDEFGHIJ", (52, 16, 16, 16, 16, 16, 20, 12, 20, 8)):
+    for col, wide in zip("ABCDEFGHIJK", (52, 16, 16, 16, 16, 16, 20, 12, 20, 8, 10)):
         sheet.column_dimensions[col].width = wide
-    for row in sheet.iter_rows(min_row=2, max_row=6):
+    for row in sheet.iter_rows(min_row=2, max_row=7):
         for cell in row:
             cell.alignment = Alignment(wrap_text=True, vertical="top")
     sheet.freeze_panes = "A2"
     levels = DataValidation(type="list", formula1='"easy,medium,hard"', allow_blank=True)
     sheet.add_data_validation(levels)
     levels.add("H2:H1000")
+    kinds = DataValidation(type="list", formula1='"theory"', allow_blank=True)
+    sheet.add_data_validation(kinds)
+    kinds.add("K2:K1000")
     notes = book.create_sheet("How to fill it")
     for line in (
-        "Write one question in each row. Delete the five examples first.",
+        "Write one question in each row. Delete the six examples first.",
         "Answer: the letter of the right option, for example B.",
         "More than one right option: write the letters with commas, for example A, C.",
         "True or false: leave the options empty and write True or False as the answer.",
         "Short answer: leave the options empty. Put ; between answers you accept.",
+        "Theory: write theory under Type, and your marking guide under Answer. Students never see it.",
         "Powers and small numbers: x^{2} shows x with a small 2 above, H_{2}O a small 2 below.",
         "Fractions: {3/4}. Roots: √{x + 1}.",
         "Pictures are added in Fiyox, after you upload this file.",

@@ -1,7 +1,8 @@
 """CBT auto-grading.
 
-Every supported question type is objective, so a sitting is graded the instant
-it is submitted — no human marking step. Grading is all-or-nothing per question:
+Every question type but theory is graded the instant a sitting is submitted. A
+theory answer waits for the teacher (`pending`), unless nothing was written:
+that is 0 and needs nobody. Grading of the others is all-or-nothing per question:
 a multi-select question awards its marks only when the chosen set matches the key
 exactly. Short answers are matched case- and whitespace-insensitively against a
 list of accepted strings.
@@ -9,7 +10,7 @@ list of accepted strings.
 import random
 
 from app.models.cbt import (
-    CBTQuestion, Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT,
+    CBTQuestion, Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, Q_THEORY,
     DIFFICULTIES, DEFAULT_DIFFICULTY_RATIO,
 )
 
@@ -61,6 +62,10 @@ def grade(questions: list[CBTQuestion], answers: dict) -> tuple[float, float, di
         awarded = q.marks if ok else 0.0
         score += awarded
         breakdown[q.id] = {"correct": ok, "marks": awarded, "max": q.marks}
+        if q.type == Q_THEORY:
+            breakdown[q.id]["theory"] = True
+            if str(answers.get(q.id) or "").strip():
+                breakdown[q.id]["pending"] = True
     return score, max_score, breakdown
 
 

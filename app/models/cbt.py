@@ -8,12 +8,13 @@ automatically the moment it is submitted.
 Statuses are plain strings (not DB enums), matching the result-approval design:
 new states never need a migration, only app-level validation.
 
-Question types (all auto-gradable, so a sitting scores instantly):
+Question types. All but theory are marked the moment a sitting ends:
     single    - one correct option  (radio)
     multiple  - several correct options, all-or-nothing (checkboxes)
     boolean   - True / False
     short      - short typed answer, matched case/space-insensitively against
                 a list of accepted answers
+    theory     - a written answer, marked by the teacher; its key is the marking guide
 """
 from datetime import datetime
 
@@ -36,7 +37,8 @@ Q_SINGLE = "single"
 Q_MULTIPLE = "multiple"
 Q_BOOLEAN = "boolean"
 Q_SHORT = "short"
-QUESTION_TYPES = (Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT)
+Q_THEORY = "theory"
+QUESTION_TYPES = (Q_SINGLE, Q_MULTIPLE, Q_BOOLEAN, Q_SHORT, Q_THEORY)
 
 # attempt lifecycle
 ATTEMPT_IN_PROGRESS = "in_progress"
@@ -157,6 +159,7 @@ class CBTQuestion(Base, UUIDMixin, TimestampMixin, TenantMixin):
         multiple -> list of option ids    e.g. ["a", "c"]
         boolean  -> bool                  e.g. true
         short    -> list of accepted str  e.g. ["8", "eight"]
+        theory   -> the marking guide     e.g. "2 marks for each point" (staff only)
     The answer key is NEVER sent to a student while they sit the exam.
     """
     __tablename__ = "cbt_questions"
@@ -253,6 +256,8 @@ class CBTAttempt(Base, UUIDMixin, TimestampMixin, TenantMixin):
     breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
     score: Mapped[float] = mapped_column(Float, default=0.0)
     max_score: Mapped[float] = mapped_column(Float, default=0.0)
+    # written answers no teacher has marked yet; the score is not final until 0
+    to_mark: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # true when submitted because the timer ran out rather than by the student
     auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False)
     ended_by: Mapped[str | None] = mapped_column(String(10))

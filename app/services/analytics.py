@@ -156,7 +156,8 @@ async def build_overview(db: AsyncSession, school_ids: list[str],
         attempts = list((await db.execute(select(CBTAttempt).where(
             CBTAttempt.exam_id.in_(exam_ids)))).scalars().all())
         submitted = [a for a in attempts if a.status == ATTEMPT_SUBMITTED and a.max_score]
-        pct = [a.score / a.max_score * 100 for a in submitted]
+        # a paper still being marked has no score yet
+        pct = [a.score / a.max_score * 100 for a in submitted if not a.to_mark]
         cbt = {
             "published_tests": len(published),
             "sittings": len(attempts),

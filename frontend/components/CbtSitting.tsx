@@ -10,6 +10,8 @@ import { useProctor } from "@/lib/useProctor";
 import CbtPicture from "@/components/CbtPicture";
 import Panel from "@/components/Panel";
 import Rich from "@/components/Rich";
+import MathBar from "@/components/MathBar";
+import { hasMaths } from "@/components/Rich";
 import { useToast } from "@/components/Toast";
 
 const clock = (s: number) => {
@@ -239,9 +241,17 @@ function Ask({ q, src, n, of, value, marked, onChoose, onType, onClear, onFlag }
       <CbtPicture key={q.id} src={src} />
       {q.image_id && !src && <p className="text-sm text-sanction">The picture for this question is not on this device. It comes back with the internet: refresh the page.</p>}
       {many && <p className="text-sm text-ink-soft">Choose every right answer.</p>}
-      {q.type === "short" ? (
+      {q.type === "theory" ? (
+        <div className="space-y-2">
+          <textarea value={typeof value === "string" ? value : ""} onChange={(e) => onType(e.target.value)} maxLength={10000} rows={9} aria-label="Your answer" placeholder="Write your answer"
+                    autoComplete="off" autoCorrect="off" spellCheck={false} className="w-full select-text rounded-xl border border-line bg-white px-4 py-3 text-base leading-relaxed [field-sizing:content]" style={{ minHeight: "14rem" }} />
+          <MathBar />
+          {typeof value === "string" && hasMaths(value) && <p className="rounded-lg border border-line bg-white px-4 py-2 whitespace-pre-line break-words"><span className="text-ink-soft">Your teacher sees: </span><Rich text={value} /></p>}
+          <p className="text-sm text-ink-soft">{typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean).length : 0} words. Your teacher marks this answer.</p>
+        </div>
+      ) : q.type === "short" ? (
         <input value={typeof value === "string" ? value : ""} onChange={(e) => onType(e.target.value)} maxLength={500} aria-label="Your answer" placeholder="Type your answer"
-               autoComplete="off" autoCorrect="off" spellCheck={false} className="w-full rounded-xl border border-line bg-white px-4 py-3 text-base" />
+               autoComplete="off" autoCorrect="off" spellCheck={false} className="w-full select-text rounded-xl border border-line bg-white px-4 py-3 text-base" />
       ) : (
         <fieldset className="space-y-2.5"><legend className="sr-only">Answers</legend>
           {q.options.map((o, i) => {
@@ -256,7 +266,7 @@ function Ask({ q, src, n, of, value, marked, onChoose, onType, onClear, onFlag }
           })}
         </fieldset>
       )}
-      {q.type !== "short" && answered(value) && <button onClick={onClear} className="text-sm text-ink-soft underline underline-offset-2">Clear my answer</button>}
+      {q.type !== "short" && q.type !== "theory" && answered(value) && <button onClick={onClear} className="text-sm text-ink-soft underline underline-offset-2">Clear my answer</button>}
     </section>
   );
 }

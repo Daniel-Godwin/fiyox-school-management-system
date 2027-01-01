@@ -10,6 +10,7 @@
 Everything else is written down for the teacher and never punished. The report
 at the end points at pairs and papers worth a look; it proves nothing alone.
 """
+import re
 from collections import Counter
 from datetime import timedelta
 from itertools import combinations
@@ -18,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.cbt import (
-    ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_RULES, CBTAttempt, CBTExam, CBTViolation,
+    ATTEMPT_IN_PROGRESS, ATTEMPT_SUBMITTED, BY_RULES, Q_THEORY, CBTAttempt, CBTExam, CBTViolation,
 )
 from app.services import cbt_scores as rules
 from app.services.cbt import _norm
@@ -117,7 +118,7 @@ def alike(papers: dict[str, list], best: dict[str, CBTAttempt]) -> list[dict]:
     """Pairs that made the same mistakes. Right answers say nothing, and a wrong
     answer that much of the class chose says little, so neither is counted."""
     wrong = {sid: {q.id: s for q in papers[sid]
-                   if not (a.breakdown or {}).get(q.id, {}).get("correct")
+                   if q.type != Q_THEORY and not (a.breakdown or {}).get(q.id, {}).get("correct")
                    and (s := _said(q, (a.answers or {}).get(q.id))) is not None}
              for sid, a in best.items()}
     chose = Counter(item for w in wrong.values() for item in w.items())
@@ -130,6 +131,38 @@ def alike(papers: dict[str, list], best: dict[str, CBTAttempt]) -> list[dict]:
         if same >= 3 and same / most >= 0.75:
             out.append({"students": [one, two], "same": same, "of": most})
     return sorted(out, key=lambda x: -x["same"])
+
+
+def _phrases(text: str, asked: str) -> set[tuple[str, ...]]:
+    """Every five words in a row, leaving out those copied from the question."""
+    def fives(t: str) -> set:
+        w = re.findall(r"\w+", t.lower())
+        return {tuple(w[i:i + 5]) for i in range(len(w) - 4)}
+    return fives(text) - fives(asked)
+
+
+def same_writing(papers: dict[str, list], best: dict[str, CBTAttempt]) -> list[dict]:
+    """Written answers that share most of their sentences. Two students who know
+    the same facts still put them differently."""
+    wrote: dict[str, dict[str, set]] = {}
+    words: dict[str, str] = {}
+    for sid, a in best.items():
+        for q in papers[sid]:
+            said = (a.answers or {}).get(q.id)
+            if q.type != Q_THEORY or not isinstance(said, str):
+                continue
+            p = _phrases(said, q.text)
+            if len(p) >= 20:
+                wrote.setdefault(q.id, {})[sid] = p
+                words[q.id] = q.text
+    out = []
+    for qid, by in wrote.items():
+        for one, two in combinations(sorted(by), 2):
+            share = len(by[one] & by[two]) / min(len(by[one]), len(by[two]))
+            if share >= 0.5:
+                out.append({"students": [one, two], "question": words[qid][:120],
+                            "percent": round(share * 100)})
+    return sorted(out, key=lambda x: -x["percent"])
 
 
 def too_fast(best: dict[str, CBTAttempt]) -> list[dict]:
