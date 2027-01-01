@@ -286,3 +286,9 @@ async def test_the_card_names_its_session_and_reads_like_a_letter(ctx):
         card = await build_report_data(db, ids["school_id"], ids["student_ids"][0], ids["term_id"])
     assert card["term"]["session"] == session.name
     assert card["term"]["next_term_begins"] == "12 January 2026"
+
+
+def test_marks_read_plainly():
+    from app.services.report_pdf import _num
+    assert [_num(v) for v in (8.0, 80.0, 100.0, 0.0, 9.5, 86.33, 7, "-")] == [
+        "8", "80", "100", "0", "9.5", "86.33", "7", "-"]
