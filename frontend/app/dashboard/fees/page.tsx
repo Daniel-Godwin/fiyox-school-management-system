@@ -477,7 +477,7 @@ export default function FeesPage() {
   }
 
   /** Cancelling and discounts wait for a second person. */
-  async function askApproval(kind: Kind, id: string, reason: string, amount?: number, dates?: AskedDate[]) {
+  async function sendForApproval(kind: Kind, id: string, reason: string, amount?: number, dates?: AskedDate[]) {
     setBusy(`x-${id}`); setNotice(null);
     try {
       await askApproval(kind, id, reason, amount, dates);
@@ -1219,14 +1219,14 @@ export default function FeesPage() {
         <Panel title="Discount" sub={`${nameOf(forBill.student_id)}, ${forBill.invoice_number}`} onClose={() => setDiscounting(null)}>
           <DiscountForm billed={forBill.amount} current={forBill.discount} busy={busy !== null}
                         onClose={() => setDiscounting(null)}
-                        onSubmit={(amount, reason) => askApproval("discount", forBill.id, reason, amount)} />
+                        onSubmit={(amount, reason) => sendForApproval("discount", forBill.id, reason, amount)} />
         </Panel>
       )}
       {forBill && extending && (
         <Panel title="Extra time" sub={`${nameOf(forBill.student_id)}, ${forBill.invoice_number}`} onClose={() => setExtending(null)}>
           <ExtraTimeForm balance={forBill.balance} hasExtra={forBill.dates_from === "agreement"} busy={busy !== null}
                          onClose={() => setExtending(null)}
-                         onSubmit={(dates, reason) => askApproval("extra_time", forBill.id, reason, undefined, dates)} />
+                         onSubmit={(dates, reason) => sendForApproval("extra_time", forBill.id, reason, undefined, dates)} />
         </Panel>
       )}
       {/* every payment on one bill: receipts, and putting mistakes right */}
@@ -1289,7 +1289,7 @@ export default function FeesPage() {
                         <ReasonForm title={`Cancel this payment of ${ngn(p.amount)}?`}
                                     action="Ask for approval"
                                     busy={busy !== null} onClose={() => setCancelling(null)}
-                                    onSubmit={(reason) => askApproval("payment_cancel", p.payment_id, reason)} />
+                                    onSubmit={(reason) => sendForApproval("payment_cancel", p.payment_id, reason)} />
                       )}
                     </li>
                   );
